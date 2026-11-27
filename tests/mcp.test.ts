@@ -223,6 +223,20 @@ describe("request guards", () => {
     expect(refusal({ ...ok, url: "/other" }, TOKEN)?.status).toBe(404);
     expect(refusal(ok, "")?.status).toBe(401);
   });
+  it("says whether the token was missing or wrong", () => {
+    expect(refusal({ ...ok, headers: { host: "127.0.0.1" } }, TOKEN)?.message).toMatch(/no Bearer token was sent/);
+    expect(refusal({ ...ok, headers: { ...ok.headers, authorization: "Bearer nope" } }, TOKEN)?.message).toMatch(/not this vault's MCP token/);
+    expect(refusal({ ...ok, headers: { host: "127.0.0.1" } }, TOKEN)?.headers?.["WWW-Authenticate"]).toMatch(/error="invalid_token"/);
+  });
+  it("answers OAuth discovery and registration with a token message, not a bare 404", () => {
+    for (const url of ["/register", "/authorize", "/token", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp", "/.well-known/openid-configuration"]) {
+      const r = refusal({ url, headers: { host: "127.0.0.1:27182" } }, TOKEN);
+      expect(r?.status).toBe(404);
+      expect(r?.message).toMatch(/does not use OAuth/);
+      expect(r?.message).toMatch(/Copy client command/);
+    }
+    expect(refusal({ ...ok, url: "/other" }, TOKEN)?.message).toBe("Not found. The MCP endpoint is /mcp.");
+  });
   it("compares tokens exactly and generates 256-bit ones", () => {
     expect(sameToken("abc", "abc")).toBe(true);
     expect(sameToken("abd", "abc")).toBe(false);

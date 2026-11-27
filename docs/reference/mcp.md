@@ -66,7 +66,7 @@ Desktop only; off until a vault turns it on. Its settings are in
 | Transport | Streamable HTTP, stateless, at `http://127.0.0.1:<port>/mcp` |
 | Port | 27182 by default, one per vault; if it is in use the server stays off and says so |
 | Authentication | `Authorization: Bearer <token>`; the token is per vault |
-| Refused | a `Host` or `Origin` that is not this computer (403), a missing or wrong token (401), any other path (404), a body over 1 MiB (413) |
+| Refused | a `Host` or `Origin` that is not this computer (403), a missing or wrong token (401, and the message says which), OAuth discovery and registration paths such as `/register` and `/.well-known/oauth-*` (404, with a message that the server takes a Bearer token and has no OAuth), any other path (404), a body over 1 MiB (413) |
 
 Every tool and prompt name begins `mif_vault_`, so none collides with the
 tools of mif-rs's own MCP servers.
