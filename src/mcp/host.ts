@@ -355,8 +355,10 @@ export interface McpHost {
   gapPlan(plan: string): GapPlanView | undefined;
   /** Whether a bundle declares the relationship type, or MIF does. */
   declares(type: string): boolean;
-  /** Make a plan's changes, once. */
-  applyGaps(plan: string, author: Author, progress?: (done: number, total: number) => void): Promise<GapOutcome | Refused>;
+  /** Whether the user must type how many relationships the plan adds before it is made. */
+  gapNeedsCount(plan: GapPlanView): boolean;
+  /** Make a plan's changes, once. `typed`: the number the user typed, when gapNeedsCount. */
+  applyGaps(plan: string, author: Author, typed?: number, progress?: (done: number, total: number) => void): Promise<GapOutcome | Refused>;
   /** `carried`: for a superseding concept, how many relationships it took over from the one it replaces. */
   createConcept(input: NewConceptInput, author: Author): Promise<({ concept: ConceptRef; carried: number } & Repointed) | Refused>;
   addRelationship(path: string, rel: RelationshipWrite, author: Author): Promise<{ concept: ConceptRef } | Refused>;

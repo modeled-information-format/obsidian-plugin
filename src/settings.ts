@@ -36,6 +36,8 @@ export interface MifSettings {
   similarThreshold: number;
   /** Cosine similarity at or below which a typed relationship is reported as a possible mislink. */
   mislinkThreshold: number;
+  /** Relationships Add to all may add in one action before the user must type how many it is. */
+  bulkAddLimit: number;
   /** Desktop only: serve this vault's MIF graph to MCP clients on localhost. Off until turned on for this vault. */
   mcpEnabled: boolean;
   /** The localhost port this vault's MCP server listens on; each open vault needs its own. */
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   duplicateThreshold: 0.55,
   similarThreshold: 0.55,
   mislinkThreshold: 0.1,
+  bulkAddLimit: 1000,
   mcpEnabled: false,
   mcpPort: 27182,
   mcpToken: "",

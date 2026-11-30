@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T14:16:11Z
+modified: 2026-11-30T15:10:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -67,6 +67,7 @@ diataxis_type: reference
 | Duplicate threshold | `duplicateThreshold` | 0.55 | Cosine similarity at or above which a new concept is reported as a likely duplicate |
 | Similar threshold | `similarThreshold` | 0.55 | Cosine similarity at or above which two unrelated concepts are a relationship gap |
 | Mislink threshold | `mislinkThreshold` | 0.1 | Cosine similarity at or below which a typed relationship is reported as a possible mislink |
+| Bulk add limit | `bulkAddLimit` | 1000 | How many relationships **Add to all**, or an MCP plan for every pair, may add at once before you must type the number to go ahead. Each pair is two relationships |
 | MCP server (desktop) | `mcpEnabled` | off | Serve this vault's MIF concepts, typed relationships, and semantic search to MCP clients on `127.0.0.1`. Read-only unless **Allow MCP writes** is on. Per vault; off until turned on |
 | MCP port | `mcpPort` | 27182 | The localhost port this vault's MCP server listens on. Each open vault needs its own. If the port is in use the server stays off and says so; it never moves to another port |
 | MCP token | `mcpToken` | generated | Bearer token an MCP client must send. Generated the first time the server is turned on; **Regenerate** replaces it at once |

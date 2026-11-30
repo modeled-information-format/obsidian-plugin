@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-11-30T02:17:57Z
+modified: 2026-11-30T15:10:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -95,7 +95,7 @@ Offered only while **Allow MCP writes** is on.
 | `mif_vault_edit_concept` | `edit`: the whole text, one section, the summary or the tags. `merge`: other concepts into this one; each is kept, superseded, with its validity ended, and relationships other concepts declared to it are pointed at this one. | No. |
 | `mif_vault_write_relationship` | `add`, `update` (type, strength), `remove`. | Which type, when `add` gives none. Before `update` and `remove`. |
 | `mif_vault_write_reference` | `add_citation`, `create_entity`, `add_entity_reference` (by urn or by name). | Which entity, when a name matches several. |
-| `mif_vault_resolve_gaps` | `preview`: what an action would do to the pairs of the gap report that a threshold and scope keep, at most 100; writes nothing. `apply`: makes that plan once. Actions: `relate` and `decide` for similar pairs with no relationship, `retype`, `remove` and `decide` for relationships between unalike concepts. Each pair counts as a write. `all` with `min_cosine` relates every similar pair at or above the threshold, without the cap, except those decided on; it counts as one write, because you confirm its counts. | Before every `apply`, by elicitation. A client that cannot ask cannot apply. |
+| `mif_vault_resolve_gaps` | `preview`: what an action would do to the pairs of the gap report that a threshold and scope keep, at most 100; writes nothing. `apply`: makes that plan once. Actions: `relate` and `decide` for similar pairs with no relationship, `retype`, `remove` and `decide` for relationships between unalike concepts. Each pair counts as a write. `all` with `min_cosine` relates every similar pair at or above the threshold, without the cap, except those decided on; it counts as one write, because you confirm its counts; past the **Bulk add limit** you must type the number of relationships. | Before every `apply`, by elicitation. A client that cannot ask cannot apply. |
 | `mif_vault_ingest_concepts` | Embeds a bundle's new and changed concepts. Changes the vector store and no note. | No. |
 
 ## Prompts

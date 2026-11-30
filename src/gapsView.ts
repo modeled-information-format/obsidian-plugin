@@ -538,7 +538,7 @@ export class GapsView extends ItemView {
       const more = threshold === undefined ? [] : [
         `This is every pair at or above ${threshold} that your other filters keep, except those marked not related. The note that gains most gains ${plural(mostOps(plan), "relationship")}.`,
       ];
-      this.confirm(`Add ${type} relationships`, plan, "unlinked", rows, "added", more);
+      this.confirm(`Add ${type} relationships`, plan, "unlinked", rows, "added", more, threshold !== undefined);
     }).open();
   }
 
@@ -558,7 +558,7 @@ export class GapsView extends ItemView {
   }
 
   /** Say what a plan changes, then make it. */
-  private confirm(title: string, plan: Changes, kind: GapKind, rows: GapRow[], verb: string, more: string[] = []) {
+  private confirm(title: string, plan: Changes, kind: GapKind, rows: GapRow[], verb: string, more: string[] = [], everything = false) {
     const n = countOps(plan);
     if (!n) {
       new ReportModal(this.app, title, ["Nothing to change: the pairs have changed since the comparison, or hold only relationships that record history. Compare again to bring the list up to date."]).open();
@@ -570,6 +570,7 @@ export class GapsView extends ItemView {
       [`${plural(n, "relationship")} in ${plural(plan.size, "note")} will be ${verb}, for ${plural(rows.length, "pair")}.`, ...more, "A note that is being edited is left as it is. Similarity is a prompt to look: it does not show that two concepts are related, or that a relationship is wrong.", "You can undo this from Undo history, also after a restart."],
       title,
       async () => void this.make(plan, kind, rows, verb),
+      everything && this.host.manager.mustTypeCount(n) ? n : undefined,
     ).open();
   }
 

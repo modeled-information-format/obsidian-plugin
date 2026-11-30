@@ -568,9 +568,15 @@ export class VaultMcpHost implements McpHost {
     return p && p.until > Date.now() ? p.view : undefined;
   }
 
-  async applyGaps(plan: string, author: Author, progress?: (done: number, total: number) => void): Promise<GapOutcome | Refused> {
+  gapNeedsCount({ request, relationships }: GapPlanView): boolean {
+    return !!request.all && this.manager.mustTypeCount(relationships);
+  }
+
+  async applyGaps(plan: string, author: Author, typed?: number, progress?: (done: number, total: number) => void): Promise<GapOutcome | Refused> {
     const held = this.plans.get(plan);
     if (!held || held.until <= Date.now()) return { refused: "That plan is gone. Preview again." };
+    // The tool asks for the number; this is what holds it to the number.
+    if (this.gapNeedsCount(held.view) && typed !== held.view.relationships) return { refused: `The plan adds ${held.view.relationships} relationships, and the user must type that number first.` };
     // Taken before the work starts, so that it is made once however often it is asked for.
     this.plans.delete(plan);
     const { view, rows } = held;
