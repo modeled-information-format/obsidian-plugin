@@ -8,6 +8,7 @@ import { Events, MarkdownView, Notice, TFile, TFolder, Vault, type App, type TAb
 import {
   scalarText,
   conceptPath,
+  styledTarget,
   supersedingConceptText,
   addRelationship,
   exportPath,
@@ -1069,7 +1070,8 @@ export class MifManager extends Events {
     const oldPath = this.toBundlePath(root, file.path);
     const folder = oldPath.includes("/") ? oldPath.slice(0, oldPath.lastIndexOf("/")) : "";
     const nextPath = conceptPath(folder, title, (p) => this.app.vault.getAbstractFileByPath(this.toVaultPath(root, p)) !== null);
-    const text = supersedingConceptText({ path: oldPath, frontmatter: fm }, { path: nextPath, id: crypto.randomUUID(), now, title });
+    const index = this.indexOfRoot(root);
+    const text = supersedingConceptText({ path: oldPath, frontmatter: fm }, { path: nextPath, id: crypto.randomUUID(), now, title, ...(index ? { target: styledTarget(index, nextPath, oldPath, "relative") } : {}) });
     const created = await this.app.vault.create(this.toVaultPath(root, nextPath), text);
     const temporal = fm.temporal && typeof fm.temporal === "object" ? (fm.temporal as Record<string, unknown>) : {};
     const until = typeof temporal.validUntil === "string" ? Date.parse(temporal.validUntil) : NaN;

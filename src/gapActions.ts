@@ -6,7 +6,7 @@
 import { TFile, type App } from "obsidian";
 
 import {
-  analyze, decided, DECISION_FOR, editRelationships, HISTORY_TYPES, isoSeconds, linkTarget, parseDecisions, serializeDecisions, symmetricTypes, titleForTarget, updateFrontmatter, pairKey,
+  analyze, decided, DECISION_FOR, editRelationships, HISTORY_TYPES, isoSeconds, linkTarget, parseDecisions, serializeDecisions, styledTarget, symmetricTypes, titleForTarget, updateFrontmatter, pairKey,
   type Changes, type DecisionEntry, type Decisions, type GapFacts, type GapKind, type GapRow, type RelationshipOp,
 } from "./engine";
 import { openHistory, type History, type HistoryEntry } from "./gapHistory";
@@ -147,9 +147,11 @@ export class GapActions {
   planAdd(root: string, rows: readonly GapRow[], type: string): Changes {
     if (!this.bothWays(root).includes(type)) throw new Error(`${type} does not read the same from both ends, so it cannot be declared on both notes.`);
     const out: Changes = new Map();
+    const index = this.manager.indexOfRoot(root);
     // Added to in place: a plan for every pair of a large report can put thousands on one note.
     const put = (from: string, to: string) => {
-      const op: RelationshipOp = { op: "add", type, target: `/${linkTarget(this.manager.toBundlePath(root, to))}` };
+      const target = this.manager.toBundlePath(root, to);
+      const op: RelationshipOp = { op: "add", type, target: index ? styledTarget(index, this.manager.toBundlePath(root, from), target) : `/${linkTarget(target)}` };
       const ops = out.get(from);
       if (ops) ops.push(op);
       else out.set(from, [op]);

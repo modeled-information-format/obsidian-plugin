@@ -9,7 +9,9 @@ import {
   describeDrift,
   malformedMirrorLines,
   frontmatterRelationships,
+  linkTarget,
   mirrorDrift,
+  relativeTarget,
   resolveTarget,
   type PropertyDeclaration,
   type Registry,
@@ -329,3 +331,57 @@ export function bundleDiagnostics(index: BundleIndex): Map<string, Diagnostic[]>
   return out;
 }
 
+
+// --- how targets are written ----------------------------------------------------------
+
+/** "path" is bundle-absolute (/folder/note.md), "relative" is from the note's own folder. */
+export type TargetStyle = "path" | "relative";
+
+const tally = (edges: Iterable<Edge>): { path: number; relative: number } => {
+  const out = { path: 0, relative: 0 };
+  for (const e of edges) if (e.kind === "path") out[e.target.startsWith("/") ? "path" : "relative"]++;
+  return out;
+};
+const bundleTally = new WeakMap<BundleIndex, { path: number; relative: number }>();
+
+/** Every target of the bundle, by how it is written. Counted once for an index. */
+function styleCounts(index: BundleIndex): { path: number; relative: number } {
+  let all = bundleTally.get(index);
+  if (!all) {
+    all = { path: 0, relative: 0 };
+    for (const edges of index.outgoing.values()) {
+      const t = tally(edges);
+      all.path += t.path;
+      all.relative += t.relative;
+    }
+    bundleTally.set(index, all);
+  }
+  return all;
+}
+
+/**
+ * How a new relationship target is written in the note at `from`. Other tools
+ * read targets too, and a bundle that writes them one way may have tools that
+ * read only that one: where nine in ten are written alike, that way, also in a
+ * note whose few are not. Otherwise as most of the note's own are, or where it
+ * has none or as many of each, as most of the bundle's. `otherwise` is for a
+ * bundle that shows no preference.
+ */
+export function targetStyle(index: BundleIndex, from: string, otherwise: TargetStyle = "path"): TargetStyle {
+  const all = styleCounts(index);
+  const most: TargetStyle = all.relative === all.path ? otherwise : all.relative > all.path ? "relative" : "path";
+  const total = all.path + all.relative;
+  if (total >= 20 && all[most] >= total * 0.9) return most;
+  const own = tally(index.outgoing.get(from) ?? []);
+  return own.path === own.relative ? most : own.path > own.relative ? "path" : "relative";
+}
+
+/** The target by which the note at `from` names the one at `to`, both bundle paths, in its own style. */
+export function styledTarget(index: BundleIndex, from: string, to: string, otherwise: TargetStyle = "path"): string {
+  if (targetStyle(index, from, otherwise) === "relative") {
+    const target = relativeTarget(from, to);
+    // A name such as "urn:x.md" would be read as something other than a path.
+    if (resolveTarget(target, from).bundlePath === to) return target;
+  }
+  return `/${linkTarget(to)}`;
+}

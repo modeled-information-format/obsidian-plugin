@@ -14,7 +14,7 @@
 import { Notice, TFile, type App } from "obsidian";
 import type { MifCli } from "./cliBridge";
 import {
-  addRelationship as addRelationshipText, analyze, applyEdit, entityReference, entitySlug, isoSeconds, linkTarget, newConceptText, relativeTarget, removeRelationship as removeRelationshipText,
+  addRelationship as addRelationshipText, analyze, applyEdit, entityReference, entitySlug, isoSeconds, linkTarget, newConceptText, relativeTarget, styledTarget, removeRelationship as removeRelationshipText,
   slugify, syncCitations, syncMirror, titledConceptPath, titleForTarget, updateFrontmatter, updateRelationship as updateRelationshipText, type BaseType, type Edge,
 } from "./engine";
 import type { MifManager } from "./manager";
@@ -123,12 +123,16 @@ export class VaultWrites {
     return f instanceof TFile && this.manager.get(path)?.isConcept ? f : undefined;
   }
 
-  /** The target as a relationship in `from` writes it: a bundle path inside the bundle, the concept's urn across bundles. */
+  /** The target as a relationship in `from` writes it: inside the bundle a path, written as the note and the bundle write theirs, the concept's urn across bundles. */
   private target(from: string, to: string): string | Refused {
     const a = this.manager.rootFor(from);
     const b = this.manager.rootFor(to);
     if (a === null || b === null) return refuse(`${to} is not a MIF concept in a bundle.`);
-    if (a === b) return `/${linkTarget(this.manager.toBundlePath(b, to))}`;
+    if (a === b) {
+      const target = this.manager.toBundlePath(b, to);
+      const index = this.manager.indexOfRoot(b);
+      return index ? styledTarget(index, this.manager.toBundlePath(a, from), target) : `/${linkTarget(target)}`;
+    }
     const id = this.ref(to)?.id;
     return id ?? refuse(`${to} is in another bundle and has no valid id, so a relationship cannot name it.`);
   }
@@ -378,7 +382,8 @@ export class VaultWrites {
       const titles = new Map<string, string>();
       const titleFor = (target: string) => titles.get(target);
       if (oldBundlePath !== undefined) {
-        const target = relativeTarget(bundlePath, oldBundlePath);
+        const held = this.manager.indexOfRoot(root);
+        const target = held ? styledTarget(held, bundlePath, oldBundlePath, "relative") : relativeTarget(bundlePath, oldBundlePath);
         titles.set(target, typeof oldFm.title === "string" ? oldFm.title : oldBundlePath);
         text = addRelationshipText(text, { type: "supersedes", target }, titleFor);
       }

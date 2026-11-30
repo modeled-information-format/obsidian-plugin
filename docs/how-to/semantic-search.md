@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T02:17:57Z
+modified: 2026-11-30T14:29:41Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -148,6 +148,12 @@ filter keeps; when they are done, it takes the next.
   relationships between the pair, or only on those of the type in the filter.
   `supersedes` is history and is left alone. **Keep as is** remembers that
   they are right.
+
+A target is written as the bundle writes them, relative (`../folder/note.md`)
+or bundle-absolute (`/folder/note.md`), where nine in ten are alike. In a
+mixed bundle it is written as most of the note's own are, or where it has
+none, as most of the bundle's. The same goes for what an MCP client adds, for a
+superseding concept, and for what **Add relationship** starts at.
 
 To add to every pair at once, give **Similar, not related** a threshold and
 use **Add to all**. It covers all the pairs at or above it that the other
