@@ -15,7 +15,8 @@ import {
 import { MifManager } from "../src/manager";
 import { RelatedView } from "../src/relations";
 import { DEFAULT_SETTINGS, type MifSettings } from "../src/settings";
-import { CoverageView, GapsView } from "../src/storeViews";
+import { GapsView } from "../src/gapsView";
+import { CoverageView } from "../src/storeViews";
 import { installDom } from "./support/dom";
 import { memoryApp, notices } from "./support/obsidian-stub";
 
@@ -119,6 +120,25 @@ describe("coverage and gaps", () => {
     const r = relationshipGaps(similar, new Set(["a|c", "a|d"]), 0.55, 0.1);
     expect(r.unlinked).toEqual([{ a: "a", b: "b", cosine: 0.8 }]);
     expect(r.mislinks).toEqual([{ a: "a", b: "c", cosine: 0.05 }]);
+  });
+
+  it("takes a pair once, at its higher score, whichever end it was scored from", () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `n${i}`);
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // One way, both ways, or not at all, with both scores a pair can disagree on.
+    const similar = new Map(ids.map((a) => [a, new Map(ids.filter(() => rand() < 0.7).map((b) => [b, rand()]))]));
+    const related = new Set(ids.flatMap((a) => ids.filter((b) => a < b && rand() < 0.3).map((b) => `${a}|${b}`)));
+    const best = new Map<string, number>();
+    for (const [a, m] of similar) for (const [b, s] of m) if (a !== b) best.set(a < b ? `${a}|${b}` : `${b}|${a}`, Math.max(s, best.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? -1));
+    for (const [high, low] of [[0.55, 0.1], [0.5, 0.5], [0.2, 0.8]] as const) {
+      const r = relationshipGaps(similar, related, high, low);
+      const keys = (ps: { a: string; b: string; cosine: number }[]) => ps.map((p) => `${p.a}|${p.b}=${p.cosine}`).sort();
+      const want = (keep: (k: string, s: number) => boolean) => [...best].filter(([k, s]) => keep(k, s)).map(([k, s]) => `${k}=${s}`).sort();
+      expect(keys(r.unlinked)).toEqual(want((k, s) => !related.has(k) && s >= high));
+      expect(keys(r.mislinks)).toEqual(want((k, s) => related.has(k) && s <= low));
+      expect(r.unlinked.map((p) => p.cosine)).toEqual(r.unlinked.map((p) => p.cosine).sort((x, y) => y - x));
+    }
   });
 });
 
@@ -502,5 +522,99 @@ describe("panels", () => {
     expect(view.contentEl.textContent).toContain("Similar, not related (1)");
     [...view.contentEl.querySelectorAll("a")].find((a) => a.textContent === "Add relationship")!.click();
     expect(asked).toEqual([["uncited.md", "long.md"]]);
+  });
+
+  /** A panel holding a report of `n` pairs each way, without running mif-cli. */
+  async function gapsPanel(n: number) {
+    const { v, manager, cli } = await bridge(() => ({ code: 0, stdout: "" }));
+    activate(v);
+    const pair = (cosine: number) => Array.from({ length: n }, (_, i) => ({ a: ID.uncited, b: ID.long, aPath: "uncited.md", bPath: "long.md", cosine: cosine - i / 1e6 }));
+    cli.gaps = async () => ({ unlinked: pair(0.9), mislinks: pair(0.1), compared: 3 });
+    const view = make(GapsView, v.app, { manager, cli, editRelationship: () => {} });
+    await view.open();
+    const button = (text: string) => [...view.contentEl.querySelectorAll("button")].filter((b) => b.textContent!.startsWith(text)) as HTMLButtonElement[];
+    const rows = () => view.contentEl.querySelectorAll(".mif-gap-row").length;
+    const compare = async () => {
+      button("Compare")[0]!.click();
+      for (let i = 0; i < 20; i++) await settle();
+    };
+    await compare();
+    return { view, button, rows, compare };
+  }
+
+  it("Gap panel draws a page of each list and counts the rest, however long the report", async () => {
+    const { view, button, rows } = await gapsPanel(150_000);
+    expect(rows()).toBe(200);
+    expect(view.contentEl.textContent).toContain("Similar, not related (150000)");
+    expect(button("Show").map((b) => b.textContent)).toEqual(["Show 100 more (149900 not shown)", "Show 100 more (149900 not shown)"]);
+  });
+
+  it("Gap panel shows the next page in place, and no button once all are shown", async () => {
+    const { view, button, rows, compare } = await gapsPanel(250);
+    button("Show")[0]!.click();
+    expect(rows()).toBe(300);
+    expect(button("Show").map((b) => b.textContent)).toEqual(["Show 50 more (50 not shown)", "Show 100 more (150 not shown)"]);
+    button("Show")[0]!.click();
+    expect(rows()).toBe(350);
+    expect(button("Show")).toHaveLength(1);
+    const order = [...view.contentEl.querySelectorAll("h5, .mif-gap-row")];
+    expect(order.findIndex((e) => e.textContent!.startsWith("Related, not similar"))).toBe(251);
+    await compare();
+    expect(rows()).toBe(200);
+  });
+
+  it("Gap panel has no button when a list fits on a page", async () => {
+    const { button, rows } = await gapsPanel(100);
+    expect(rows()).toBe(200);
+    expect(button("Show")).toEqual([]);
+  });
+
+  it("Gap panel filters by threshold, and selects and decides a hundred at a time", async () => {
+    const { view, rows } = await gapsPanel(250);
+    const disk = new Map<string, string>();
+    Object.assign((view as unknown as { app: { vault: { adapter: object } } }).app.vault.adapter, { exists: async (p: string) => disk.has(p), read: async (p: string) => disk.get(p), write: async (p: string, t: string) => void disk.set(p, t) });
+    const list = () => view.contentEl.querySelector(".mif-gap-section")!;
+    const at = list().querySelector('input[type="number"]') as HTMLInputElement;
+    at.value = "0.8999";
+    at.dispatchEvent(new Event("input"));
+    expect(list().textContent).toContain("101 pairs match.");
+    const all = list().querySelector('input[aria-label="Select the first 100"]') as HTMLInputElement;
+    const button = (t: string) => [...list().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+    expect(button("Not related").disabled).toBe(true);
+    all.checked = true;
+    all.dispatchEvent(new Event("change"));
+    expect(list().textContent).toContain("selected");
+    expect(button("Not related").disabled).toBe(false);
+    expect(rows()).toBeGreaterThan(100);
+    // Every stub pair is the same two notes, so one decision covers them all.
+    button("Not related").click();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(JSON.parse(disk.get(".mif/gap-decisions.json")!).pairs).toHaveProperty([`${ID.uncited}|${ID.long}`]);
+    expect(list().textContent).toContain("None match.");
+    const undo = [...view.contentEl.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Undo"))!;
+    expect(undo.textContent).toBe("Undo: 1 decision");
+    undo.click();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(list().textContent).toContain("101 pairs match.");
+  });
+
+  it("Gap panel opened before the bundles load draws again when they have, and leaves a drawn report alone", async () => {
+    const { v, manager, cli } = await bridge(() => ({ code: 0, stdout: "" }));
+    activate(v);
+    const rootFor = vi.spyOn(manager, "rootFor").mockReturnValue(null);
+    const roots = vi.spyOn(manager, "bundleRoots").mockReturnValue([]);
+    const view = make(GapsView, v.app, { manager, cli, editRelationship: () => {} });
+    await view.open();
+    expect(view.contentEl.textContent).toContain("No MIF bundle.");
+    manager.trigger("changed");
+    expect(view.contentEl.textContent).toContain("No MIF bundle.");
+    rootFor.mockRestore();
+    roots.mockRestore();
+    manager.trigger("changed");
+    expect(view.contentEl.textContent).not.toContain("No MIF bundle.");
+    const button = view.contentEl.querySelector("button");
+    expect(button?.textContent).toBe("Compare");
+    manager.trigger("changed");
+    expect(view.contentEl.querySelector("button")).toBe(button);
   });
 });

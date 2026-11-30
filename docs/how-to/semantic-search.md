@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T01:08:50Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -118,9 +118,35 @@ holds. A note ingested by another tool shows as never ingested until you run
   at or above **Similar threshold** with no typed relationship in either
   direction, and typed relationships whose two ends score at or below
   **Mislink threshold**. It runs `mif-cli` once per concept, so a large
-  bundle takes a while.
+  bundle takes a while. Each list shows 100 pairs at a time;
+  **Show 100 more** adds the next.
 
 The three thresholds are cosine similarities in **Settings → MIF**. The
 defaults (0.55, 0.55, 0.1) are starting values: adjust them to what the
 reports show for your notes.
 
+## 6. Act on relationship gaps
+
+After **Compare**, each list has its own filters: the cosine to stop at,
+entity type, the same entity type on both sides, and words in the titles or
+paths. **Related, not similar** also filters by relationship type. Filters
+hide pairs; they change nothing.
+
+Act on one pair from its row, or tick pairs, up to 100 at a time, and use the
+buttons above the list. **Select the first 100** takes the first 100 the
+filter keeps; when they are done, it takes the next.
+
+- **Similar, not related.** **Add relationships** declares one type on both
+  notes of each pair, so it offers only types that read the same from both
+  ends. **Not related** remembers that the pair needs none.
+- **Related, not similar.** **Change type** and **Remove** act on the
+  relationships between the pair, or only on those of the type in the filter.
+  `supersedes` is history and is left alone. **Keep as is** remembers that
+  they are right.
+
+Each change to notes is confirmed first with how many relationships and notes
+it covers, can be stopped, and can be undone from the panel until the next
+action. A note that is being edited is left as it is and named afterward.
+
+What you decide is kept in the bundle, in `.mif/gap-decisions.json`, and
+changes no note. **Show decided pairs** lists them again, with **Undecide**.

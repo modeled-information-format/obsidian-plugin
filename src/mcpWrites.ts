@@ -91,15 +91,18 @@ export class VaultWrites {
     return { allowed: s.mcpAllowWrites, limit: s.mcpWriteLimit, window_minutes: s.mcpWriteWindowMinutes };
   }
 
-  admit(now = Date.now()): Refused | undefined {
+  /** Count `count` writes against the limit: all of them, or none when they do not fit. */
+  admit(count = 1, now = Date.now()): Refused | undefined {
     const { limit, window_minutes } = this.writes();
     const since = now - window_minutes * 60_000;
     this.stamps = this.stamps.filter((t) => t > since);
+    if (count > limit) return refuse(`This is ${count} writes, and this vault allows ${limit} in ${window_minutes} minutes. Plan fewer at a time, or ask the user to raise the limit in the plugin's settings.`);
     if (this.stamps.length >= limit) {
       const wait = Math.max(1, Math.ceil((this.stamps[0]! + window_minutes * 60_000 - now) / 60_000));
       return refuse(`This vault allows ${limit} writes in ${window_minutes} minutes and that many have been made. Try again in about ${wait} minute(s), or ask the user to raise the limit in the plugin's settings.`);
     }
-    this.stamps.push(now);
+    if (this.stamps.length + count > limit) return refuse(`This is ${count} writes, and ${limit - this.stamps.length} of the ${limit} this vault allows in ${window_minutes} minutes are left. Plan fewer, or try again later.`);
+    for (let i = 0; i < count; i++) this.stamps.push(now);
     return undefined;
   }
 
@@ -172,6 +175,17 @@ export class VaultWrites {
     this.manager.rebuildIndexes();
     this.record(author, action, path, "done", notice);
     return { concept: this.ref(path)! };
+  }
+
+  /** One note's part of a gap plan, under every rule a change obeys. A string is why it was not made. */
+  async changeForGaps(path: string, author: Author, action: string, edit: (text: string) => string): Promise<true | string> {
+    const r = await this.change(path, author, action, "", edit);
+    return "refused" in r ? r.refused : true;
+  }
+
+  /** Log what a gap plan did as a whole, and tell the user once. */
+  gapsDone(author: Author, action: string, outcome: string, notice: string): void {
+    this.record(author, action, "relationship gaps", outcome, notice);
   }
 
   private titleFor(path: string): (target: string) => string | undefined {

@@ -5,15 +5,19 @@
 
 import type { App } from "obsidian";
 import type { MifCli } from "./cliBridge";
-import { CORE_ENTITY_TYPES, entitySlug, trustOf } from "./engine";
+import { CORE_ENTITY_TYPES, decided, entitySlug, filterGaps, GAP_BATCH, trustOf, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
+import { countOps, GapActions } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
+import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+
+/** How long a previewed gap plan can still be applied. */
+const PLAN_MS = 15 * 60_000;
 
 export class VaultMcpHost implements McpHost {
   constructor(
@@ -22,8 +26,13 @@ export class VaultMcpHost implements McpHost {
     private readonly cli: MifCli,
     private readonly settings: () => MifSettings,
     private readonly pluginDir: string = `${app.vault.configDir}/plugins/mif`,
-  ) {}
+  ) {
+    this.gapActions = new GapActions(app, manager);
+  }
 
+  /** Shared with the gap panel. */
+  readonly gapActions: GapActions;
+  private readonly plans = new Map<string, { view: GapPlanView; rows: GapRow[]; changes: Changes; until: number }>();
   private written?: VaultWrites;
 
   /** The vault's write operations and their rules; see mcpWrites.ts. */
@@ -34,8 +43,8 @@ export class VaultMcpHost implements McpHost {
   writes() {
     return this.write.writes();
   }
-  admit() {
-    return this.write.admit();
+  admit(count = 1) {
+    return this.write.admit(count);
   }
   createConcept(input: NewConceptInput, author: Author) {
     return this.write.createConcept(input, author);
@@ -470,12 +479,102 @@ export class VaultMcpHost implements McpHost {
     if (down) return down;
     const report = await this.cli.gaps(bundle, progress);
     if (!("unlinked" in report)) return { unavailable: [report.title, report.detail].filter(Boolean).join(": ") };
+    const decisions = await this.decisionsOf(bundle);
+    if ("unavailable" in decisions) return decisions;
+    const open = (kind: GapKind, rows: GapRow[]) => rows.filter((r) => !decided(decisions.held, kind, r));
+    const [unlinked, mislinks] = [open("unlinked", report.unlinked), open("mislinks", report.mislinks)];
     const pair = (p: { aPath?: string; bPath?: string; cosine: number }) => {
       const a = p.aPath ? this.ref(p.aPath) : undefined;
       const b = p.bPath ? this.ref(p.bPath) : undefined;
       return { ...(a ? { a } : {}), ...(b ? { b } : {}), cosine: p.cosine };
     };
-    return { bundle, compared: report.compared, unlinked: report.unlinked.map(pair), mislinks: report.mislinks.map(pair) };
+    const left = report.unlinked.length + report.mislinks.length - unlinked.length - mislinks.length;
+    return { bundle, compared: report.compared, unlinked: unlinked.map(pair), mislinks: mislinks.map(pair), decided: left };
+  }
+
+  private async decisionsOf(bundle: string): Promise<{ held: Decisions } | Unavailable> {
+    try {
+      return { held: await this.gapActions.decisions(bundle) };
+    } catch (err) {
+      return { unavailable: (err as Error).message };
+    }
+  }
+
+  private gapPair(r: GapRow) {
+    const a = r.aPath ? this.ref(r.aPath) : undefined;
+    const b = r.bPath ? this.ref(r.bPath) : undefined;
+    return { ...(a ? { a } : {}), ...(b ? { b } : {}), cosine: r.cosine };
+  }
+
+  async planGaps(bundle: string, request: GapRequest, progress?: (done: number, total: number) => void): Promise<GapPlanView | Refused | Unavailable> {
+    const down = await this.cliProblem();
+    if (down) return down;
+    const report = await this.cli.gaps(bundle, progress);
+    if (!("unlinked" in report)) return { unavailable: [report.title, report.detail].filter(Boolean).join(": ") };
+    const decisions = await this.decisionsOf(bundle);
+    if ("unavailable" in decisions) return decisions;
+    const acts = this.gapActions;
+    const wanted = request.pairs && new Set(request.pairs.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
+    const drop = (r: GapRow) =>
+      !r.aPath || !r.bPath || decided(decisions.held, request.kind, r) || (wanted !== undefined && !wanted.has(`${r.aPath}|${r.bPath}`)) || (request.only !== undefined && !acts.edges(r).some((e) => e.type === request.only));
+    const rows = filterGaps<GapRow>(report[request.kind], { min: request.min, max: request.max, entityType: request.entityType, sameType: request.sameType, query: request.query }, (p) => acts.facts(p), drop);
+    const page = rows.slice(request.offset, request.offset + Math.min(request.limit, GAP_BATCH));
+    let changes: Changes;
+    try {
+      changes = this.gapChanges(bundle, request, page);
+    } catch (err) {
+      return { refused: (err as Error).message };
+    }
+    const plan = crypto.randomUUID();
+    const view: GapPlanView = { plan, bundle, request, matching: rows.length, pairs: page.map((r) => this.gapPair(r)), relationships: countOps(changes), notes: changes.size };
+    const now = Date.now();
+    for (const [id, p] of this.plans) if (p.until <= now) this.plans.delete(id);
+    // A few plans at a time: an agent that keeps planning must not fill memory.
+    while (this.plans.size >= 8) this.plans.delete(this.plans.keys().next().value!);
+    this.plans.set(plan, { view, rows: page, changes, until: now + PLAN_MS });
+    return view;
+  }
+
+  private gapChanges(bundle: string, q: GapRequest, rows: GapRow[]): Changes {
+    if (q.action === "relate") return this.gapActions.planAdd(bundle, rows, q.type ?? "");
+    if (q.action === "remove") return this.gapActions.planRemove(rows, q.only);
+    if (q.action === "retype") return this.gapActions.planRetype(rows, q.type ?? "", q.only);
+    return new Map();
+  }
+
+  declares(type: string): boolean {
+    return this.manager.bundleRoots().some((r) => this.manager.bundleInfo(r)?.registry.types.has(type));
+  }
+
+  gapPlan(plan: string): GapPlanView | undefined {
+    const p = this.plans.get(plan);
+    return p && p.until > Date.now() ? p.view : undefined;
+  }
+
+  async applyGaps(plan: string, author: Author): Promise<GapOutcome | Refused> {
+    const held = this.plans.get(plan);
+    if (!held || held.until <= Date.now()) return { refused: "That plan is gone. Preview again." };
+    // Taken before the work starts, so that it is made once however often it is asked for.
+    this.plans.delete(plan);
+    const { view, rows } = held;
+    const { request, bundle } = view;
+    const who = `${author.agent}${author.agent_version ? ` ${author.agent_version}` : ""}`;
+    if (request.action === "decide") {
+      try {
+        const decisions = await this.gapActions.decide(bundle, request.kind, rows, who);
+        this.write.gapsDone(author, "gaps-decide", `${decisions} decided`, `decided ${decisions} pair(s) of the relationship gap report`);
+        return { relationships: 0, decisions, changed: [], skipped: [] };
+      } catch (err) {
+        return { refused: (err as Error).message };
+      }
+    }
+    // Only what was previewed is changed. A pair that has gained a relationship since is dropped by planning it again; the rest pass over what no longer fits.
+    const changes = request.action === "relate" ? this.gapChanges(bundle, request, rows) : held.changes;
+    const action = `gaps-${request.action}`;
+    const r = await this.gapActions.apply(changes, { write: (path, edit) => this.write.changeForGaps(path, author, action, edit) });
+    const verb = { relate: "added", remove: "removed", retype: "changed", decide: "" }[request.action];
+    this.write.gapsDone(author, action, `${r.relationships} ${verb}, ${r.skipped.length} note(s) left`, `${verb} ${r.relationships} relationship(s) in ${r.changed.length} note(s)`);
+    return { relationships: r.relationships, decisions: 0, changed: r.changed, skipped: r.skipped };
   }
 
   async search(request: SearchRequest): Promise<SearchHit[] | Unavailable> {

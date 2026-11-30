@@ -246,22 +246,22 @@ export interface GapPair {
  * neighbours' scores, and `related` holds `a|b` keys with a < b.
  */
 export function relationshipGaps(similar: Map<string, Map<string, number>>, related: Set<string>, high: number, low: number): { unlinked: GapPair[]; mislinks: GapPair[] } {
-  const pairs = new Map<string, GapPair>();
-  for (const [from, row] of similar) {
-    for (const [to, cosine] of row) {
-      if (from === to) continue;
-      const [a, b] = from < to ? [from, to] : [to, from];
-      const key = `${a}|${b}`;
-      const prev = pairs.get(key);
-      if (!prev || cosine > prev.cosine) pairs.set(key, { a, b, cosine });
-    }
-  }
   const unlinked: GapPair[] = [];
   const mislinks: GapPair[] = [];
-  for (const [key, p] of pairs) {
-    if (related.has(key)) {
-      if (p.cosine <= low) mislinks.push(p);
-    } else if (p.cosine >= high) unlinked.push(p);
+  for (const [from, scores] of similar) {
+    for (const [to, score] of scores) {
+      if (from === to) continue;
+      const back = similar.get(to)?.get(from);
+      // A pair scored from both ends is taken once, from the end that sorts first.
+      if (back !== undefined && from > to) continue;
+      const cosine = back !== undefined && back > score ? back : score;
+      // Most pairs are neither: they are dropped before anything is made for them.
+      if (cosine < high && cosine > low) continue;
+      const [a, b] = from < to ? [from, to] : [to, from];
+      if (related.has(`${a}|${b}`)) {
+        if (cosine <= low) mislinks.push({ a, b, cosine });
+      } else if (cosine >= high) unlinked.push({ a, b, cosine });
+    }
   }
   unlinked.sort((x, y) => y.cosine - x.cosine);
   mislinks.sort((x, y) => x.cosine - y.cosine);

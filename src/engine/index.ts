@@ -98,3 +98,7 @@ export {
   type ActionUses,
   type ConceptRef,
 } from "./actions";
+export {
+  decided, DECISION_FOR, editRelationships, filterGaps, GAP_BATCH, HISTORY_TYPES, parseDecisions, serializeDecisions, symmetricTypes,
+  type Changes, type DecisionEntry, type Decisions, type GapDecision, type GapFacts, type GapFilter, type GapKind, type GapRow, type RelationshipOp,
+} from "./gaps";

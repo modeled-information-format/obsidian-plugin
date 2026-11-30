@@ -1170,6 +1170,125 @@ describe("writes", () => {
     await c.close();
   });
 
+  describe("resolving gaps", () => {
+    const TOOL = WRITE_TOOL_NAMES[5];
+    // The fake neighbours make RUNBOOK similar (0.8) to the others; INCIDENT scores 0.4.
+    const relate = { operation: "preview", kind: "unlinked", action: "relate", type: "relates-to", min_cosine: 0.7 };
+    const planOf = (r: Called) => (r.structuredContent as { plan: string }).plan;
+    const yes = { confirm: { action: "accept", content: { confirm: true } } };
+    const texts = (v: Awaited<ReturnType<typeof on>>) => JSON.stringify([...v.mem.texts]);
+
+    it("previews without writing, then applies only what the user confirms, once, and logs it", async () => {
+      const v = await on();
+      const c = await connect(v);
+      const before = texts(v);
+      const p = await c.call(TOOL, relate);
+      expect(p.isError).toBeFalsy();
+      const data = p.structuredContent as { pairs: Array<{ a: { path: string }; b: { path: string } }>; relationships: number; notes: number };
+      expect(data.pairs.length).toBeGreaterThan(0);
+      expect(data.relationships).toBe(2 * data.pairs.length);
+      expect(texts(v)).toBe(before);
+      const plan = planOf(p);
+      const port = c.endpoint.port;
+      const q = await asking(port, TOOL, { operation: "apply", plan });
+      expect(q.resultType).toBe("input_required");
+      expect(q.inputRequests!.confirm!.params!.message).toContain(`Add ${data.relationships} relates-to`);
+      const no = await asking(port, TOOL, { operation: "apply", plan }, { confirm: { action: "decline" } });
+      expect(no.isError).toBe(true);
+      expect(texts(v)).toBe(before);
+      notices.length = 0;
+      const done = await asking(port, TOOL, { operation: "apply", plan }, yes);
+      expect(done.structuredContent).toMatchObject({ operation: "apply", relationships: data.relationships, left: [] });
+      const { a, b } = data.pairs[0]!;
+      expect(v.mem.texts.get(a.path)).toContain(`target: /${b.path}`);
+      expect(v.mem.texts.get(b.path)).toContain(`target: /${a.path}`);
+      expect(notices.filter((n) => n.includes("added"))).toHaveLength(1);
+      await vi.waitFor(() => expect([...v.dotFiles].find(([k]) => k.endsWith(AUDIT_LOG))?.[1]).toMatch(/raw-test 0\tgaps-relate\trelationship gaps\t/));
+      expect(textOf(await asking(port, TOOL, { operation: "apply", plan }, yes))).toContain("already made");
+      await c.close();
+    });
+
+    it("takes no agent's word for the user's agreement", async () => {
+      const v = await on();
+      const c = await connect(v);
+      const plan = planOf(await c.call(TOOL, relate));
+      const before = texts(v);
+      const r = await c.call(TOOL, { operation: "apply", plan });
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("cannot ask the user");
+      // "confirm" is no argument of this tool, as it is of the others.
+      expect((await c.call(TOOL, { operation: "apply", plan, confirm: true })).isError).toBe(true);
+      expect((await asking(c.endpoint.port, TOOL, { operation: "apply", plan, confirm: true })).isError).toBe(true);
+      expect(texts(v)).toBe(before);
+      await c.close();
+    });
+
+    it("counts each pair against the write limit, all or none", async () => {
+      const v = await on({ mcpWriteLimit: 1 });
+      const c = await connect(v);
+      const p = await c.call(TOOL, relate);
+      expect((p.structuredContent as { pairs: unknown[] }).pairs.length).toBeGreaterThan(1);
+      const before = texts(v);
+      const r = await asking(c.endpoint.port, TOOL, { operation: "apply", plan: planOf(p) }, yes);
+      expect(textOf(r)).toMatch(/allows 1 in/);
+      expect(texts(v)).toBe(before);
+      const one = await c.call(TOOL, { ...relate, limit: 1 });
+      expect((await asking(c.endpoint.port, TOOL, { operation: "apply", plan: planOf(one) }, yes)).isError).toBeFalsy();
+      await c.close();
+    });
+
+    it("remembers a decision, changes no note, and leaves the pair out of every report after", async () => {
+      const v = await on();
+      const c = await connect(v);
+      const gaps = async () => (await c.call("mif_vault_get_status", { report: "gaps" })).structuredContent!.gaps as { unlinked_count: number; decided_count: number };
+      const was = await gaps();
+      const before = texts(v);
+      const p = await c.call(TOOL, { operation: "preview", kind: "unlinked", action: "decide", limit: 1 });
+      await asking(c.endpoint.port, TOOL, { operation: "apply", plan: planOf(p) }, yes);
+      expect(texts(v)).toBe(before);
+      expect(await gaps()).toMatchObject({ unlinked_count: was.unlinked_count - 1, decided_count: 1 });
+      expect(v.dotFiles.get(".mif/gap-decisions.json")).toContain("raw-test 0");
+      await c.close();
+    });
+
+    it("removes and retypes relationships between unalike concepts, by type, and nothing that was not previewed", async () => {
+      // Every related pair scores at or below this, so each is a mislink.
+      const v = await on({ mislinkThreshold: 0.99, similarThreshold: 1 });
+      const c = await connect(v);
+      const re = await c.call(TOOL, { operation: "preview", kind: "mislinks", action: "retype", type: "uses", only_type: "relates-to", limit: 100 });
+      const n = (re.structuredContent as { relationships: number }).relationships;
+      expect(n).toBeGreaterThan(0);
+      const r = await asking(c.endpoint.port, TOOL, { operation: "apply", plan: planOf(re) }, yes);
+      expect(r.structuredContent).toMatchObject({ relationships: n });
+      const rm = await c.call(TOOL, { operation: "preview", kind: "mislinks", action: "remove", only_type: "uses", limit: 100 });
+      const gone = await asking(c.endpoint.port, TOOL, { operation: "apply", plan: planOf(rm) }, yes);
+      expect((gone.structuredContent as { relationships: number }).relationships).toBeGreaterThan(0);
+      await c.close();
+    });
+
+    it("refuses what does not fit: wrong action, a one-way type, history, an unknown type, no plan", async () => {
+      const v = await on();
+      const c = await connect(v);
+      const bad = async (a: Record<string, unknown>, says: RegExp) => {
+        const r = await c.call(TOOL, { operation: "preview", ...a });
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toMatch(says);
+      };
+      await bad({}, /needs kind/);
+      await bad({ kind: "unlinked", action: "remove" }, /one of: relate, decide/);
+      await bad({ kind: "unlinked", action: "relate" }, /needs type/);
+      await bad({ kind: "unlinked", action: "relate", type: "supersedes" }, /both ends/);
+      await bad({ kind: "unlinked", action: "relate", type: "invented" }, /both ends/);
+      await bad({ kind: "mislinks", action: "retype", type: "supersedes" }, /history/);
+      await bad({ kind: "mislinks", action: "retype", type: "invented" }, /not a relationship type/);
+      expect(textOf(await c.call(TOOL, { operation: "apply", plan: "nope" }))).toContain("no such plan");
+      const none = await c.call(TOOL, { ...relate, contains: "no such words anywhere" });
+      expect(none.structuredContent).not.toHaveProperty("plan");
+      expect((await c.call(TOOL, { ...relate, limit: 101 })).isError).toBe(true);
+      await c.close();
+    });
+  });
+
   it("refuses what would not be valid MIF, a missing type, and an unknown target, and writes nothing", async () => {
     const v = await on();
     const c = await connect(v);
