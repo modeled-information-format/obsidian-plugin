@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("obsidian", () => import("./support/obsidian-stub"));
 
 import { decided, editRelationships, filterGaps, parseDecisions, serializeDecisions, type GapRow, type RelationshipOp } from "../src/engine";
-import { countOps, DECISIONS_FILE, GapActions } from "../src/gapActions";
+import { countOps, DECISIONS_FILE, GapActions, mostOps } from "../src/gapActions";
 import { HISTORY_KEPT, MemoryHistory } from "../src/gapHistory";
 import { MifManager } from "../src/manager";
 import { OntologyStore } from "../src/ontologyStore";
@@ -57,6 +57,25 @@ describe("filtering", () => {
     expect(n({ sameType: true })).toEqual([0.95, 0.6]);
     expect(n({ query: "N3 title" })).toEqual([0.9, 0.6]);
     expect(filterGaps(rows, {}, facts, (r) => r.cosine === 0.9)).toHaveLength(2);
+  });
+  it("keeps every pair that is shown at the threshold, and no other", () => {
+    const scores = [1, 0.9999, 0.9967, 0.995, 0.9946, 0.99, 0.985, 0.05, 0.0549, 0.0551, 0.06, -0.06];
+    const pairs = scores.map((c) => row(1, 2, c));
+    for (let limit = -100; limit <= 100; limit++) {
+      const at = limit / 100;
+      const shown = (c: number) => Number(c.toFixed(2));
+      expect(filterGaps(pairs, { min: at }, facts).map((r) => r.cosine), `min ${at}`).toEqual(scores.filter((c) => shown(c) >= at));
+      expect(filterGaps(pairs, { max: at }, facts).map((r) => r.cosine), `max ${at}`).toEqual(scores.filter((c) => shown(c) <= at));
+    }
+    expect(filterGaps(pairs, { min: 1 }, facts).map((r) => r.cosine)).toEqual([1, 0.9999, 0.9967]);
+  });
+  it("compares more closely when the threshold is given more closely", () => {
+    const pairs = [1, 0.9999, 0.9967, 0.9966, 0.995].map((c) => row(1, 2, c));
+    const n = (min: number) => filterGaps(pairs, { min }, facts).map((r) => r.cosine);
+    expect(n(0.997)).toEqual([1, 0.9999, 0.9967, 0.9966]);
+    expect(n(0.9967)).toEqual([1, 0.9999, 0.9967]);
+    expect(n(0.9999)).toEqual([1, 0.9999]);
+    expect(filterGaps(pairs, { min: 1e-7 }, facts)).toHaveLength(5);
   });
 });
 
@@ -136,6 +155,22 @@ describe("changing notes", () => {
     await acts.apply(r.undo);
     expect(await text("n1.md")).not.toContain("relates-to");
     expect(await text("n2.md")).not.toContain("relates-to");
+  });
+  it("plans, makes, and undoes far more than a hundred pairs", async () => {
+    const n = 60;
+    const id = (i: number) => `c0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const notes = Object.fromEntries(Array.from({ length: n }, (_, i) => [`m${i}.md`, note(1).replace(/id: .*/, `id: ${id(i)}`)]));
+    const { acts, text } = await vault(notes);
+    const rows: GapRow[] = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) rows.push({ a: id(i), b: id(j), aPath: `m${i}.md`, bPath: `m${j}.md`, cosine: 0.9 });
+    expect(rows).toHaveLength(1770);
+    const plan = acts.planAdd("", rows, "relates-to");
+    expect([countOps(plan), plan.size, mostOps(plan)]).toEqual([3540, 60, 59]);
+    const r = await acts.apply(plan, { record: { root: "", by: "user", label: () => "all" } });
+    expect(r).toMatchObject({ relationships: 3540, skipped: [] });
+    expect(acts.planAdd("", rows, "relates-to").size).toBe(0);
+    await acts.undo("", r.entry!);
+    expect((await text("m7.md")).replace(/^modified: .*\n/m, "")).toBe(notes["m7.md"]);
   });
   it("declares only a type that reads the same from both ends", async () => {
     const { acts } = await vault();

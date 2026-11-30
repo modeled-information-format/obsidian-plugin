@@ -578,7 +578,8 @@ describe("panels", () => {
     const at = list().querySelector('input[type="number"]') as HTMLInputElement;
     at.value = "0.8999";
     at.dispatchEvent(new Event("input"));
-    expect(list().textContent).toContain("101 pairs match.");
+    // Compared to four decimals, as the threshold is given.
+    expect(list().textContent).toContain("151 pairs match.");
     const all = list().querySelector('input[aria-label="Select the first 100"]') as HTMLInputElement;
     const button = (t: string) => [...list().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
     expect(button("Not related").disabled).toBe(true);
@@ -602,7 +603,65 @@ describe("panels", () => {
     expect(undo.textContent).toBe("Undo: 1 decision");
     undo.click();
     for (let i = 0; i < 20; i++) await settle();
-    expect(list().textContent).toContain("101 pairs match.");
+    expect(list().textContent).toContain("151 pairs match.");
+  });
+
+  it("Gap panel offers to add to every pair at or above the threshold, but never one marked not related", async () => {
+    const { view } = await gapsPanel(250);
+    const v = view as unknown as { chooseAdd(rows: unknown[], at?: number): void; decisions: Map<string, unknown>; acts: { decisions(): Promise<unknown> }; report: { unlinked: Array<{ a: string; b: string }> }; lists: { unlinked: { selected: Set<string> } } };
+    // Give every pair its own key; the notes behind them do not matter here.
+    v.report.unlinked.forEach((r, i) => Object.assign(r, { a: `a${String(i).padStart(3, "0")}`, b: "b" }));
+    const section = () => view.contentEl.querySelector(".mif-gap-section")!;
+    const button = () => [...section().querySelectorAll("button")].find((b) => b.textContent!.startsWith("Add to all")) as HTMLButtonElement;
+    const set = (value: string) => {
+      const at = section().querySelector('input[type="number"]') as HTMLInputElement;
+      at.value = value;
+      at.dispatchEvent(new Event("input"));
+    };
+    expect([button().disabled, button().title]).toEqual([true, "Give a threshold first."]);
+    set("0.95");
+    expect(button().disabled).toBe(true);
+    const asked = vi.spyOn(v, "chooseAdd").mockImplementation(() => {});
+    const held = new Map([["a000|b", { decision: "not-related", at: "t", by: "user" }]]);
+    vi.spyOn(v.acts, "decisions").mockImplementation(async () => held);
+    set("0.9");
+    expect(button().textContent).toBe("Add to all 250 at or above 0.9…");
+    button().click();
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    // Far past the hundred a selection holds, nothing selected, and without the one decided since the list was drawn.
+    expect(asked.mock.calls[0]![0]).toHaveLength(249);
+    expect(asked.mock.calls[0]![1]).toBe(0.9);
+    expect(v.lists.unlinked.selected.size).toBe(0);
+    // Shown or not, a decided pair is not counted.
+    const show = [...view.contentEl.querySelectorAll("label")].find((l) => l.textContent === "Show decided pairs")!.querySelector("input")!;
+    show.checked = true;
+    show.onchange!(new Event("change") as never);
+    expect(button().textContent).toBe("Add to all 249 at or above 0.9…");
+    expect([...view.contentEl.querySelectorAll(".mif-gap-section")][1]!.textContent).not.toContain("Add to all");
+    // Decisions that cannot be read stop it.
+    vi.spyOn(v.acts, "decisions").mockRejectedValue(new Error("unreadable"));
+    button().click();
+    await settle();
+    await settle();
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it("Gap panel says the nearest score when the threshold leaves nothing", async () => {
+    const { view } = await gapsPanel(5);
+    const section = (i: number) => view.contentEl.querySelectorAll(".mif-gap-section")[i]!;
+    const set = (i: number, value: string) => {
+      const at = section(i).querySelector('input[type="number"]') as HTMLInputElement;
+      at.value = value;
+      at.dispatchEvent(new Event("input"));
+      return section(i).textContent;
+    };
+    expect(set(0, "1.0")).toContain("None match. The highest score of the 5 other pairs is 0.9.");
+    expect(set(0, "0.9")).not.toContain("None match");
+    expect(set(1, "0.05")).toContain("None match. The lowest score of the 5 other pairs is 0.099996.");
+    const query = section(0).querySelector('input[aria-label="Title or path"]') as HTMLInputElement;
+    query.value = "no such title";
+    query.dispatchEvent(new Event("input"));
+    expect(section(0).textContent).toMatch(/None match\.$/);
   });
 
   it("Gap panel opened before the bundles load draws again when they have, and leaves a drawn report alone", async () => {

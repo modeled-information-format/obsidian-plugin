@@ -509,7 +509,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         "Act on many pairs of the relationship gap report at once, in two steps. operation \"preview\" compares the bundle, says what an action would do to the pairs your threshold and scope keep, and returns a plan; it writes nothing. operation \"apply\" makes that plan after the user confirms it in their client; it cannot be confirmed on their behalf. " +
         "For unlinked pairs (similar, not related): action \"relate\" declares a type on both concepts of each pair, so only types that read the same from both ends are accepted; \"decide\" records that the pairs need no relationship. " +
         "For mislinks (related, not similar): \"retype\" changes the type, \"remove\" deletes the relationships, \"decide\" records that they are right. Pairs decided on are not reported again. " +
-        `A plan covers at most 100 pairs, and each of them counts as one write. supersedes relationships are history and are never touched. Similarity is not evidence that two concepts are related: read a sample of the pairs with ${TOOL_NAMES[1]} and tell the user what you found before you ask them to confirm. For one pair, use ${writeRelationship}.`,
+        `A plan covers at most 100 pairs, and each of them counts as one write. To relate every pair at or above a threshold, give all: true and min_cosine: that plan has no such cap and counts as one write, because the user confirms its counts. Use it only when the user asks for all of them. supersedes relationships are history and are never touched. Similarity is not evidence that two concepts are related: read a sample of the pairs with ${TOOL_NAMES[1]} and tell the user what you found before you ask them to confirm. For one pair, use ${writeRelationship}.`,
       inputSchema: z.object({
         operation: z.enum(["preview", "apply"]),
         plan: z.string().optional().describe("For apply: the plan that preview returned."),
@@ -517,11 +517,12 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         action: z.enum(["relate", "retype", "remove", "decide"]).optional().describe("For preview: what to do with the pairs."),
         type: z.string().min(1).optional().describe("For relate, the type to declare; for retype, the type to change to. The examples are the types this vault uses.").meta(suggest(vocab.relationship_types)),
         only_type: z.string().min(1).optional().describe("For mislinks: act only on relationships of this type.").meta(suggest(vocab.relationship_types)),
-        min_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or above."),
-        max_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or below."),
+        min_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or above, compared as shown: to two decimals, or to as many as you give."),
+        max_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or below, compared as shown: to two decimals, or to as many as you give."),
         entity_type: z.string().optional().describe('Only pairs with a concept of this entity type; "" for concepts that have none.').meta(suggest(vocab.entity_types)),
         same_entity_type: z.boolean().optional().describe("Only pairs whose two concepts have the same entity type."),
         contains: z.string().max(200).optional().describe("Only pairs whose titles and paths contain all these words."),
+        all: z.boolean().optional().describe("For preview of relate: cover every pair at or above min_cosine that the scope keeps, instead of limit of them. limit is then how many are listed."),
         pairs: z.array(z.tuple([z.string().min(1), z.string().min(1)])).max(100).optional().describe("Only these pairs, each as the vault paths of its two concepts."),
         bundle: z.string().optional().describe('The bundle to compare, when the vault has several. "" is the vault root.').meta(suggest(vocab.bundles)),
         limit: z.number().int().min(1).max(100).default(25).describe("For preview: the most pairs the plan covers."),
@@ -534,12 +535,14 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         kind: z.string(),
         action: z.string(),
         matching: z.number(),
+        covers: z.number(),
         pairs: z.array(z.object({ a: refSchema.optional(), b: refSchema.optional(), cosine: z.number() })),
         relationships: z.number(),
         notes: z.number(),
         decisions: z.number().optional(),
         changed: z.array(z.string()),
         left: z.array(z.string()),
+        left_count: z.number().optional(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
@@ -548,18 +551,21 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       const name = (c: ConceptRef | undefined) => (c ? `${c.title} [${c.path}]` : "(not in the vault)");
       const what = (p: GapPlanView): string => {
         const { request: q } = p;
-        const n = `${p.pairs.length} pair(s)`;
+        const n = q.all ? `all ${p.covers} pair(s) at or above ${q.min}` : `${p.covers} pair(s)`;
         if (q.action === "decide") return q.kind === "unlinked" ? `Record that ${n} need no relationship` : `Record that the relationships of ${n} are right as they are`;
         const only = q.only ? `${q.only} ` : "";
-        if (q.action === "relate") return `Add ${p.relationships} ${q.type} relationship(s) in ${p.notes} note(s), declared on both concepts of ${n}`;
+        if (q.action === "relate") return `Add ${p.relationships} ${q.type} relationship(s) in ${p.notes} note(s), declared on both concepts of ${n}${q.all ? `; the note that gains most gains ${p.most}` : ""}`;
         if (q.action === "remove") return `Remove ${p.relationships} ${only}relationship(s) in ${p.notes} note(s), for ${n}`;
         return `Change ${p.relationships} ${only}relationship(s) in ${p.notes} note(s) to ${q.type}, for ${n}`;
       };
-      const listed = (p: GapPlanView, most: number) => [...p.pairs.slice(0, most).map((x) => `  - ${name(x.a)} / ${name(x.b)} — cosine ${x.cosine.toFixed(2)}`), p.pairs.length > most ? `  - and ${p.pairs.length - most} more` : ""];
+      const listed = (p: GapPlanView, most: number) => [...p.pairs.slice(0, most).map((x) => `  - ${name(x.a)} / ${name(x.b)} — cosine ${x.cosine.toFixed(2)}`), p.covers > Math.min(most, p.pairs.length) ? `  - and ${p.covers - Math.min(most, p.pairs.length)} more` : ""];
       if (args.operation === "preview") {
         if (!args.kind || !args.action) return fail('operation "preview" needs kind and action.');
         if (!(ACTIONS[args.kind] as readonly string[]).includes(args.action)) return fail(`For ${args.kind}, action is one of: ${ACTIONS[args.kind].join(", ")}.`);
         if ((args.action === "relate" || args.action === "retype") && !args.type) return fail(`action "${args.action}" needs type.`);
+        if (args.all && (args.kind !== "unlinked" || args.action !== "relate")) return fail('all is for action "relate" of unlinked pairs.');
+        if (args.all && args.min_cosine === undefined) return fail("all needs min_cosine: without a threshold it would relate every similar pair of the vault.");
+        if (args.all && (args.pairs || args.offset)) return fail("all covers every pair that matches: do not give pairs or offset with it.");
         // The registry is what says whether a type reads the same from both ends; an invented one would not.
         if (args.action === "retype" && !vocab.relationship_types.includes(args.type!) && !host.declares(args.type!)) return fail(`"${args.type}" is not a relationship type of this vault.`);
         const bundle = bundleOr(args.bundle);
@@ -581,6 +587,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
             ...(args.same_entity_type ? { sameType: true } : {}),
             ...(args.contains ? { query: args.contains } : {}),
             ...(args.pairs ? { pairs: args.pairs } : {}),
+            ...(args.all ? { all: true } : {}),
             limit: args.limit,
             offset: args.offset,
           },
@@ -589,11 +596,11 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         if ("unavailable" in p) return fail(`The gap report is unavailable. ${p.unavailable}`);
         if ("refused" in p) return refused(p);
         const nothing = !p.pairs.length || (args.action !== "decide" && !p.relationships);
-        const data = { operation: "preview", ...(nothing ? {} : { plan: p.plan }), kind: args.kind, action: args.action, matching: p.matching, pairs: p.pairs, relationships: p.relationships, notes: p.notes, changed: [], left: [] };
+        const data = { operation: "preview", ...(nothing ? {} : { plan: p.plan }), kind: args.kind, action: args.action, matching: p.matching, covers: p.covers, pairs: p.pairs, relationships: p.relationships, notes: p.notes, changed: [], left: [] };
         const lines = nothing
           ? [p.pairs.length ? `${p.pairs.length} pair(s) match, and this action would change nothing on them.` : "No pair matches."]
           : [
-              `${what(p)}. ${p.matching} pair(s) match in all; this plan covers ${p.pairs.length}. Nothing has been written.`,
+              `${what(p)}. ${p.matching} pair(s) match in all; this plan covers ${p.covers}. Nothing has been written.`,
               ...listed(p, 100),
               `Read a sample of these before going on. Then call ${resolveGaps} with operation "apply" and plan "${p.plan}": the user is asked to confirm. The plan stands for 15 minutes.`,
             ];
@@ -606,14 +613,21 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       if (!canAsk(ctx)) return fail(`${what(p)}? This client cannot ask the user, so the plan cannot be made from here. The user can do it in Obsidian, with the command "MIF: Open relationship gap report".`);
       const agreed = confirmed(ctx, undefined, [`${what(p)}?`, ...listed(p, 10)].filter(Boolean).join("\n"));
       if (agreed !== true) return agreed;
-      const full = host.admit(p.pairs.length);
+      // Every pair at once is one write: the user has just confirmed how many it is. Otherwise each pair is one.
+      const full = host.admit(p.request.all ? 1 : p.pairs.length);
       if (full) return refused(full);
-      const r = await host.applyGaps(p.plan, authorOf(ctx));
+      const token = ctx.mcpReq._meta?.progressToken;
+      const notify = token === undefined ? undefined : (n: number, total: number) => {
+        if (n === total || n % 10 === 0) void ctx.mcpReq.notify({ method: "notifications/progress", params: { progressToken: token, progress: n, total, message: `Changed ${n} of ${total} notes` } }).catch(() => undefined);
+      };
+      const r = await host.applyGaps(p.plan, authorOf(ctx), notify);
       if ("refused" in r) return refused(r);
-      const left = r.skipped.map((s) => `${s.path}: ${s.why}`);
-      const data = { operation: "apply", kind: p.request.kind, action: p.request.action, matching: p.matching, pairs: p.pairs, relationships: r.relationships, notes: r.changed.length, decisions: r.decisions, changed: r.changed, left };
+      // A plan for every pair can touch every note: the reply names the first of them, and counts the rest.
+      const NAMED = 100;
+      const left = r.skipped.slice(0, NAMED).map((s) => `${s.path}: ${s.why}`);
+      const data = { operation: "apply", kind: p.request.kind, action: p.request.action, matching: p.matching, covers: p.covers, pairs: p.pairs, relationships: r.relationships, notes: r.changed.length, decisions: r.decisions, changed: r.changed.slice(0, NAMED), left, left_count: r.skipped.length };
       const did = p.request.action === "decide" ? `Recorded ${r.decisions} decision(s). No note was changed.` : `${{ relate: "Added", remove: "Removed", retype: "Changed" }[p.request.action]} ${r.relationships} relationship(s) in ${r.changed.length} note(s).`;
-      return finish({ data, text: [did, left.length ? `${left.length} note(s) were left as they were:` : "", ...left.map((l) => `  - ${l}`)].filter(Boolean).join("\n") }, args.response_format);
+      return finish({ data, text: [did, left.length ? `${r.skipped.length} note(s) were left as they were:` : "", ...left.map((l) => `  - ${l}`), r.skipped.length > NAMED ? `  - and ${r.skipped.length - NAMED} more` : "", p.request.action === "relate" && r.changed.length ? `The user can undo this in Obsidian, with the command "MIF: Undo bulk relationship changes".` : ""].filter(Boolean).join("\n") }, args.response_format);
     },
   );
 

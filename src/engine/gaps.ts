@@ -21,9 +21,9 @@ export interface GapRow extends GapPair {
 // --- filtering ---------------------------------------------------------------------
 
 export interface GapFilter {
-  /** Keep pairs at this cosine or above. */
+  /** Keep pairs at this cosine or above, compared as `roundedFor` says. */
   min?: number;
-  /** Keep pairs at this cosine or below. */
+  /** Keep pairs at this cosine or below, compared the same way. */
   max?: number;
   /** Keep pairs with a concept of this entity type; "" keeps concepts that have none. */
   entityType?: string;
@@ -39,11 +39,24 @@ export interface GapFacts {
   text: string;
 }
 
+/** Decimals a cosine is shown with. */
+export const COSINE_DECIMALS = 2;
+
+/**
+ * A cosine rounded as its limit is read: to the decimals shown, or to the
+ * limit's own when it has more. A pair shown as 1.00 is then at or above 1,
+ * whether it is 1 or 0.996; a limit of 0.996 tells them apart.
+ */
+export function roundedFor(cosine: number, limit: number): number {
+  const own = /\.(\d+)$/.exec(String(limit))?.[1]?.length ?? 0;
+  return Number(cosine.toFixed(Math.min(Math.max(own, COSINE_DECIMALS), 10)));
+}
+
 export function filterGaps<T extends GapRow>(rows: readonly T[], f: GapFilter, facts: (path: string) => GapFacts | undefined, drop: (row: T) => boolean = () => false): T[] {
   const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
-    if (f.min !== undefined && r.cosine < f.min) return false;
-    if (f.max !== undefined && r.cosine > f.max) return false;
+    if (f.min !== undefined && roundedFor(r.cosine, f.min) < f.min) return false;
+    if (f.max !== undefined && roundedFor(r.cosine, f.max) > f.max) return false;
     if (f.entityType !== undefined || f.sameType || words.length) {
       const a = r.aPath === undefined ? undefined : facts(r.aPath);
       const b = r.bPath === undefined ? undefined : facts(r.bPath);

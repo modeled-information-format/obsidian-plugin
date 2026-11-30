@@ -138,7 +138,7 @@ export class VaultWrites {
    * edited, not if the change would add a schema error, and through the
    * manager's guarded write, which reads the result back.
    */
-  private async change(path: string, author: Author, action: string, notice: string, edit: (text: string) => string | Refused): Promise<{ concept: ConceptRef } | Refused> {
+  private async change(path: string, author: Author, action: string, notice: string, edit: (text: string) => string | Refused, reindex = true): Promise<{ concept: ConceptRef } | Refused> {
     const file = this.file(path);
     if (!file) return refuse(`No concept at ${path}.`);
     if (await this.manager.isBeingEdited(file)) {
@@ -172,14 +172,14 @@ export class VaultWrites {
       return refuse(`${path} changed while it was being saved. Nothing was changed; read it again and retry.`);
     }
     await this.manager.analyzeFile(file, { quiet: true });
-    this.manager.rebuildIndexes();
+    if (reindex) this.manager.rebuildIndexes();
     this.record(author, action, path, "done", notice);
     return { concept: this.ref(path)! };
   }
 
-  /** One note's part of a gap plan, under every rule a change obeys. A string is why it was not made. */
+  /** One note's part of a gap plan, under every rule a change obeys. A string is why it was not made. The plan rebuilds the indexes once, when all its notes are done. */
   async changeForGaps(path: string, author: Author, action: string, edit: (text: string) => string): Promise<true | string> {
-    const r = await this.change(path, author, action, "", edit);
+    const r = await this.change(path, author, action, "", edit, false);
     return "refused" in r ? r.refused : true;
   }
 
