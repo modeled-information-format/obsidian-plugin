@@ -195,8 +195,14 @@ export class OntologyView extends ItemView {
 
 // --- Entities panel ----------------------------------------------------------------------
 
+/** Rows a group of typed concepts draws before "Show more". */
+const TYPED_PAGE = 100;
+
 export class EntitiesView extends ItemView {
   private query = "";
+  /** Groups of typed concepts left open, and how many rows each shows, kept across redraws. */
+  private readonly openTypes = new Set<string>();
+  private readonly shown = new Map<string, number>();
   constructor(leaf: WorkspaceLeaf, private readonly host: SemanticHost) {
     super(leaf);
   }
@@ -230,7 +236,7 @@ export class EntitiesView extends ItemView {
     const root = (active && this.host.manager.rootFor(active.path)) ?? this.host.manager.bundleRoots()[0] ?? "";
     const index = this.host.manager.entityIndex(root);
     const rows = [...index].filter(([urn, e]) => !this.query || urn.includes(this.query) || (e.record?.name ?? "").toLowerCase().includes(this.query));
-    el.createEl("p", { cls: "mif-muted", text: `${rows.length} entities in ${root || "the vault bundle"}` });
+    el.createEl("p", { cls: "mif-muted", text: `${rows.length} ${rows.length === 1 ? "entity" : "entities"} ${this.query ? "matching " : ""}in ${root || "the vault bundle"}, from .mif/entities and entities[] references` });
     for (const [urn, e] of rows.sort(([a], [b]) => a.localeCompare(b))) {
       const box = el.createDiv({ cls: "mif-rel-group" });
       const head = box.createDiv({ cls: "mif-rel-row" });
@@ -253,6 +259,65 @@ export class EntitiesView extends ItemView {
         };
         if (r.role) row.createSpan({ cls: "mif-muted", text: ` · ${r.role}` });
       }
+    }
+    this.renderTyped(el, root);
+  }
+
+  /** Concepts that are themselves an entity, by the entity type their `entity` block declares. */
+  private renderTyped(el: HTMLElement, root: string) {
+    const all = this.host.manager.typedConcepts(root);
+    const total = [...all.values()].reduce((n, l) => n + l.length, 0);
+    const q = this.query;
+    // A type that matches keeps all its concepts; otherwise those that match by name or path.
+    const groups = [...all]
+      .map(([type, list]) => [type, !q || type.toLowerCase().includes(q) ? list : list.filter((c) => c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q))] as const)
+      .filter(([, list]) => list.length)
+      .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    const count = groups.reduce((n, [, l]) => n + l.length, 0);
+    el.createEl("h5", { text: "Typed concepts" });
+    el.createEl("p", { cls: "mif-muted", text: `${q ? `${count} of ${total}` : total} concept${total === 1 ? "" : "s"} with an entity type` });
+    for (const [type, list] of groups) {
+      const box = el.createEl("details", { cls: "mif-typed-group" });
+      const summary = box.createEl("summary");
+      summary.createSpan({ cls: "mif-rel-type", text: type });
+      summary.createSpan({ cls: "mif-muted", text: ` ${list.length}` });
+      const body = box.createDiv();
+      // A closed group draws nothing: a bundle can hold thousands of concepts, and this redraws on every change.
+      const draw = () => {
+        body.empty();
+        const limit = this.shown.get(type) ?? TYPED_PAGE;
+        for (const c of list.slice(0, limit)) {
+          const a = body.createDiv({ cls: "mif-rel-row" }).createEl("a", { text: c.name, href: "#", attr: { title: c.path } });
+          a.onclick = (ev) => {
+            ev.preventDefault();
+            const f = this.app.vault.getAbstractFileByPath(c.path);
+            if (f instanceof TFile) void openAtLine(this, f);
+          };
+        }
+        if (list.length <= limit) return;
+        const more = body.createEl("button", { text: `Show ${Math.min(TYPED_PAGE, list.length - limit)} more` });
+        more.onclick = () => {
+          this.shown.set(type, limit + TYPED_PAGE);
+          draw();
+        };
+      };
+      if (this.openTypes.has(type)) {
+        box.setAttr("open", "");
+        draw();
+      }
+      summary.onclick = (ev) => {
+        ev.preventDefault();
+        const open = !this.openTypes.has(type);
+        if (open) {
+          this.openTypes.add(type);
+          box.setAttr("open", "");
+          draw();
+        } else {
+          this.openTypes.delete(type);
+          box.removeAttribute("open");
+          body.empty();
+        }
+      };
     }
   }
 }

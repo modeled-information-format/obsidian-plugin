@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:21:30Z
+modified: 2026-11-30T01:34:41Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -74,7 +74,7 @@ fails if this list and the source disagree.
 | Open related panel | Outgoing and incoming relationships, timeline, banners |
 | Open properties panel | Form editor for every MIF field |
 | Open ontology panel | Ontology chain, namespaces, entity types, suggestions |
-| Open entities panel | Every entity and the notes that reference it |
+| Open entities panel | Every entity and the notes that reference it, and every concept with an entity type of its own, by type |
 | Open freshness panel | Concepts that are expired, stale, ageing, or not yet valid |
 | Open agent review panel | Concepts an MCP client wrote or edited that are not yet reviewed: promote one to a trust level, or reject it to the trash |
 | Promote agent-written concept | On a note waiting for review: choose the trust level to give it ("user stated" by default). Who wrote it stays on record |

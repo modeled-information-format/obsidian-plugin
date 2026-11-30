@@ -239,3 +239,7 @@
 .mif-actions-kind { color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .is-phone .mif-actions-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .is-phone .mif-actions-tabs::-webkit-scrollbar { display: none; }
+
+/* Entities panel: typed concepts. */
+.mif-typed-group > summary { cursor: pointer; padding: var(--size-4-1) 0; }
+.mif-typed-group button { margin: var(--size-4-1) var(--size-4-3); font-size: var(--font-ui-smaller); }
