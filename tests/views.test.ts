@@ -206,7 +206,8 @@ describe("JSON-LD and graph panels", () => {
 
   it("graph never draws more than its budget, says what it left out, and can show a type alone", async () => {
     const { GraphView } = await import("../src/graphView");
-    const n = 150;
+    // Just over what the graph shows by default, so that both budgets bind: more would only be more to parse.
+    const n = 62;
     const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
     const many = Object.fromEntries(Array.from({ length: n }, (_, i) => [`n${i}.md`, `---\nid: ${id(i)}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: N ${i}\nrelationships:\n${Array.from({ length: n }, (_, j) => (j === i ? "" : `  - type: relates-to\n    target: /n${j}.md\n`)).join("")}${i === 0 ? "  - type: uses\n    target: /n5.md\n" : ""}---\n# N\n`]));
     const { v, host } = await setup(many, "n0.md");

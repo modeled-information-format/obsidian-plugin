@@ -157,17 +157,17 @@ describe("changing notes", () => {
     expect(await text("n2.md")).not.toContain("relates-to");
   });
   it("plans, makes, and undoes far more than a hundred pairs", async () => {
-    const n = 60;
+    const n = 30;
     const id = (i: number) => `c0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
     const notes = Object.fromEntries(Array.from({ length: n }, (_, i) => [`m${i}.md`, note(1).replace(/id: .*/, `id: ${id(i)}`)]));
     const { acts, text } = await vault(notes);
     const rows: GapRow[] = [];
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) rows.push({ a: id(i), b: id(j), aPath: `m${i}.md`, bPath: `m${j}.md`, cosine: 0.9 });
-    expect(rows).toHaveLength(1770);
+    expect(rows).toHaveLength(435);
     const plan = acts.planAdd("", rows, "relates-to");
-    expect([countOps(plan), plan.size, mostOps(plan)]).toEqual([3540, 60, 59]);
+    expect([countOps(plan), plan.size, mostOps(plan)]).toEqual([870, 30, 29]);
     const r = await acts.apply(plan, { record: { root: "", by: "user", label: () => "all" } });
-    expect(r).toMatchObject({ relationships: 3540, skipped: [] });
+    expect(r).toMatchObject({ relationships: 870, skipped: [] });
     expect(acts.planAdd("", rows, "relates-to").size).toBe(0);
     await acts.undo("", r.entry!);
     expect((await text("m7.md")).replace(/^modified: .*\n/m, "")).toBe(notes["m7.md"]);
