@@ -197,21 +197,37 @@ export { slugify } from "./engine";
 
 /** A yes / no confirmation with an explanation. */
 export class ConfirmModal extends Modal {
-  constructor(app: App, private readonly title: string, private readonly lines: string[], private readonly action: string, private readonly onConfirm: () => Promise<void>) {
+  private typed = "";
+
+  /** With `count`, the user must type that number before the action can be taken. */
+  constructor(app: App, private readonly title: string, private readonly lines: string[], private readonly action: string, private readonly onConfirm: () => Promise<void>, private readonly count?: number) {
     super(app);
+  }
+  private ready(): boolean {
+    return this.count === undefined || this.typed.trim().replace(/,/g, "") === String(this.count);
   }
   override onOpen() {
     this.setTitle(this.title);
     for (const line of this.lines) this.contentEl.createEl("p", { text: line });
+    let input: HTMLInputElement | undefined;
+    if (this.count !== undefined) {
+      const label = this.contentEl.createEl("label", { text: `Type ${this.count} to go ahead: ` });
+      input = label.createEl("input", { type: "text", attr: { inputmode: "numeric" } });
+      input.addEventListener("input", () => (this.typed = input!.value));
+    }
     new Setting(this.contentEl)
       .addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-      .addButton((b) =>
-        b.setButtonText(this.action).setCta().onClick(async () => {
+      .addButton((b) => {
+        b.setDisabled(!this.ready());
+        input?.addEventListener("input", () => {
+          b.setDisabled(!this.ready());
+        });
+        b.setButtonText(this.action).setCta().onClick(() => {
+          if (!this.ready()) return;
           b.setDisabled(true);
-          await this.onConfirm();
-          this.close();
-        }),
-      );
+          void this.onConfirm().then(() => this.close());
+        });
+      });
   }
   override onClose() {
     this.contentEl.empty();

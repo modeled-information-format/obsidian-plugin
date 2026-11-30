@@ -819,6 +819,30 @@ describe("panels", () => {
     expect(list().textContent).toContain("151 pairs match.");
   });
 
+  it("Gap panel has the number typed for Add to all past the limit, and only then", async () => {
+    const { view } = await gapsPanel(1);
+    const v = view as unknown as { confirm(...a: unknown[]): void; host: { manager: { mustTypeCount(n: number): boolean } } };
+    const plan = (n: number) => new Map([["a.md", Array.from({ length: n }, () => ({ op: "add", type: "relates-to", target: "/b.md" }))]]);
+    const asked = vi.spyOn(ConfirmModal.prototype, "open").mockImplementation(() => {});
+    const count = (n: number, everything: boolean) => {
+      v.confirm("Add", plan(n), "unlinked", [], "added", [], everything);
+      return (asked.mock.contexts.at(-1) as unknown as { count?: number }).count;
+    };
+    expect([count(1000, true), count(1001, true), count(1001, false)]).toEqual([undefined, 1001, undefined]);
+    asked.mockRestore();
+    const m = new ConfirmModal({} as never, "t", [], "Add", async () => {}, 1001);
+    const p = m as unknown as { ready(): boolean };
+    m.onOpen();
+    const input = m.contentEl.querySelector("input")!;
+    const type = (s: string) => {
+      input.value = s;
+      input.dispatchEvent(new Event("input"));
+      return p.ready();
+    };
+    expect([p.ready(), type("100"), type("1001x"), type("1001"), type("1,001"), type("")]).toEqual([false, false, false, true, true, false]);
+    expect((new ConfirmModal({} as never, "t", [], "Add", async () => {}) as unknown as { ready(): boolean }).ready()).toBe(true);
+  });
+
   it("Gap panel offers to add to every pair at or above the threshold, but never one marked not related", async () => {
     const { view } = await gapsPanel(250);
     const v = view as unknown as { chooseAdd(rows: unknown[], at?: number): void; decisions: Map<string, unknown>; acts: { decisions(): Promise<unknown> }; report: { unlinked: Array<{ a: string; b: string }> }; lists: { unlinked: { selected: Set<string> } } };

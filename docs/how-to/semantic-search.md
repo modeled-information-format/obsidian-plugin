@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T14:29:41Z
+modified: 2026-11-30T15:10:00Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -167,7 +167,9 @@ use **Add to all**. It covers all the pairs at or above it that the other
 filters keep, however many, except those marked not related, which it leaves
 out even while they are shown. The confirmation says how many relationships
 and notes that is, and the most any one note gains. Pairs multiply: 60 notes
-alike in every pairing are 1,770 pairs, and 59 new relationships on each.
+alike in every pairing are 1,770 pairs, and 59 new relationships on each. Past the **Bulk add limit**
+(1,000 relationships unless you change it in settings), you must type the
+number of relationships before it can go ahead.
 
 Each change to notes is confirmed first with how many relationships and notes
 it covers, and can be stopped. Deciding several pairs at once is confirmed

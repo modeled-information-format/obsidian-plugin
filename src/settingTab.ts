@@ -75,7 +75,7 @@ export class MifSettingTab extends PluginSettingTab {
         );
       },
     });
-    const whole = (name: string, desc: string, key: "mcpWriteLimit" | "mcpWriteWindowMinutes", max: number): Row => ({
+    const whole = (name: string, desc: string, key: "mcpWriteLimit" | "mcpWriteWindowMinutes" | "bulkAddLimit", max: number): Row => ({
       name,
       desc,
       render: (setting) => {
@@ -319,6 +319,7 @@ export class MifSettingTab extends PluginSettingTab {
         threshold("Duplicate threshold", "Cosine similarity, 0 to 1, at or above which a new concept is reported as a likely duplicate of an existing one.", "duplicateThreshold"),
         threshold("Similar threshold", "Cosine similarity at or above which two concepts with no typed relationship appear in the relationship gap report and the related panel offers to link them.", "similarThreshold"),
         threshold("Mislink threshold", "Cosine similarity at or below which a typed relationship appears in the gap report as a possible mislink.", "mislinkThreshold"),
+        whole("Bulk add limit", "How many relationships Add to all may add at once before you must type the number to go ahead. Each pair is two. It holds for MCP clients too.", "bulkAddLimit", 1_000_000),
         {
           name: "MCP server (desktop)",
           desc: mcpDesc(),

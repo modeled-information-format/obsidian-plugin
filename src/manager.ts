@@ -1020,6 +1020,11 @@ export class MifManager extends Events {
     return { duplicate: s.duplicateThreshold, similar: s.similarThreshold, mislink: s.mislinkThreshold };
   }
 
+  /** Whether adding this many relationships at once needs the user to type the number. */
+  mustTypeCount(relationships: number): boolean {
+    return relationships > this.settings().bulkAddLimit;
+  }
+
   /** The title of the concept at a vault path, when it has one. */
   titleAt(path: string): string | undefined {
     const t = this.files.get(path)?.analysis.frontmatter?.title;

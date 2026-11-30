@@ -84,6 +84,16 @@ function confirmed(ctx: ServerContext, given: boolean | undefined, message: stri
   return inputRequired({ inputRequests: { confirm: inputRequired.elicit({ message, requestedSchema: z.object({ confirm: z.boolean().describe("Go ahead with this change") }) }) } });
 }
 
+/** `count`, typed by the user: true, or what to return to get it. No argument stands in for it. */
+function typedCount(ctx: ServerContext, count: number, message: string): true | Returned {
+  const view = inputResponse(ctx.mcpReq.inputResponses, "count");
+  if (view.kind === "elicit") {
+    const typed = view.action === "accept" ? acceptedContent(ctx.mcpReq.inputResponses, "count", z.object({ count: z.number() }))?.count : undefined;
+    return typed === count ? true : fail(typed === undefined ? "The user did not agree, so nothing was changed." : `The user typed a number other than ${count}, so nothing was changed.`);
+  }
+  return inputRequired({ inputRequests: { count: inputRequired.elicit({ message, requestedSchema: z.object({ count: z.number().int().describe(`Type ${count} to go ahead`) }) }) } });
+}
+
 /** One of `options`, chosen by the user: the choice, or what to return to get it. */
 function chosen(ctx: ServerContext, key: string, argument: string, given: string | undefined, message: string, options: Array<{ value: string; label: string }>, field = "Your choice"): string | Returned {
   const values = options.map((o) => o.value);
@@ -515,7 +525,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         "Act on many pairs of the relationship gap report at once, in two steps. operation \"preview\" compares the bundle, says what an action would do to the pairs your threshold and scope keep, and returns a plan; it writes nothing. operation \"apply\" makes that plan after the user confirms it in their client; it cannot be confirmed on their behalf. " +
         "For unlinked pairs (similar, not related): action \"relate\" declares a type on both concepts of each pair, so only types that read the same from both ends are accepted; \"decide\" records that the pairs need no relationship. " +
         "For mislinks (related, not similar): \"retype\" changes the type, \"remove\" deletes the relationships, \"decide\" records that they are right. Pairs decided on are not reported again. " +
-        `A plan covers at most 100 pairs, and each of them counts as one write. To relate every pair at or above a threshold, give all: true and min_cosine: that plan has no such cap and counts as one write, because the user confirms its counts. Use it only when the user asks for all of them. supersedes relationships are history and are never touched. Similarity is not evidence that two concepts are related: read a sample of the pairs with ${TOOL_NAMES[1]} and tell the user what you found before you ask them to confirm. For one pair, use ${writeRelationship}.`,
+        `A plan covers at most 100 pairs, and each of them counts as one write. To relate every pair at or above a threshold, give all: true and min_cosine: that plan has no such cap and counts as one write, because the user confirms its counts; past a limit the vault sets, they must type the number of relationships. Use it only when the user asks for all of them. supersedes relationships are history and are never touched. Similarity is not evidence that two concepts are related: read a sample of the pairs with ${TOOL_NAMES[1]} and tell the user what you found before you ask them to confirm. For one pair, use ${writeRelationship}.`,
       inputSchema: z.object({
         operation: z.enum(["preview", "apply"]),
         plan: z.string().optional().describe("For apply: the plan that preview returned."),
@@ -608,7 +618,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
           : [
               `${what(p)}. ${p.matching} pair(s) match in all; this plan covers ${p.covers}. Nothing has been written.`,
               ...listed(p, 100),
-              `Read a sample of these before going on. Then call ${resolveGaps} with operation "apply" and plan "${p.plan}": the user is asked to confirm. The plan stands for 15 minutes.`,
+              `Read a sample of these before going on. Then call ${resolveGaps} with operation "apply" and plan "${p.plan}": the user is asked to ${host.gapNeedsCount(p) ? `type the number of relationships, ${p.relationships}, because it is past the vault's limit for one action. Consider a higher threshold first` : "confirm"}. The plan stands for 15 minutes.`,
             ];
         return finish({ data, text: lines.filter(Boolean).join("\n") }, args.response_format);
       }
@@ -617,7 +627,9 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       if (!p) return fail("There is no such plan, or it is out of date or already made. Preview again.");
       // Asked of the user every time: an agent's own word for their agreement is not taken for a change to many notes.
       if (!canAsk(ctx)) return fail(`${what(p)}? This client cannot ask the user, so the plan cannot be made from here. The user can do it in Obsidian, with the command "MIF: Open relationship gap report".`);
-      const agreed = confirmed(ctx, undefined, [`${what(p)}?`, ...listed(p, 10)].filter(Boolean).join("\n"));
+      const question = [`${what(p)}?`, ...listed(p, 10)].filter(Boolean);
+      const big = host.gapNeedsCount(p);
+      const agreed = big ? typedCount(ctx, p.relationships, [...question, `That is past this vault's limit for one action. To go ahead, type the number of relationships: ${p.relationships}.`].join("\n")) : confirmed(ctx, undefined, question.join("\n"));
       if (agreed !== true) return agreed;
       // Every pair at once is one write: the user has just confirmed how many it is. Otherwise each pair is one.
       const full = host.admit(p.request.all ? 1 : p.pairs.length);
@@ -626,7 +638,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       const notify = token === undefined ? undefined : (n: number, total: number) => {
         if (n === total || n % 10 === 0) void ctx.mcpReq.notify({ method: "notifications/progress", params: { progressToken: token, progress: n, total, message: `Changed ${n} of ${total} notes` } }).catch(() => undefined);
       };
-      const r = await host.applyGaps(p.plan, authorOf(ctx), notify);
+      const r = await host.applyGaps(p.plan, authorOf(ctx), big ? p.relationships : undefined, notify);
       if ("refused" in r) return refused(r);
       // A plan for every pair can touch every note: the reply names the first of them, and counts the rest.
       const NAMED = 100;

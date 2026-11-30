@@ -1302,6 +1302,47 @@ describe("writes", () => {
       await c.close();
     });
 
+    it("past the bulk add limit, makes a plan for every pair only once the user types its number of relationships", async () => {
+      const v = await on({ bulkAddLimit: 3 });
+      const c = await connect(v);
+      const { port } = c.endpoint;
+      const p = await c.call(TOOL, { ...relate, all: true });
+      const { relationships: n } = p.structuredContent as { relationships: number };
+      expect(n).toBeGreaterThan(3);
+      expect(textOf(p)).toContain(`type the number of relationships, ${n}`);
+      const plan = planOf(p);
+      const before = texts(v);
+      const apply = { operation: "apply", plan };
+      expect((await asking(port, TOOL, apply)).inputRequests!.count!.params!.message).toContain(`type the number of relationships: ${n}`);
+      // Agreeing is not enough, nor another number, nor an agent's own word, nor a client that cannot ask.
+      expect((await asking(port, TOOL, apply, yes)).resultType).toBe("input_required");
+      expect(textOf(await asking(port, TOOL, apply, { count: { action: "accept", content: { count: n - 1 } } }))).toContain(`other than ${n}`);
+      expect((await asking(port, TOOL, apply, { count: { action: "decline" } })).isError).toBe(true);
+      expect((await asking(port, TOOL, { ...apply, count: n })).structuredContent).toBeUndefined();
+      expect(textOf(await c.call(TOOL, apply))).toContain("cannot ask the user");
+      // The host holds to it whatever the tool let through.
+      expect(await v.host.applyGaps(plan, { agent: "x" } as never)).toHaveProperty("refused");
+      expect(texts(v)).toBe(before);
+      const done = await asking(port, TOOL, apply, { count: { action: "accept", content: { count: n } } });
+      expect(done.structuredContent).toMatchObject({ relationships: n });
+      await c.close();
+    });
+
+    it("asks only for agreement at the bulk add limit itself, and for a plan of some of the pairs", async () => {
+      const v = await on();
+      const c = await connect(v);
+      const all = await c.call(TOOL, { ...relate, all: true });
+      v.settings.bulkAddLimit = (all.structuredContent as { relationships: number }).relationships;
+      const ask = async (plan: string) => Object.keys((await asking(c.endpoint.port, TOOL, { operation: "apply", plan })).inputRequests!);
+      expect(await ask(planOf(all))).toEqual(["confirm"]);
+      v.settings.bulkAddLimit--;
+      // The limit is the one in force when the plan is made into changes.
+      expect(await ask(planOf(all))).toEqual(["count"]);
+      v.settings.bulkAddLimit = 1;
+      expect(await ask(planOf(await c.call(TOOL, relate)))).toEqual(["confirm"]);
+      await c.close();
+    });
+
     it("plans every pair only to relate, only above a threshold, and never without asking", async () => {
       const v = await on();
       const c = await connect(v);
