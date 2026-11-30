@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:21:30Z
+modified: 2026-11-30T01:42:37Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -58,6 +58,7 @@ diataxis_type: reference
 | Thresholds — fresh | `freshThreshold` | 0.75 | Decay strength at or above which a concept is *fresh* |
 | Thresholds — ageing | `ageingThreshold` | 0.5 | At or above: *ageing*; below: *stale* |
 | Freshness dots in the file explorer | `explorerBadges` | on | Colour concepts in the file explorer by freshness |
+| Ignore expired (bundle report) | `reportIgnoreExpired` | off | Leave the warnings of expired concepts out of the bundle report; their errors still count. Set with the checkbox in the report |
 | Track access | `accessTracking` | off | Update `accessCount` / `lastAccessed` on open, at most hourly per note |
 | JSON-LD export folder | `exportFolder` | `dist/jsonld` | Where JSON-LD exports go |
 | mif-cli path (desktop) | `mifCliPath` | empty (search) | Absolute path to mif-rs's `mif-cli` (0.13.0 or later), used as given. Empty: the first `mif-cli` found on `PATH`, then in `~/.cargo/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` (Windows: `mif-cli.exe` on `PATH`, then `~\.cargo\bin`); relative `PATH` entries are skipped. **Test** runs it and shows which binary |
