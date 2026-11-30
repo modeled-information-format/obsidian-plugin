@@ -56,11 +56,33 @@ export function refusal(req: { url?: string; headers: HeaderBag }, token: string
     const from = hostnameOf(origin);
     if (!from || !LOCAL_HOSTNAMES.has(from)) return { status: 403, message: "Forbidden: requests from this origin are not allowed." };
   }
-  if ((req.url ?? "").split("?")[0] !== MCP_PATH) return { status: 404, message: `Not found. The MCP endpoint is ${MCP_PATH}.` };
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  if (isOAuthPath(path)) return { status: 404, message: NO_OAUTH };
+  if (path !== MCP_PATH) return { status: 404, message: `Not found. The MCP endpoint is ${MCP_PATH}.` };
   const auth = one(req.headers.authorization) ?? "";
   const given = /^Bearer\s+(.+)$/i.exec(auth)?.[1] ?? "";
   if (!sameToken(given, token)) {
-    return { status: 401, message: "Unauthorized: send this vault's MCP token as a Bearer token.", headers: { "WWW-Authenticate": 'Bearer realm="mif-vault"' } };
+    const message = given
+      ? `Unauthorized: the Bearer token sent is not this vault's MCP token. ${FIX_TOKEN}`
+      : `Unauthorized: no Bearer token was sent. ${FIX_TOKEN}`;
+    return { status: 401, message, headers: { "WWW-Authenticate": 'Bearer realm="mif-vault", error="invalid_token"' } };
   }
   return undefined;
+}
+
+const FIX_TOKEN =
+  "Tokens are per vault: check the client points at this vault's port, then in Obsidian open Settings, MIF, MCP token, Copy client command, and re-add the server with it.";
+
+/**
+ * A client that gets a 401 may try OAuth: discovery under /.well-known, then
+ * client registration. This server has no OAuth, so those requests get an
+ * answer that says the token was the problem, since a client reports this
+ * body ("Dynamic Client Registration rejected ...") instead of the 401.
+ */
+const NO_OAUTH = `This server does not use OAuth; there is nothing to register or sign in to. It takes this vault's MCP token as a Bearer token in the Authorization header at ${MCP_PATH}, and the token the client sent was missing or wrong. ${FIX_TOKEN}`;
+
+const OAUTH_PATHS = new Set(["/register", "/authorize", "/token"]);
+
+function isOAuthPath(path: string): boolean {
+  return OAUTH_PATHS.has(path) || path.startsWith("/.well-known/oauth-") || path.startsWith("/.well-known/openid-");
 }

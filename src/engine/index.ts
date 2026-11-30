@@ -82,4 +82,23 @@ export {
   parseStats, parseVersion, passageLine, relationshipGaps, snippet, versionAtLeast,
   type Coverage, type CoverageState, type EmbeddingInfo, type GapPair, type IngestResult, type Ledger, type LedgerEntry, type Match, type Problem, type ScoredId, type StoreStats,
 } from "./cli";
-export { graphOf, layout, type Graph, type GraphEdge, type GraphNode } from "./graph";
+export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
+export {
+  ACTION_TABS,
+  COMMAND_ACTIONS,
+  actionsInTab,
+  byUse,
+  findActions,
+  findConcepts,
+  pressed,
+  typeActions,
+  useScore,
+  type Action,
+  type ActionTab,
+  type ActionUses,
+  type ConceptRef,
+} from "./actions";
+export {
+  COSINE_DECIMALS, roundedFor, decided, DECISION_FOR, editRelationships, filterGaps, GAP_BATCH, HISTORY_TYPES, parseDecisions, serializeDecisions, symmetricTypes,
+  type Changes, type DecisionEntry, type Decisions, type GapDecision, type GapFacts, type GapFilter, type GapKind, type GapRow, type RelationshipOp,
+} from "./gaps";

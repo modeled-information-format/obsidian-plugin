@@ -20,6 +20,8 @@ export interface MifSettings {
   accessTracking: boolean;
   /** Freshness dots in the file explorer (uses an undocumented Obsidian API). */
   explorerBadges: boolean;
+  /** The bundle report leaves out the warnings of expired concepts (never their errors). */
+  reportIgnoreExpired: boolean;
   /** Vault folder for JSON-LD exports: <folder>/<bundle>/<path>.jsonld (spec §3.2: dist/jsonld). */
   exportFolder: string;
   /** Desktop only: absolute path to mif-rs's `mif-cli`; empty turns the bridge off. */
@@ -48,6 +50,8 @@ export interface MifSettings {
   mcpWriteLimit: number;
   /** Length in minutes of the window the write limit counts over. */
   mcpWriteWindowMinutes: number;
+  /** Actions pinned in the action box, by id, in the order pinned. */
+  pinnedActions: string[];
 }
 
 export const DEFAULT_SETTINGS: MifSettings = {
@@ -61,6 +65,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   ageingThreshold: 0.5,
   accessTracking: false,
   explorerBadges: true,
+  reportIgnoreExpired: false,
   exportFolder: "dist/jsonld",
   mifCliPath: "",
   backgroundIngest: false,
@@ -75,6 +80,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mcpAllowWrites: false,
   mcpWriteLimit: 30,
   mcpWriteWindowMinutes: 10,
+  pinnedActions: [],
 };
 
 const clean = (p: string) => p.trim().replace(/^\/+|\/+$/g, "");
@@ -89,6 +95,7 @@ export function loadSettings(data: unknown): MifSettings {
   settings.bundleRoots = [...new Set(settings.bundleRoots.map(clean))];
   if (settings.bundleRoots.length === 0) settings.bundleRoots = [""];
   settings.excludedFolders = settings.excludedFolders.map(clean).filter(Boolean);
+  settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   delete (settings as { bundleRoot?: string }).bundleRoot;
   return settings;
 }

@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-11-27T06:30:00Z
+modified: 2026-11-30T02:17:57Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -66,7 +66,7 @@ Desktop only; off until a vault turns it on. Its settings are in
 | Transport | Streamable HTTP, stateless, at `http://127.0.0.1:<port>/mcp` |
 | Port | 27182 by default, one per vault; if it is in use the server stays off and says so |
 | Authentication | `Authorization: Bearer <token>`; the token is per vault |
-| Refused | a `Host` or `Origin` that is not this computer (403), a missing or wrong token (401), any other path (404), a body over 1 MiB (413) |
+| Refused | a `Host` or `Origin` that is not this computer (403), a missing or wrong token (401, and the message says which), OAuth discovery and registration paths such as `/register` and `/.well-known/oauth-*` (404, with a message that the server takes a Bearer token and has no OAuth), any other path (404), a body over 1 MiB (413) |
 
 Every tool and prompt name begins `mif_vault_`, so none collides with the
 tools of mif-rs's own MCP servers.
@@ -95,6 +95,7 @@ Offered only while **Allow MCP writes** is on.
 | `mif_vault_edit_concept` | `edit`: the whole text, one section, the summary or the tags. `merge`: other concepts into this one; each is kept, superseded, with its validity ended, and relationships other concepts declared to it are pointed at this one. | No. |
 | `mif_vault_write_relationship` | `add`, `update` (type, strength), `remove`. | Which type, when `add` gives none. Before `update` and `remove`. |
 | `mif_vault_write_reference` | `add_citation`, `create_entity`, `add_entity_reference` (by urn or by name). | Which entity, when a name matches several. |
+| `mif_vault_resolve_gaps` | `preview`: what an action would do to the pairs of the gap report that a threshold and scope keep, at most 100; writes nothing. `apply`: makes that plan once. Actions: `relate` and `decide` for similar pairs with no relationship, `retype`, `remove` and `decide` for relationships between unalike concepts. Each pair counts as a write. `all` with `min_cosine` relates every similar pair at or above the threshold, without the cap, except those decided on; it counts as one write, because you confirm its counts. | Before every `apply`, by elicitation. A client that cannot ask cannot apply. |
 | `mif_vault_ingest_concepts` | Embeds a bundle's new and changed concepts. Changes the vector store and no note. | No. |
 
 ## Prompts

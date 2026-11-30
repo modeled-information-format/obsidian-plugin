@@ -1,0 +1,415 @@
+// The settings tab. Its rows are definitions, which Obsidian 1.13 and later
+// draws and searches itself; an older Obsidian has them drawn by display().
+
+import { Notice, Platform, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
+
+import { BUILD_ID } from "./build";
+import { slugify } from "./engine";
+import type MifPlugin from "./main";
+import { newToken } from "./mcp/guard";
+import { mcpServing, SwitchMirror } from "./mcpHost";
+import { parseLines, type SyncMode } from "./settings";
+
+/** One setting: what a settings search finds it by, and its controls. */
+interface Row {
+  name: string;
+  desc: string;
+  render(setting: Setting): void;
+}
+
+interface Section {
+  heading?: string;
+  rows: Row[];
+}
+
+export class MifSettingTab extends PluginSettingTab {
+  constructor(app: App, private readonly plugin: MifPlugin) {
+    super(app, plugin);
+  }
+
+  override getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      { name: `MIF build ${BUILD_ID}`, searchable: false },
+      ...this.sections().map(({ heading, rows }): SettingDefinitionItem => ({ type: "group", ...(heading ? { heading } : {}), items: rows.map((row) => ({ name: row.name, desc: row.desc, render: (setting) => row.render(setting) })) })),
+    ];
+  }
+
+  /** Obsidian before 1.13, which knows no definitions. */
+  override display(): void {
+    this.draw();
+  }
+
+  private draw(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+    containerEl.createEl("p", { cls: "mif-build", text: `MIF build ${BUILD_ID}` });
+    for (const { heading, rows } of this.sections()) {
+      if (heading) new Setting(containerEl).setName(heading).setHeading();
+      for (const row of rows) row.render(new Setting(containerEl).setName(row.name).setDesc(row.desc));
+    }
+  }
+
+  /** Draw the tab again, when what it says has changed. */
+  private redraw(): void {
+    // Not in Obsidian before 1.13.
+    const { update } = this as { update?: () => void };
+    if (update) update.call(this);
+    else this.draw();
+  }
+
+  private sections(): Section[] {
+    const s = this.plugin.settings;
+    const status = this.plugin.store.status;
+    const threshold = (name: string, desc: string, key: "duplicateThreshold" | "similarThreshold" | "mislinkThreshold"): Row => ({
+      name,
+      desc,
+      render: (setting) => {
+        setting.addText((t) =>
+          t.setValue(String(s[key])).onChange(async (v) => {
+            const n = Number(v);
+            if (v.trim() !== "" && n >= 0 && n <= 1) {
+              s[key] = n;
+              await this.plugin.saveSettings();
+            }
+          }),
+        );
+      },
+    });
+    const whole = (name: string, desc: string, key: "mcpWriteLimit" | "mcpWriteWindowMinutes", max: number): Row => ({
+      name,
+      desc,
+      render: (setting) => {
+        setting.addText((t) => {
+          t.setValue(String(s[key]));
+          t.inputEl.addEventListener("blur", () => {
+            const n = Number(t.getValue());
+            if (!Number.isInteger(n) || n < 1 || n > max || n === s[key]) return void t.setValue(String(s[key]));
+            s[key] = n;
+            void this.plugin.saveSettings();
+          });
+        });
+      },
+    });
+    const mcpStatus = () => {
+      const st = this.plugin.mcp.status;
+      return st.state === "running" ? `Running at ${st.url}.` : st.state === "failed" ? st.reason : "Off.";
+    };
+    const mcpDesc = () => `Serve this vault's concepts, typed relationships, and semantic search to MCP clients on this computer only (127.0.0.1). ${s.mcpAllowWrites ? "Clients may read and write." : "Read-only."} Each vault has its own port and token. ${mcpStatus()}`;
+    // The switch shows whether the server is serving, not only whether it is
+    // wanted: after a start that failed (a port in use) it reads off, and the
+    // description says why. The setting stays on, so a free port, or the
+    // switch, starts it.
+    const serving = () => mcpServing(s.mcpEnabled, this.plugin.mcp.status);
+    let mcpSetting: Setting | undefined;
+    let mcpSwitch: SwitchMirror | undefined;
+    const mcpApply = async () => {
+      await this.plugin.saveSettings();
+      const now = await this.plugin.mcp.sync();
+      if (now.state === "failed") new Notice(`MIF: ${now.reason}`, 10_000);
+      mcpSetting?.setDesc(mcpDesc());
+      mcpSwitch?.show(serving());
+    };
+
+    return [
+      { rows: [
+        {
+          name: "Mode",
+          desc: "Both modes update `modified` on a concept you edited, once you leave it. Observe otherwise validates and offers fixes. Sync also updates the ## Relationships mirror and an existing ## Citations section then.",
+          render: (setting) => {
+            setting.addDropdown((d) =>
+              d.addOptions({ observe: "Observe", sync: "Sync" }).setValue(s.mode).onChange(async (value) => {
+                s.mode = value as SyncMode;
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+        {
+          name: "Bundle roots",
+          desc: "One folder per line. An empty line means the whole vault. A note belongs to the deepest matching root.",
+          render: (setting) => {
+            setting.addTextArea((t) => {
+              t.setValue(s.bundleRoots.join("\n")).onChange(async (value) => {
+                s.bundleRoots = [...new Set(parseLines(value))];
+                if (s.bundleRoots.length === 0) s.bundleRoots = [""];
+                await this.plugin.saveSettings();
+              });
+              t.inputEl.rows = 3;
+              t.inputEl.addEventListener("blur", () => void this.plugin.reloadBundles().then(() => this.redraw()));
+            });
+            if (s.bundleRoots.some((x) => x !== "")) {
+              setting.descEl.createEl("p", {
+                cls: "mif-warning-text",
+                text: "A bundle in a subfolder loses Obsidian's native backlinks for relationship targets, because /path targets resolve from the vault root.",
+              });
+            }
+          },
+        },
+        {
+          name: "Excluded folders",
+          desc: "One folder per line. Notes here are never treated as MIF.",
+          render: (setting) => {
+            setting.addTextArea((t) => {
+              t.setValue(s.excludedFolders.join("\n")).onChange(async (value) => {
+                s.excludedFolders = parseLines(value).filter(Boolean);
+                await this.plugin.saveSettings();
+              });
+              t.inputEl.rows = 3;
+              t.inputEl.addEventListener("blur", () => void this.plugin.reloadBundles());
+            });
+          },
+        },
+      ] },
+      { heading: "Ontologies", rows: [
+        {
+          name: "Download ontologies from mif-spec.dev",
+          desc: `When a concept declares an ontology the vault doesn't have, download it (and what it extends) from mif-spec.dev, check it against the catalog's sha256, and cache it in the plugin folder. Bundle .mif/ontologies/ files always take precedence. Cached: ${status.cached.length ? status.cached.sort().join(", ") : "none"}${status.catalogVersion ? ` (corpus ${status.catalogVersion})` : ""}.`,
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.downloadOntologies).onChange(async (value) => {
+                s.downloadOntologies = value;
+                await this.plugin.saveSettings();
+                if (value) void this.plugin.manager.ensureOntologies();
+              }),
+            )
+              .addExtraButton((b) =>
+              b.setIcon("trash").setTooltip("Clear the downloaded ontology cache").onClick(async () => {
+                await this.plugin.store.clearCache();
+                this.plugin.manager.refreshCorpora();
+                this.redraw();
+              }),
+            );
+          },
+        },
+        {
+          name: "Default ontology",
+          desc: "Used for namespace hints on concepts that declare no ontology. Entity types are only checked against a declared ontology.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setPlaceholder("mif-base").setValue(s.defaultOntology).onChange(async (value) => {
+                s.defaultOntology = value.trim();
+                await this.plugin.saveSettings();
+                this.plugin.manager.recomputeSemantics();
+              }),
+            );
+          },
+        },
+      ] },
+      { heading: "Freshness", rows: [
+        {
+          name: "Thresholds",
+          desc: "Decay strength for “fresh” and “ageing”; below the second is “stale”. The spec defines no bands.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setValue(String(s.freshThreshold)).onChange(async (v) => {
+                const n = Number(v);
+                if (n > 0 && n <= 1) {
+                  s.freshThreshold = n;
+                  await this.plugin.saveSettings();
+                  this.plugin.manager.trigger("changed", null);
+                }
+              }),
+            )
+              .addText((t) =>
+              t.setValue(String(s.ageingThreshold)).onChange(async (v) => {
+                const n = Number(v);
+                if (n >= 0 && n < s.freshThreshold) {
+                  s.ageingThreshold = n;
+                  await this.plugin.saveSettings();
+                  this.plugin.manager.trigger("changed", null);
+                }
+              }),
+            );
+          },
+        },
+        {
+          name: "Freshness dots in the file explorer",
+          desc: "Colours concepts by freshness. Uses an undocumented Obsidian API and turns itself off quietly if that changes.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.explorerBadges).onChange(async (v) => {
+                s.explorerBadges = v;
+                await this.plugin.saveSettings();
+                this.plugin.manager.trigger("changed", null);
+              }),
+            );
+          },
+        },
+        {
+          name: "Track access",
+          desc: "When you open a concept, update temporal.accessCount and lastAccessed (at most hourly per note). Off by default because it writes on read.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.accessTracking).onChange(async (v) => {
+                s.accessTracking = v;
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+      ] },
+      { heading: "Export and interoperability", rows: [
+        {
+          name: "JSON-LD export folder",
+          desc: "Exports go to <folder>/<bundle name>/<path>.jsonld (spec §3.2). They are derived output: if this vault is a git repository, ignore this folder rather than committing it with the bundle.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setPlaceholder("dist/jsonld").setValue(s.exportFolder).onChange(async (v) => {
+                s.exportFolder = v.trim().replace(/^\/+|\/+$/g, "") || "dist/jsonld";
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+        {
+          name: "mif-cli path (desktop)",
+          desc: "Optional. Absolute path to mif-rs's mif-cli, version 0.13.0 or later, for ingest, semantic search, find-similar, the coverage panel, and the gap report. When empty, the plugin looks for mif-cli on the system search path, then in ~/.cargo/bin, /opt/homebrew/bin, and /usr/local/bin, and the mif-cli commands stay hidden until it is found. Test shows which binary is used. On first ingest mif-cli downloads its embedding model (all-MiniLM-L6-v2) from Hugging Face.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setPlaceholder("Empty: look it up").setValue(s.mifCliPath).onChange(async (v) => {
+                s.mifCliPath = v.trim();
+                await this.plugin.saveSettings();
+              }),
+            )
+              .addButton((b) =>
+              b.setButtonText("Test").onClick(async () => {
+                const found0 = this.plugin.cli.lookup();
+                if ("searched" in found0) {
+                  new Notice(`MIF: ${this.plugin.cli.unavailable() ?? "mif-cli was not found."}`);
+                  return;
+                }
+                try {
+                  const found = this.plugin.cli.lookup();
+                  const version = await this.plugin.cli.version();
+                  const old = this.plugin.cli.unavailable();
+                  new Notice(`MIF: found ${version}${"bin" in found ? ` at ${found.bin}` : ""}.${old ? ` ${old}` : ""}`, old ? 10_000 : undefined);
+                } catch (err) {
+                  new Notice(`MIF: mif-cli did not run — ${(err as Error).message}`, 10_000);
+                }
+              }),
+            );
+            if (!Platform.isDesktopApp) setting.setDisabled(true);
+          },
+        },
+        {
+          name: "Background ingest",
+          desc: "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.backgroundIngest).onChange(async (v) => {
+                s.backgroundIngest = v;
+                await this.plugin.saveSettings();
+                if (v) void this.plugin.cli.reconcile();
+              }),
+            );
+          },
+        },
+        {
+          name: "Write the embedding reference into notes",
+          desc: "After an ingest you start, record the model, its version, the dimensions, and the vector's address in the note's `embedding` block, once you have left the note. Off leaves notes untouched; the vector store is the same either way. Background ingest never writes it.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.writeEmbeddingReference).onChange(async (v) => {
+                s.writeEmbeddingReference = v;
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+        threshold("Duplicate threshold", "Cosine similarity, 0 to 1, at or above which a new concept is reported as a likely duplicate of an existing one.", "duplicateThreshold"),
+        threshold("Similar threshold", "Cosine similarity at or above which two concepts with no typed relationship appear in the relationship gap report and the related panel offers to link them.", "similarThreshold"),
+        threshold("Mislink threshold", "Cosine similarity at or below which a typed relationship appears in the gap report as a possible mislink.", "mislinkThreshold"),
+        {
+          name: "MCP server (desktop)",
+          desc: mcpDesc(),
+          render: (setting) => {
+            mcpSetting = setting;
+            setting.addToggle((t) => {
+              mcpSwitch = new SwitchMirror(t);
+              t.setValue(serving()).onChange(async (v) => {
+                if (mcpSwitch?.showing) return;
+                s.mcpEnabled = v;
+                if (v && !s.mcpToken) s.mcpToken = newToken();
+                await mcpApply();
+              });
+            });
+            if (!Platform.isDesktopApp) setting.setDisabled(true);
+          },
+        },
+        {
+          name: "MCP port",
+          desc: "The port this vault's MCP server listens on. Two open vaults need two different ports. If the port is in use, the server stays off.",
+          render: (setting) => {
+            setting.addText((t) => {
+              t.setValue(String(s.mcpPort));
+              t.inputEl.addEventListener("blur", () => {
+                const n = Number(t.getValue());
+                if (!Number.isInteger(n) || n < 1024 || n > 65535 || n === s.mcpPort) return void t.setValue(String(s.mcpPort));
+                s.mcpPort = n;
+                void mcpApply();
+              });
+            });
+          },
+        },
+        {
+          name: "MCP token",
+          desc: "An MCP client must send this token. Regenerate replaces it at once; clients using the old one stop working.",
+          render: (setting) => {
+            setting.addButton((b) =>
+              b.setButtonText("Copy client command").onClick(async () => {
+                if (!s.mcpToken) return void new Notice("MIF: turn the MCP server on first; that creates the token.");
+                const name = `mif-vault-${slugify(this.app.vault.getName()) || "vault"}`;
+                await navigator.clipboard.writeText(`claude mcp add --transport http ${name} http://127.0.0.1:${s.mcpPort}/mcp --header "Authorization: Bearer ${s.mcpToken}"`);
+                new Notice("MIF: copied the command that adds this vault to Claude Code. It contains the token.");
+              }),
+            )
+              .addButton((b) =>
+              b.setButtonText("Regenerate").onClick(async () => {
+                s.mcpToken = newToken();
+                await mcpApply();
+              }),
+            );
+          },
+        },
+        {
+          name: "Allow MCP writes",
+          desc: "Let MCP clients create, edit, merge, and supersede concepts, and change relationships, citations, and entity references. Off by default. A concept a client writes or edits is marked with trust \"uncertain\" until you review it in the agent review panel; every write shows a notice and is logged to mcp-audit.log in the plugin folder.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.mcpAllowWrites).onChange(async (v) => {
+                s.mcpAllowWrites = v;
+                await mcpApply();
+              }),
+            );
+          },
+        },
+        whole("MCP write limit", "How many writes MCP clients may make within the write window. Past it, a write is refused until earlier ones age out.", "mcpWriteLimit", 10_000),
+        whole("MCP write window", "The length of the write window, in minutes.", "mcpWriteWindowMinutes", 1_440),
+        {
+          name: "Vault purpose",
+          desc: "One line telling an agent what this vault's memory is for, so it can choose between vaults.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setValue(s.mcpPurpose).onChange(async (v) => {
+                s.mcpPurpose = v;
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+        {
+          name: "Developer commands",
+          desc: "Show the developer spike commands. They write only under _spike/.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.showDevCommands).onChange(async (value) => {
+                s.showDevCommands = value;
+                await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+      ] },
+    ];
+  }
+  }

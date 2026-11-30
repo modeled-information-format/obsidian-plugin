@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:26:34Z
+modified: 2026-11-30T01:57:59Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -69,11 +69,12 @@ fails if this list and the source disagree.
 
 | Command | Opens |
 |---|---|
+| Open the action box | Every action by category, entity types to create, pins, and a search over actions and concepts (also a ribbon icon) |
 | Open diagnostics | Diagnostics and quick fixes for the open note |
 | Open related panel | Outgoing and incoming relationships, timeline, banners |
 | Open properties panel | Form editor for every MIF field |
 | Open ontology panel | Ontology chain, namespaces, entity types, suggestions |
-| Open entities panel | Every entity and the notes that reference it |
+| Open entities panel | Every entity and the notes that reference it, and every concept with an entity type of its own, by type |
 | Open freshness panel | Concepts that are expired, stale, ageing, or not yet valid |
 | Open agent review panel | Concepts an MCP client wrote or edited that are not yet reviewed: promote one to a trust level, or reject it to the trash |
 | Promote agent-written concept | On a note waiting for review: choose the trust level to give it ("user stated" by default). Who wrote it stays on record |
@@ -106,6 +107,7 @@ fails if this list and the source disagree.
 | Ingest this note into the vector store | *Concept.* Embed it into the bundle's `.mif/vectors.db` |
 | Ingest this bundle into the vector store | Embed every new or changed concept of the bundle; concepts the store already holds unchanged are skipped |
 | Semantic search | Rank ingested concepts against a query, show the passage that matched, and open the note there; filter by entity type and folder |
+| Undo bulk relationship changes | List the last bulk changes and decisions made from the relationship gap report, by you or an agent, and undo any of them |
 | Find concepts similar to this note | *Concept.* Rank ingested concepts by similarity to it |
 | Prune the vector store | List the stored documents whose note is gone and, once confirmed, remove them from the store |
 | Open vector store coverage | Open the panel of concepts never ingested or changed since they were ingested |
@@ -118,3 +120,21 @@ fails if this list and the source disagree.
 | Spike B: frontmatter write fidelity | Developer experiment; writes a report under `_spike/` |
 | Spike C: relationship link resolution | Developer experiment; writes a report under `_spike/` |
 | Toggle mobile emulation (developer) | Switch Obsidian between desktop and its mobile layout, to check the plugin on "mobile" |
+
+## Action box
+
+**Open the action box** shows the commands above as tiles and rows, under
+tabs. **Most used** holds up to twelve: what is pinned, in the order pinned,
+then what you use most on this device, where a press counts half as much for
+every thirty days since. Until there is any use it starts from a set list.
+More than twelve pins are all shown.
+
+- **Create** also lists every entity type of every loaded ontology, grouped
+  by ontology, the ones your concepts use most first. Choosing one opens
+  **New concept** with its type, ontology, and entity type filled in.
+- **Search** covers every tab, and concepts by title, path, entity type, or
+  base type. Enter chooses the first match that can run.
+- **An action that cannot run now** is dimmed. Its tooltip, or pressing it,
+  says what it needs.
+- **Pins** are the `pinnedActions` setting. Presses are kept in local
+  storage, so they are not synced with the vault.

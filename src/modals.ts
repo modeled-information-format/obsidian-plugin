@@ -38,9 +38,12 @@ export class NewConceptModal extends Modal {
     private readonly hints?: OntologyHints,
     /** Existing concepts that look like the typed title, for the duplicate warning. */
     private readonly similar?: (title: string) => Promise<Array<{ title: string; path?: string; cosine: number }>>,
+    /** The type the dialog starts at. */
+    private readonly preset?: { type: BaseType; ontology: string; entityType: string },
   ) {
     super(app);
-    this.input = { type: "semantic", title: "", namespace: "", folder: this.defaultFolder("semantic") };
+    const type = preset?.type ?? "semantic";
+    this.input = { type, title: "", namespace: "", folder: this.defaultFolder(type), ontology: preset?.ontology };
   }
 
   private defaultFolder(type: BaseType) {
@@ -93,7 +96,7 @@ export class NewConceptModal extends Modal {
     dupEl = this.contentEl.createDiv({ cls: "mif-duplicates" });
     // Suggestions come from a <datalist> refreshed when type or ontology changes.
     const nsList = this.contentEl.createEl("datalist", { attr: { id: "mif-ns-suggestions" } });
-    let typeSelect: { selectEl: HTMLSelectElement } | undefined;
+    let typeSelect: { selectEl: HTMLSelectElement; setValue(v: string): unknown } | undefined;
     const refresh = () => {
       nsList.empty();
       for (const n of this.hints?.namespaces(this.input.ontology, this.input.type) ?? []) nsList.createEl("option", { value: n });
@@ -112,6 +115,7 @@ export class NewConceptModal extends Modal {
         .addDropdown((d) => {
           d.addOption("", "None");
           for (const o of this.hints!.ontologies) d.addOption(o, o);
+          if (this.input.ontology) d.setValue(this.input.ontology);
           d.onChange((v) => {
             this.input.ontology = v || undefined;
             refresh();
@@ -134,6 +138,10 @@ export class NewConceptModal extends Modal {
       });
     this.refreshHints = refresh;
     refresh();
+    if (this.preset && typeSelect) {
+      this.input.entityType = this.preset.entityType;
+      (typeSelect as { setValue(v: string): unknown }).setValue(this.preset.entityType);
+    }
     new Setting(this.contentEl).setName("Folder").addText((t) => {
       folderText = t;
       t.setValue(this.input.folder).onChange((v) => (this.input.folder = v.trim().replace(/^\/+|\/+$/g, "")));

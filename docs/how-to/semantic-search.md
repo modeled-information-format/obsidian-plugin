@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T02:17:57Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -118,9 +118,64 @@ holds. A note ingested by another tool shows as never ingested until you run
   at or above **Similar threshold** with no typed relationship in either
   direction, and typed relationships whose two ends score at or below
   **Mislink threshold**. It runs `mif-cli` once per concept, so a large
-  bundle takes a while.
+  bundle takes a while. Each list shows 100 pairs at a time;
+  **Show 100 more** adds the next.
 
 The three thresholds are cosine similarities in **Settings → MIF**. The
 defaults (0.55, 0.55, 0.1) are starting values: adjust them to what the
 reports show for your notes.
 
+## 6. Act on relationship gaps
+
+After **Compare**, each list has its own filters: the cosine to stop at,
+entity type, the same entity type on both sides, and words in the titles or
+paths. **Related, not similar** also filters by relationship type. Filters
+hide pairs; they change nothing.
+
+A cosine is compared as it is shown, to two decimals: **at or above 1.0** keeps
+every pair shown as 1.00. Give more decimals (0.996) to compare more closely,
+and point at a score to see all of it. When the threshold leaves nothing, the
+list says which score comes nearest.
+
+Act on one pair from its row, or tick pairs, up to 100 at a time, and use the
+buttons above the list. **Select the first 100** takes the first 100 the
+filter keeps; when they are done, it takes the next.
+
+- **Similar, not related.** **Add relationships** declares one type on both
+  notes of each pair, so it offers only types that read the same from both
+  ends. **Not related** remembers that the pair needs none.
+- **Related, not similar.** **Change type** and **Remove** act on the
+  relationships between the pair, or only on those of the type in the filter.
+  `supersedes` is history and is left alone. **Keep as is** remembers that
+  they are right.
+
+To add to every pair at once, give **Similar, not related** a threshold and
+use **Add to all**. It covers all the pairs at or above it that the other
+filters keep, however many, except those marked not related, which it leaves
+out even while they are shown. The confirmation says how many relationships
+and notes that is, and the most any one note gains. Pairs multiply: 60 notes
+alike in every pairing are 1,770 pairs, and 59 new relationships on each.
+
+Each change to notes is confirmed first with how many relationships and notes
+it covers, and can be stopped. Deciding several pairs at once is confirmed
+too. A note that is being edited is left as it is and named afterward.
+
+To undo, use **Undo** in the notice or at the top of the panel, or **Undo
+history** there, or run **MIF: Undo bulk relationship changes**:
+
+- The history holds the last 200 actions, an agent's included, and any of them
+  can be undone, also after a restart.
+- A note is put back as it was. One edited since keeps its edits, and only
+  the relationships are taken back; one being edited now is left, and undoing
+  again retries it.
+- Decisions go back to what each pair held before. A pair decided again since
+  is left. Two or more decisions made together that this device has no record
+  of, such as ones synced from another, are listed too and can be taken back,
+  but not what they replaced.
+- There is no redo. A change made to a note that has been renamed since
+  cannot be undone from here.
+- The history is kept on this device, outside the vault, and holds the text
+  of the notes changed. If it cannot be saved, the action is not made.
+
+What you decide is kept in the bundle, in `.mif/gap-decisions.json`, and
+changes no note. **Show decided pairs** lists them again, with **Undecide**.

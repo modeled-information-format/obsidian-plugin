@@ -2,7 +2,7 @@
 id: 190c9f2f-286d-5cce-9da3-13ea38b4f27e
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:26:34Z
+modified: 2026-11-30T02:47:36Z
 namespace: _procedural/learning
 title: Work with relationships
 tags:
@@ -75,7 +75,21 @@ Obsidian's own link updater first so the two never overwrite each other.
 
 ## Browse the graph
 
-Run **MIF: Open typed relationship graph**. Edges are coloured by type; click
-a type in the legend to hide or show it. Choose **Around this note** (1–3
-hops) or **Whole bundle**. Drag to pan, scroll to zoom, click a concept to
-open it.
+Run **MIF: Open typed relationship graph**. Choose **Around this note** (1–3
+hops) or **Whole bundle**. Edges are coloured by type, with how many the
+bundle holds in the legend: click a type to hide or show it, Alt-click to show
+it alone.
+
+- **Around this note** puts the note in the middle and what it relates to
+  around it, one ring for each hop, with each relationship type together.
+- **Point at a concept** to see what it relates to, including the
+  relationships between the concepts around it, and its full title, entity
+  type, and path. Click it to open it.
+- **Find in graph** points out concepts by title, path, or entity type.
+- **Drag** to pan, **scroll** to zoom at the pointer, **double-click** to fit.
+
+A graph shows up to 30, 60, 120, or 250 concepts, and four relationships for
+each, so that it stays readable and quick in any bundle. Relationships of the
+types the bundle uses least come first: in a bundle with thousands of
+`relates-to`, a concept's `part-of` and `uses` are still there. When something
+is left out the panel says so; hide a type to make room for others.

@@ -173,6 +173,8 @@ export class MifManager extends Events {
   private readonly pendingEmbeddings = new Map<string, Record<string, unknown>>();
   /** Text of each file the plugin last wrote, to ignore its own modify events. */
   private readonly ownWrites = new Map<string, string>();
+  /** How long the last rebuild of the indexes took, in ms. */
+  private rebuildTook = 0;
   private indexTimer = 0;
   private renameBatch?: RenameBatch;
 
@@ -408,6 +410,25 @@ export class MifManager extends Events {
     return out;
   }
 
+  /** A bundle's concepts that declare an entity type (`entity.entity_type`), by that type, sorted by name. */
+  typedConcepts(root: string): Map<string, Array<{ path: string; name: string }>> {
+    const out = new Map<string, Array<{ path: string; name: string }>>();
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+    for (const [path, state] of this.files) {
+      if (state.root !== root || !state.analysis.isConcept) continue;
+      const fm = state.analysis.frontmatter;
+      const entity = fm?.entity as { entity_type?: unknown; name?: unknown } | null | undefined;
+      const type = text(entity?.entity_type);
+      if (!type) continue;
+      const row = { path, name: text(entity?.name) ?? text(fm?.title) ?? path.split("/").pop()!.replace(/\.md$/, "") };
+      const list = out.get(type);
+      if (list) list.push(row);
+      else out.set(type, [row]);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.path.localeCompare(b.path));
+    return out;
+  }
+
   /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. */
   async createEntity(root: string, urn: string, name?: string, typeName?: string): Promise<boolean> {
     const m = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn);
@@ -529,12 +550,14 @@ export class MifManager extends Events {
 
   private scheduleIndex(): void {
     window.clearTimeout(this.indexTimer);
-    this.indexTimer = window.setTimeout(() => this.rebuildIndexes(), 150);
+    // In a large bundle a rebuild takes seconds, and something may change all the time (a background ingest): it never takes more than a share of the time.
+    this.indexTimer = window.setTimeout(() => this.rebuildIndexes(), Math.max(150, this.rebuildTook * 4));
   }
 
   /** Rebuild every bundle's relationship index and its bundle-wide checks. */
   rebuildIndexes(): void {
     window.clearTimeout(this.indexTimer);
+    const started = performance.now();
     const diags = new Map<string, Diagnostic[]>();
     const allFiles = this.app.vault.getFiles();
     for (const info of this.bundles.values()) {
@@ -549,6 +572,7 @@ export class MifManager extends Events {
       for (const [bundlePath, ds] of bundleDiagnostics(info.index)) diags.set(this.toVaultPath(info.root, bundlePath), ds);
     }
     this.bundleDiags = diags;
+    this.rebuildTook = performance.now() - started;
     this.trigger("changed", null);
   }
 

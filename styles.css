@@ -154,17 +154,17 @@
 .mif-jsonld, .mif-drift { font-size: var(--font-ui-smaller); max-height: 70vh; overflow: auto; user-select: text; white-space: pre; }
 .mif-drift { color: var(--mif-invalid); max-height: 12em; }
 .mif-graph-view { display: flex; flex-direction: column; }
-.mif-graph { width: 100%; height: 60vh; min-height: 300px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); cursor: grab; touch-action: none; }
+.mif-graph { width: 100%; flex: 1 1 auto; height: 60vh; min-height: 300px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); cursor: grab; touch-action: none; }
 .mif-graph-legend { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-bottom: var(--size-4-2); font-size: var(--font-ui-smaller); font-family: var(--font-monospace); }
-.mif-graph-type { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.mif-graph-legend button.mif-graph-type, .mif-graph-legend > button { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 0 var(--size-2-1); box-shadow: none; background: none; font: inherit; }
 .mif-graph-type.is-hidden { opacity: 0.35; text-decoration: line-through; }
 .mif-graph-swatch { width: 14px; height: 3px; display: inline-block; background: currentColor; }
 .mif-graph { --mif-graph-scale: 1; }
 .mif-graph-edge { stroke-width: calc(1.6px * var(--mif-graph-scale)); opacity: 0.8; }
 .mif-graph-fill { stroke: none; }
 .mif-graph-node { cursor: pointer; }
-.mif-graph-node circle { r: calc(6px * var(--mif-graph-scale)); stroke: var(--background-primary); stroke-width: calc(1.5px * var(--mif-graph-scale)); fill: var(--text-muted); }
-.mif-graph-node circle.is-center { r: calc(9px * var(--mif-graph-scale)); }
+.mif-graph-node circle { r: calc(var(--mif-graph-size, 6) * 1px * var(--mif-graph-scale)); stroke: var(--background-primary); stroke-width: calc(1.5px * var(--mif-graph-scale)); fill: var(--text-muted); }
+.mif-graph-node circle.is-center { r: calc(11px * var(--mif-graph-scale)); }
 /* Invisible hit area; more specific than the type / centre colours below. */
 .mif-graph .mif-graph-node circle.mif-graph-hit { r: calc(14px * var(--mif-graph-scale)); fill: transparent; stroke: none; }
 .mif-graph-node.mif-graph-semantic circle { fill: var(--mif-machine); }
@@ -192,9 +192,76 @@
 .mif-duplicates p { margin: var(--size-2-1) 0; font-size: var(--font-ui-smaller); }
 .mif-store-line { display: flex; flex-wrap: wrap; gap: var(--size-2-1); align-items: baseline; }
 .mif-gap-row { flex-wrap: wrap; }
+.mif-gap-row > input, .mif-gap-pick { flex: none; }
+.mif-gap-bar { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin: var(--size-4-1) 0; }
+.mif-gap-bar input[type="number"] { width: 9em; }
+.mif-gap-bar select { max-width: 100%; }
+.mif-gap-check { display: inline-flex; gap: var(--size-4-1); align-items: center; }
+.mif-gap-section { margin-top: var(--size-4-3); }
 .mif-row-actions a.mif-suggested { color: var(--mif-human); }
 
 /* Agent review panel: one block per concept, so it fits a narrow sidebar. */
 .mif-review-item { padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); }
 .mif-review-item a { color: var(--mif-machine); font-weight: var(--font-semibold); }
 .mif-review-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin-top: var(--size-4-2); }
+
+/* Action box. */
+.mif-actions { --dialog-width: 640px; }
+.mif-actions .modal-content { display: flex; flex-direction: column; gap: var(--size-4-2); min-height: 0; }
+.mif-actions-search { width: 100%; flex: none; }
+.mif-actions-tabs { display: flex; flex-wrap: wrap; gap: var(--size-2-1); flex: none; }
+.mif-actions-tabs > button { box-shadow: none; background: none; color: var(--text-muted); padding: var(--size-2-2) var(--size-4-2); height: auto; flex: none; }
+.mif-actions-tabs > button[aria-selected="true"] { background: var(--background-modifier-hover); color: var(--text-normal); font-weight: var(--font-semibold); }
+.mif-actions-list { overflow-y: auto; min-height: 260px; padding: 2px; }
+.mif-actions-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--size-4-2); }
+.mif-actions-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--size-2-2); }
+.mif-action { position: relative; --mif-action-color: var(--text-muted); }
+.mif-action[data-tab="Create"] { --mif-action-color: var(--mif-human); }
+.mif-action[data-tab="Edit"] { --mif-action-color: var(--mif-graph-8); }
+.mif-action[data-tab="Relationships"] { --mif-action-color: var(--mif-machine); }
+.mif-action[data-tab="Search"] { --mif-action-color: var(--mif-graph-6); }
+.mif-action[data-tab="Review"] { --mif-action-color: var(--mif-valid); }
+.mif-actions button.mif-action-main { display: flex; align-items: center; gap: var(--size-4-2); width: 100%; height: auto; min-height: 44px; padding: var(--size-2-2) var(--size-4-8) var(--size-2-2) var(--size-2-3); box-shadow: none; background: none; border: 1px solid transparent; white-space: normal; text-align: start; justify-content: flex-start; line-height: var(--line-height-tight); }
+.mif-actions button.mif-action-main:hover { background: var(--background-modifier-hover); }
+.mif-actions button.mif-action-main[aria-disabled="true"] > span { opacity: 0.4; }
+.mif-actions-tiles .mif-action, .mif-actions-tiles button.mif-action-main { height: 100%; }
+.mif-actions .mif-actions-tiles button.mif-action-main { flex-direction: column; justify-content: center; text-align: center; min-height: 104px; padding: var(--size-4-2); border-color: var(--background-modifier-border); }
+.mif-action-label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mif-action-icon { display: flex; flex: none; padding: var(--size-2-3); border-radius: var(--radius-m); color: var(--mif-action-color); background: color-mix(in srgb, var(--mif-action-color) 14%, transparent); --icon-size: 18px; }
+.mif-actions-tiles .mif-action-icon { padding: var(--size-4-2); --icon-size: 26px; }
+.mif-action-icon .svg-icon { width: var(--icon-size); height: var(--icon-size); }
+.mif-actions button.mif-action-pin { position: absolute; inset-inline-end: 2px; top: 2px; width: 28px; height: 28px; padding: 0; box-shadow: none; background: none; color: var(--text-faint); opacity: 0; }
+.mif-action:hover .mif-action-pin, .mif-actions button.mif-action-pin:focus-visible, .mif-actions button.mif-action-pin.is-pinned, .is-mobile .mif-actions button.mif-action-pin { opacity: 1; }
+.mif-actions button.mif-action-pin.is-pinned { color: var(--text-accent); }
+.mif-actions .mif-actions-rows button.mif-action-pin { top: calc(50% - 14px); }
+.mif-actions-head { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: var(--size-4-3) 0 var(--size-2-1); }
+.mif-actions .mif-actions-concepts button.mif-action-main { justify-content: space-between; padding-inline-end: var(--size-4-2); min-height: 34px; }
+.mif-actions-kind { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.is-phone .mif-actions-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.is-phone .mif-actions-tabs::-webkit-scrollbar { display: none; }
+
+/* Entities panel: typed concepts. */
+.mif-typed-group > summary { cursor: pointer; padding: var(--size-4-1) 0; }
+.mif-typed-group button { margin: var(--size-4-1) var(--size-4-3); font-size: var(--font-ui-smaller); }
+
+/* Undo of bulk relationship changes. */
+.mif-gap-undo { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--size-4-2); padding: var(--size-4-1) 0; background: var(--background-secondary); }
+.mif-undo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-3); padding: var(--size-4-2) 0; border-top: 1px solid var(--background-modifier-border); }
+
+/* Graph: what is pointed at or looked for stands out, and a crowd keeps its labels to itself. */
+.mif-graph-node:not(.is-labelled) text { display: none; }
+.mif-graph-node.is-near text, .mif-graph-node.is-found text, .mif-graph-node:hover text { display: inline; }
+.mif-graph-edge { opacity: 0.45; }
+.mif-graph.is-focused .mif-graph-edge:not(.is-near) { opacity: 0.06; }
+.mif-graph.is-focused .mif-graph-edge.is-near { opacity: 1; }
+.mif-graph.is-focused .mif-graph-node:not(.is-near), .mif-graph.is-searching:not(.is-focused) .mif-graph-node:not(.is-found) { opacity: 0.2; }
+.mif-graph-node:focus-visible { outline: none; }
+.mif-graph-node:focus-visible circle.mif-graph-dot { stroke: var(--text-accent); stroke-width: calc(3px * var(--mif-graph-scale)); }
+
+/* Around a note: labels on their own spokes, and only the spokes until something is pointed at. */
+.mif-graph.is-radial .mif-graph-node text { font-size: calc(11px * var(--mif-graph-scale)); transform: rotate(var(--mif-graph-turn, 0deg)) translate(calc(9px * var(--mif-graph-scale)), calc(4px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-node text.is-left { text-anchor: end; transform: rotate(var(--mif-graph-turn, 0deg)) translate(calc(-9px * var(--mif-graph-scale)), calc(4px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-node.is-center text { font-weight: var(--font-semibold); text-anchor: middle; transform: translate(0, calc(26px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-edge.is-cross { display: none; }
+.mif-graph.is-radial.is-focused .mif-graph-edge.is-cross.is-near { display: inline; }
+.mif-graph.is-radial .mif-graph-edge { opacity: 0.6; }

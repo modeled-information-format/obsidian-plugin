@@ -49,7 +49,7 @@ export function guide(host: McpHost): string {
     "",
     host.writes().allowed
       ? [
-          `Writing. This vault allows writes. ${WRITE_TOOL_NAMES[0]} creates a concept or supersedes one; ${WRITE_TOOL_NAMES[1]} adds, changes or removes a typed relationship; ${WRITE_TOOL_NAMES[2]} adds a citation, records an entity, or adds an entity reference; ${WRITE_TOOL_NAMES[4]} edits a concept's text or merges concepts into one; ${WRITE_TOOL_NAMES[3]} brings semantic search up to date.`,
+          `Writing. This vault allows writes. ${WRITE_TOOL_NAMES[0]} creates a concept or supersedes one; ${WRITE_TOOL_NAMES[1]} adds, changes or removes a typed relationship; ${WRITE_TOOL_NAMES[2]} adds a citation, records an entity, or adds an entity reference; ${WRITE_TOOL_NAMES[4]} edits a concept's text or merges concepts into one; ${WRITE_TOOL_NAMES[3]} brings semantic search up to date; ${WRITE_TOOL_NAMES[5]} acts on many pairs of the gap report at once, after the user confirms.`,
           "Check for what the vault already holds before you write. To correct or extend a concept, edit it; when the claim itself has changed, supersede it, and the old one is kept with its validity ended; when two concepts say the same thing, merge them. " +
             "What you write, edit or merge is saved as unverified under your client's name, and waits for the user's review in Obsidian. Superseding a concept and changing or removing a relationship need the user's agreement. " +
             "A note that is open with unsaved edits is not changed: the tool says so, and you try again later.",

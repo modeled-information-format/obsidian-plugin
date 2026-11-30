@@ -73,6 +73,7 @@ export class Notice {
   constructor(message: string) {
     notices.push(message);
   }
+  hide() {}
 }
 
 /** An in-memory vault whose writes fire `modify` like Obsidian's. */
@@ -195,6 +196,8 @@ export function memoryAdapter(files: Map<string, string>) {
 }
 
 export function setIcon() {}
+/** Runs at once: tests do not wait for typing to settle. */
+export const debounce = <T extends unknown[]>(fn: (...a: T) => unknown) => (...a: T) => void fn(...a);
 
 /** Records what was rendered; draws the markdown as plain text. */
 export const rendered: string[] = [];
@@ -241,6 +244,9 @@ export class ItemView extends Component {
 }
 
 export class Modal {
+  // Created where there is a DOM (tests/support/dom installDom()).
+  modalEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
+  contentEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
   constructor(public app: unknown) {}
   open() {}
   close() {}
@@ -256,5 +262,10 @@ export class Setting {
     return self as Setting;
   }
 }
-export class PluginSettingTab {}
+export class PluginSettingTab {
+  containerEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
+  constructor(public app: unknown, plugin: unknown) {
+    void plugin;
+  }
+}
 export class Plugin {}

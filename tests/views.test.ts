@@ -23,7 +23,7 @@ async function setup(files: Record<string, string>, active: string) {
   const manager = new MifManager(v.app as never, () => DEFAULT_SETTINGS);
   await manager.loadBundles();
   await manager.scanAll();
-  return { v, manager, host: { manager, cli: { unavailable: () => "mif-cli is not set up", onChange: () => () => {}, revision: 0 }, pruneStore: async () => {}, revealView: async () => {}, addEntityReference: () => {}, convertActive: () => {}, editRelationship: () => {} } };
+  return { v, manager, host: { manager, settings: { ...DEFAULT_SETTINGS }, saveSettings: async () => {}, cli: { unavailable: () => "mif-cli is not set up", onChange: () => () => {}, revision: 0 }, pruneStore: async () => {}, revealView: async () => {}, addEntityReference: () => {}, convertActive: () => {}, editRelationship: () => {} } };
 }
 
 describe("panels render without errors", () => {
@@ -202,6 +202,71 @@ describe("JSON-LD and graph panels", () => {
     legend[0]!.click();
     expect(edges()).toBeLessThan(before);
     expect(el.querySelector(".mif-graph-type.is-hidden")).not.toBeNull();
+  });
+
+  it("graph never draws more than its budget, says what it left out, and can show a type alone", async () => {
+    const { GraphView } = await import("../src/graphView");
+    // Just over what the graph shows by default, so that both budgets bind: more would only be more to parse.
+    const n = 62;
+    const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const many = Object.fromEntries(Array.from({ length: n }, (_, i) => [`n${i}.md`, `---\nid: ${id(i)}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: N ${i}\nrelationships:\n${Array.from({ length: n }, (_, j) => (j === i ? "" : `  - type: relates-to\n    target: /n${j}.md\n`)).join("")}${i === 0 ? "  - type: uses\n    target: /n5.md\n" : ""}---\n# N\n`]));
+    const { v, host } = await setup(many, "n0.md");
+    const view = make(GraphView, v.app, host);
+    await view.open();
+    const el = view.contentEl;
+    const count = (q: string) => el.querySelectorAll(q).length;
+    expect([count("g.mif-graph-node"), count("line.mif-graph-edge")]).toEqual([60, 240]);
+    expect(count("g.mif-graph-node.is-labelled")).toBe(60);
+    expect(el.querySelector("svg")!.getAttribute("class")).toContain("is-radial");
+    // Only what each was reached by, until one is pointed at.
+    expect(count("line.mif-graph-edge:not(.is-cross)")).toBe(59);
+    expect(el.querySelector(".mif-graph-cut")!.textContent).toMatch(/Not all is shown: more concepts are in reach, and \d+ more relationships/);
+    const size = el.querySelector('select[aria-label="Concepts shown"]') as HTMLSelectElement;
+    size.value = "30";
+    size.onchange!(new Event("change") as never);
+    expect([count("g.mif-graph-node"), count("line.mif-graph-edge")]).toEqual([30, 120]);
+    const type = (t: string) => [...el.querySelectorAll<HTMLElement>(".mif-graph-type")].find((x) => x.textContent!.startsWith(t))!;
+    const alt = () => type("uses").onclick!({ altKey: true } as never);
+    alt();
+    expect([count("g.mif-graph-node"), count("line.mif-graph-edge")]).toEqual([2, 1]);
+    expect(type("relates-to").className).toContain("is-hidden");
+    expect(el.querySelector(".mif-graph-cut")).toBeNull();
+    alt();
+    expect(count("line.mif-graph-edge")).toBe(120);
+  });
+
+  it("graph does nothing while it cannot be seen, and redraws at most now and then while a bundle keeps changing", async () => {
+    const { GraphView } = await import("../src/graphView");
+    const { v, host } = await setup(files, "a.md");
+    const view = make(GraphView, v.app, host);
+    let shown = false;
+    (view.contentEl as unknown as { isShown: () => boolean }).isShown = () => shown;
+    const drawn = vi.spyOn(view as unknown as { render(): void }, "render");
+    vi.useFakeTimers({ now: Date.now() });
+    // happy-dom's window has timers of its own, which the fake ones do not reach.
+    const own = { set: window.setTimeout, clear: window.clearTimeout };
+    Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+    try {
+      await view.open();
+      host.manager.trigger("changed");
+      vi.advanceTimersByTime(5000);
+      expect(drawn).not.toHaveBeenCalled();
+      shown = true;
+      host.manager.trigger("changed");
+      vi.advanceTimersByTime(300);
+      expect(drawn).toHaveBeenCalledTimes(1);
+      // Then a change comes every 400 ms.
+      for (let i = 0; i < 10; i++) {
+        host.manager.trigger("changed");
+        vi.advanceTimersByTime(400);
+      }
+      vi.advanceTimersByTime(3000);
+      expect(drawn.mock.calls.length).toBeLessThanOrEqual(5);
+      expect(drawn.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      Object.assign(window, { setTimeout: own.set, clearTimeout: own.clear });
+      vi.useRealTimers();
+    }
   });
 
   it("graph opens a concept from its dot or its label", async () => {

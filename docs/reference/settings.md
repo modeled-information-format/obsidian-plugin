@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T02:17:57Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -58,6 +58,7 @@ diataxis_type: reference
 | Thresholds — fresh | `freshThreshold` | 0.75 | Decay strength at or above which a concept is *fresh* |
 | Thresholds — ageing | `ageingThreshold` | 0.5 | At or above: *ageing*; below: *stale* |
 | Freshness dots in the file explorer | `explorerBadges` | on | Colour concepts in the file explorer by freshness |
+| Ignore expired (bundle report) | `reportIgnoreExpired` | off | Leave the warnings of expired concepts out of the bundle report; their errors still count. Set with the checkbox in the report |
 | Track access | `accessTracking` | off | Update `accessCount` / `lastAccessed` on open, at most hourly per note |
 | JSON-LD export folder | `exportFolder` | `dist/jsonld` | Where JSON-LD exports go |
 | mif-cli path (desktop) | `mifCliPath` | empty (search) | Absolute path to mif-rs's `mif-cli` (0.13.0 or later), used as given. Empty: the first `mif-cli` found on `PATH`, then in `~/.cargo/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` (Windows: `mif-cli.exe` on `PATH`, then `~\.cargo\bin`); relative `PATH` entries are skipped. **Test** runs it and shows which binary |
@@ -70,7 +71,8 @@ diataxis_type: reference
 | MCP port | `mcpPort` | 27182 | The localhost port this vault's MCP server listens on. Each open vault needs its own. If the port is in use the server stays off and says so; it never moves to another port |
 | MCP token | `mcpToken` | generated | Bearer token an MCP client must send. Generated the first time the server is turned on; **Regenerate** replaces it at once |
 | Allow MCP writes | `mcpAllowWrites` | off | Let MCP clients create, edit, merge, and supersede concepts, and add, change, or remove typed relationships, citations, and entity references. A concept a client writes is marked `agent_inferred`, and one it writes, edits, or merges has trust `uncertain` until reviewed in the agent review panel. Every write shows a notice and is logged to `mcp-audit.log` in the plugin folder. A note with unsaved edits is never written |
-| MCP write limit | `mcpWriteLimit` | 30 | How many writes MCP clients may make within the write window. Past it a write is refused until earlier ones age out |
+| MCP write limit | `mcpWriteLimit` | 30 | How many writes MCP clients may make within the write window. Past it a write is refused until earlier ones age out. A plan to relate every pair above a threshold, which you confirm each time, counts as one |
 | MCP write window | `mcpWriteWindowMinutes` | 10 | The length of the write window, in minutes |
 | Vault purpose | `mcpPurpose` | empty | One line telling an agent what this vault's memory is for |
+| Pinned actions | `pinnedActions` | none | Actions pinned in the action box, in the order pinned. Set with the pin on each action. How often you use each action is kept on this device only, not in the settings |
 | Developer commands | `showDevCommands` | off | Show the spike commands and write a developer log to the plugin folder |

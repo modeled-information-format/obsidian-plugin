@@ -2,7 +2,7 @@
 id: eba26493-70d0-5176-926f-23dd9113fc34
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-09T10:47:10Z
+modified: 2026-11-30T01:42:37Z
 namespace: _procedural/learning
 title: Fix what the diagnostics report
 tags:
@@ -48,6 +48,14 @@ there), and quick-fix buttons. Every code is listed in the
 
 Run **MIF: Open bundle report**. Filter by path, level, provenance trust, or
 **Issues only**; click a note to open it. **Rescan** re-reads every note.
+
+**Ignore expired** leaves the warnings of expired concepts out of the counts
+and of **Issues only**, for a bundle that keeps superseded notes as history.
+It ignores every warning on them, whether `validUntil` or `ttl` passed, so it
+also covers a concept that only needs renewing; the freshness panel still
+lists those. Errors always count, the report says how many warnings it is
+leaving out, and the status bar and diagnostics panel still show them on the
+note itself.
 
 ## Apply fixes
 
