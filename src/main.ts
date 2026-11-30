@@ -20,7 +20,7 @@ import { DIAGNOSTICS_VIEW, DiagnosticsView, REPORT_VIEW, ReportView } from "./vi
 import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
 import { ingestNotice, MifCli, problemText, SearchModal, type SearchFilters } from "./cliBridge";
-import { GAPS_VIEW, GapsView } from "./gapsView";
+import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
 import { JSONLD_VIEW, JsonLdView } from "./jsonldView";
@@ -537,6 +537,15 @@ export default class MifPlugin extends Plugin {
         const ok = !this.cli.unavailable();
         if (ok && !checking) void this.revealView(GAPS_VIEW);
         return ok;
+      },
+    });
+    this.addCommand({
+      id: "undo-gaps",
+      name: "Undo bulk relationship changes",
+      checkCallback: (checking) => {
+        const root = this.activeRoot();
+        if (root !== undefined && !checking) new UndoModal(this.app, this.mcpHost.gapActions, root).open();
+        return root !== undefined;
       },
     });
     this.addCommand({

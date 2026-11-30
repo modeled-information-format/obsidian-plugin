@@ -55,6 +55,7 @@ export const COMMAND_ACTIONS: readonly Action[] = [
   command("Relationships", "open-entities", "Entities", "users"),
   command("Relationships", "regenerate-mirror", "Regenerate body relationships", "refresh-cw", { needs: CONCEPT }),
   command("Relationships", "open-gaps", "Relationship gaps", "unlink", { cli: true }),
+  command("Relationships", "undo-gaps", "Undo bulk changes", "undo-2", { needs: "Set up a MIF bundle first." }),
   command("Search", "cli-similar", "Find similar concepts", "copy-check", { cli: true, needs: CONCEPT }),
   command("Search", "cli-ingest-note", "Ingest this note", "database", { cli: true, needs: CONCEPT }),
   command("Search", "cli-ingest-bundle", "Ingest this bundle", "database-zap", { cli: true, needs: "Set up a MIF bundle first." }),

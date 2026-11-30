@@ -1,13 +1,15 @@
 // What the gap panel and the MCP gap tool do to the pairs a report holds: plan
 // the changes to each note, make them, undo them, and remember decisions.
+// Every bulk action is put in the undo history as it is made.
 // A decision is kept in the bundle (.mif/gap-decisions.json) and changes no note.
 
 import { TFile, type App } from "obsidian";
 
 import {
   analyze, decided, DECISION_FOR, editRelationships, HISTORY_TYPES, isoSeconds, linkTarget, parseDecisions, serializeDecisions, symmetricTypes, titleForTarget, updateFrontmatter, pairKey,
-  type Changes, type Decisions, type GapFacts, type GapKind, type GapRow, type RelationshipOp,
+  type Changes, type DecisionEntry, type Decisions, type GapFacts, type GapKind, type GapRow, type RelationshipOp,
 } from "./engine";
+import { openHistory, type History, type HistoryEntry } from "./gapHistory";
 import type { MifManager } from "./manager";
 
 export const DECISIONS_FILE = ".mif/gap-decisions.json";
@@ -31,7 +33,25 @@ export interface Outcome {
   undo: Changes;
   /** Each changed note's text before and after, so that undoing can return the very text that was there. */
   texts: Map<string, { before: string; after: string }>;
+  /** The history entry that undoes this, when it was recorded and changed anything. */
+  entry?: string;
 }
+
+export interface UndoResult {
+  /** Notes or decisions put back. */
+  done: number;
+  what: "notes" | "decisions";
+  /** Left for another try, or with nothing to put back, and why. */
+  skipped: Array<{ path: string; why: string }>;
+  /** Whether some can still be undone. */
+  more: boolean;
+}
+
+const UNCHANGED = "it already is so";
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const same = (a: DecisionEntry | null | undefined, b: DecisionEntry | null | undefined) => (!a && !b) || (!!a && !!b && a.decision === b.decision && a.at === b.at && a.by === b.by);
+/** Entries that stand for decisions made together but never recorded here. */
+const FROM_FILE = "file:";
 
 /** Make one edit to a note. A string is why it was not made. */
 export type NoteWriter = (path: string, edit: (text: string) => string) => Promise<true | string>;
@@ -42,7 +62,19 @@ export class GapActions {
   /** Decisions are read, changed, and written one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly app: App, private readonly manager: MifManager) {}
+  private undoing = false;
+  private readonly watchers = new Set<() => void>();
+
+  /** Told when something is undone. Returns how to stop listening. */
+  onChanged(fn: () => void): () => void {
+    this.watchers.add(fn);
+    return () => void this.watchers.delete(fn);
+  }
+  changed(): void {
+    for (const fn of this.watchers) fn();
+  }
+
+  constructor(private readonly app: App, private readonly manager: MifManager, readonly history: History = openHistory(app)) {}
 
   private file(root: string): string {
     return `${root ? `${root}/` : ""}${DECISIONS_FILE}`;
@@ -64,14 +96,20 @@ export class GapActions {
   decide(root: string, kind: GapKind, rows: readonly GapRow[], by: string, on = true): Promise<number> {
     const work = this.queue.then(async () => {
       const held = await this.decisions(root);
-      let n = 0;
+      const made: NonNullable<HistoryEntry["decisions"]> = [];
+      const at = isoSeconds(new Date());
       for (const r of rows) {
         const key = pairKey(r.a, r.b);
         if (decided(held, kind, r) === on) continue;
-        if (on) held.set(key, { decision: DECISION_FOR[kind], at: isoSeconds(new Date()), by });
+        const before = held.get(key) ?? null;
+        const after = on ? { decision: DECISION_FOR[kind], at, by } : null;
+        if (after) held.set(key, after);
         else held.delete(key);
-        n++;
+        made.push([key, before, after]);
       }
+      const n = made.length;
+      // Recorded first: what cannot be undone is not done.
+      if (n) await this.history.add({ id: crypto.randomUUID(), root, at, by, label: `${plural(n, "pair")} ${on ? (DECISION_FOR[kind] === "keep" ? "kept as is" : "marked not related") : "undecided"}`, decisions: made });
       if (n) await this.app.vault.adapter.write(this.file(root), serializeDecisions(held));
       return n;
     });
@@ -146,7 +184,7 @@ export class GapActions {
     if (await this.manager.isBeingEdited(file)) return "it is open and being edited";
     const before = await this.app.vault.read(file);
     const next = edit(before);
-    if (next === before) return "it already is so";
+    if (next === before) return UNCHANGED;
     const held = errorsOf(before);
     const added = errorsOf(next).filter((d) => !held.some((e) => e.code === d.code && e.message === d.message));
     if (added.length) return `the change would make it invalid: ${added.map((d) => d.message).join("; ")}`;
@@ -163,11 +201,19 @@ export class GapActions {
   };
 
   /** Make `changes`, one write to a note. `stop` is asked before each. */
-  async apply(changes: Changes, opts: { write?: NoteWriter; progress?: (done: number, total: number) => void; stop?: () => boolean; restore?: Outcome["texts"] } = {}): Promise<Outcome> {
+  async apply(changes: Changes, opts: { write?: NoteWriter; progress?: (done: number, total: number) => void; stop?: () => boolean; restore?: Outcome["texts"]; record?: { root: string; by: string; label: (relationships: number, notes: number) => string } } = {}): Promise<Outcome> {
     const write = opts.write ?? this.write;
     const out: Outcome = { relationships: 0, changed: [], skipped: [], undo: new Map(), texts: new Map() };
     let done = 0;
+    let lost: string | undefined;
+    const entry: HistoryEntry | undefined = opts.record && changes.size ? { id: crypto.randomUUID(), root: opts.record.root, at: isoSeconds(new Date()), by: opts.record.by, label: opts.record.label(countOps(changes), changes.size) } : undefined;
+    // Recorded first: what cannot be undone is not done.
+    if (entry) await this.history.add(entry);
     for (const [path, ops] of changes) {
+      if (lost !== undefined) {
+        out.skipped.push({ path, why: `undoing it could not be recorded (${lost})` });
+        continue;
+      }
       if (opts.stop?.()) {
         out.skipped.push({ path, why: "stopped" });
         continue;
@@ -191,6 +237,7 @@ export class GapActions {
           out.changed.push(path);
           out.undo.set(path, made.undo);
           out.texts.set(path, text);
+          if (entry) await this.history.addNote(entry.id, { path, undo: made.undo, ...text }).catch((err: unknown) => (lost = err instanceof Error ? err.message : "not saved"));
         } else if (r !== true) out.skipped.push({ path, why: r });
       } catch (err) {
         out.skipped.push({ path, why: (err as Error).message });
@@ -198,7 +245,82 @@ export class GapActions {
       opts.progress?.(++done, changes.size);
     }
     if (out.changed.length) this.manager.rebuildIndexes();
+    if (entry) {
+      if (out.changed.length) {
+        out.entry = entry.id;
+        // What was done, which is less than was planned when it was stopped. The entry undoes it either way.
+        const label = opts.record!.label(out.relationships, out.changed.length);
+        if (label !== entry.label) await this.history.add({ ...entry, label }).catch(() => undefined);
+      } else await this.history.remove(entry.id);
+    }
     return out;
+  }
+
+  /**
+   * What can be undone in a bundle, newest first. Decisions made together that
+   * this device did not record are listed too, from the decisions file: they
+   * can be taken back, though not what they replaced.
+   */
+  async undoable(root: string): Promise<HistoryEntry[]> {
+    const entries = (await this.history.list()).filter((e) => e.root === root);
+    const known = new Set(entries.flatMap((e) => (e.decisions ?? []).flatMap(([key, , after]) => (after ? [`${key}|${after.at}|${after.by}`] : []))));
+    const groups = new Map<string, NonNullable<HistoryEntry["decisions"]>>();
+    for (const [key, d] of await this.decisions(root)) {
+      if (known.has(`${key}|${d.at}|${d.by}`)) continue;
+      const group = JSON.stringify([d.at, d.by, d.decision]);
+      groups.set(group, [...(groups.get(group) ?? []), [key, null, d]]);
+    }
+    for (const [group, decisions] of groups) {
+      if (decisions.length < 2) continue;
+      const { at, by, decision } = decisions[0]![2]!;
+      entries.push({ id: `${FROM_FILE}${group}`, root, at, by, label: `${plural(decisions.length, "pair")} ${decision === "keep" ? "kept as is" : "marked not related"}`, decisions });
+    }
+    return entries.map((e, i) => ({ e, i })).sort((x, y) => (x.e.at < y.e.at ? 1 : x.e.at > y.e.at ? -1 : x.i - y.i)).map((x) => x.e);
+  }
+
+  /** Take back one bulk action. What has changed since is left as it is now, and said. */
+  async undo(root: string, id: string, progress?: (done: number, total: number) => void): Promise<UndoResult> {
+    if (this.undoing) throw new Error("Something is being undone already.");
+    this.undoing = true;
+    try {
+      const entry = (await this.undoable(root)).find((e) => e.id === id);
+      if (!entry) throw new Error("That has been undone already.");
+      return entry.decisions ? await this.undoDecisions(entry, entry.decisions) : await this.undoNotes(entry, progress);
+    } finally {
+      this.undoing = false;
+    }
+  }
+
+  private undoDecisions(entry: HistoryEntry, decisions: NonNullable<HistoryEntry["decisions"]>): Promise<UndoResult> {
+    const work = this.queue.then(async (): Promise<UndoResult> => {
+      const held = await this.decisions(entry.root);
+      const skipped: UndoResult["skipped"] = [];
+      let n = 0;
+      for (const [key, before, after] of decisions) {
+        if (!same(held.get(key), after)) {
+          skipped.push({ path: key, why: "it has been decided again since" });
+          continue;
+        }
+        if (before) held.set(key, before);
+        else held.delete(key);
+        n++;
+      }
+      if (n) await this.app.vault.adapter.write(this.file(entry.root), serializeDecisions(held));
+      if (!entry.id.startsWith(FROM_FILE)) await this.history.remove(entry.id);
+      return { done: n, what: "decisions", skipped, more: false };
+    });
+    this.queue = work.catch(() => undefined);
+    return work;
+  }
+
+  private async undoNotes(entry: HistoryEntry, progress?: (done: number, total: number) => void): Promise<UndoResult> {
+    const notes = await this.history.notes(entry.id);
+    const out = await this.apply(new Map(notes.map((n) => [n.path, n.undo])), { restore: new Map(notes.map((n) => [n.path, n])), ...(progress ? { progress } : {}) });
+    const wait = new Set(out.skipped.filter((s) => s.why !== UNCHANGED).map((s) => s.path));
+    // A note that could not be written keeps its record, so that undoing can be tried again.
+    for (const n of notes) if (!wait.has(n.path)) await this.history.removeNote(entry.id, n.path);
+    if (!wait.size) await this.history.remove(entry.id);
+    return { done: out.changed.length, what: "notes", skipped: out.skipped, more: wait.size > 0 };
   }
 }
 

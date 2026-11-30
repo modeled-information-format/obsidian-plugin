@@ -73,6 +73,7 @@ export class Notice {
   constructor(message: string) {
     notices.push(message);
   }
+  hide() {}
 }
 
 /** An in-memory vault whose writes fire `modify` like Obsidian's. */

@@ -1,12 +1,13 @@
 // The relationship gap panel: compare, filter, and act on the pairs, one at a
 // time or up to GAP_BATCH at once. Nothing is written without a confirmation
-// that says what will change, and the last action can be undone.
+// that says what will change, and every bulk action can be undone from its history.
 
 import { debounce, ItemView, Modal, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 
 import { problemText, type MifCli } from "./cliBridge";
 import { decided, filterGaps, GAP_BATCH, HISTORY_TYPES, pairKey, type Changes, type Decisions, type GapFacts, type GapFilter, type GapKind, type GapRow } from "./engine";
 import { countOps, GapActions, type Outcome, type PairEdge } from "./gapActions";
+import type { HistoryEntry } from "./gapHistory";
 import type { MifManager } from "./manager";
 import { ConfirmModal, ReportModal } from "./modals";
 import { openAtLine } from "./views";
@@ -69,6 +70,57 @@ class ChooseModal extends Modal {
   }
 }
 
+/** Bulk actions, newest first, each with its own Undo. */
+export class UndoModal extends Modal {
+  constructor(app: ItemView["app"], private readonly acts: GapActions, private readonly root: string) {
+    super(app);
+  }
+  override onOpen() {
+    this.setTitle("Undo bulk relationship changes");
+    void this.draw();
+  }
+  private async draw(said = "") {
+    let entries: HistoryEntry[] = [];
+    try {
+      entries = await this.acts.undoable(this.root);
+    } catch (err) {
+      said = (err as Error).message;
+    }
+    const el = this.contentEl;
+    el.empty();
+    el.createEl("p", { cls: "mif-muted", text: "Only what each action changed is put back. A note edited since keeps its edits." });
+    if (said) el.createEl("p", { text: said });
+    if (!entries.length) el.createEl("p", { cls: "mif-muted", text: "Nothing to undo." });
+    for (const e of entries) {
+      const row = el.createDiv({ cls: "mif-undo-row" });
+      const text = row.createDiv();
+      text.createDiv({ text: e.label });
+      text.createDiv({ cls: "mif-muted", text: `${new Date(e.at).toLocaleString()} · ${e.by}` });
+      const b = row.createEl("button", { text: "Undo", attr: { "aria-label": `Undo: ${e.label}` } });
+      b.onclick = () => {
+        el.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        void undoAction(this.acts, this.root, e.id, (done, total) => b.setText(`${done} / ${total}`)).then((m) => this.draw(m));
+      };
+    }
+  }
+  override onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** Undo one action, and say how it went. */
+async function undoAction(acts: GapActions, root: string, id: string, progress?: (done: number, total: number) => void): Promise<string> {
+  try {
+    const r = await acts.undo(root, id, progress);
+    const did = r.what === "notes" ? `Undone in ${plural(r.done, "note")}.` : `${plural(r.done, "decision")} undone.`;
+    const left = r.skipped.length ? ` ${r.skipped.length} left as ${r.skipped.length === 1 ? "it is" : "they are"}: ${[...new Set(r.skipped.map((s) => s.why))].join("; ")}.${r.more ? " Undo again to retry." : ""}` : "";
+    acts.changed();
+    return did + left;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
 export class GapsView extends ItemView {
   private report?: Record<GapKind, GapRow[]> & { compared: number };
   private root?: string;
@@ -82,6 +134,8 @@ export class GapsView extends ItemView {
   private readonly cache = new Map<string, GapFacts | undefined>();
   private last?: { label: string; run: () => Promise<void> };
   private stopping = false;
+  /** Pairs acted on since the comparison: undoing puts them back in their list. */
+  private acted: Array<{ kind: GapKind; rows: GapRow[] }> = [];
   private readonly acts: GapActions;
 
   constructor(leaf: WorkspaceLeaf, private readonly host: GapsHost) {
@@ -106,6 +160,14 @@ export class GapsView extends ItemView {
     };
     this.registerEvent(this.host.manager.on("changed", retry));
     this.register(this.host.cli.onChange(retry));
+    // Something was undone, here or in the dialog: the lists must show it.
+    this.register(this.acts.onChanged(() => {
+      this.last = undefined;
+      void this.loadDecisions().then(() => {
+        if (this.report && !this.busy) this.resettle();
+        this.render();
+      });
+    }));
     this.render();
   }
 
@@ -128,6 +190,7 @@ export class GapsView extends ItemView {
         this.root = root;
         this.message = "";
         this.last = undefined;
+        this.acted = [];
         for (const l of Object.values(this.lists)) Object.assign(l, { selected: new Set(), shown: GAP_PAGE });
         await this.loadDecisions();
       } else this.message = problemText(r) ?? "";
@@ -166,6 +229,20 @@ export class GapsView extends ItemView {
     el.addClass("mif-view");
     const why = this.host.cli.unavailable();
     const root = this.activeRoot();
+    if (root !== undefined) {
+      const top = el.createDiv({ cls: "mif-gap-undo" });
+      if (this.last && !this.busy) {
+        const { label, run: back } = this.last;
+        const undo = top.createEl("button", { text: label });
+        undo.onclick = () => {
+          this.last = undefined;
+          void back();
+        };
+      }
+      const past = top.createEl("button", { text: "Undo history…" });
+      past.disabled = this.busy;
+      past.onclick = () => new UndoModal(this.app, this.acts, this.root ?? root).open();
+    }
     this.empty = Boolean(why) || root === undefined;
     if (why || root === undefined) {
       el.createEl("p", { cls: "mif-muted", text: why ?? "No MIF bundle." });
@@ -184,13 +261,6 @@ export class GapsView extends ItemView {
       stop.onclick = () => {
         this.stopping = true;
         stop.disabled = true;
-      };
-    } else if (this.last) {
-      const undo = bar.createEl("button", { text: this.last.label });
-      const { run: back } = this.last;
-      undo.onclick = () => {
-        this.last = undefined;
-        void back();
       };
     }
     this.check(bar, "Show decided pairs", this.showDecided, (on) => {
@@ -393,9 +463,21 @@ export class GapsView extends ItemView {
       b.onclick = run;
       return b;
     };
-    const decideAll = (text: string) => button(text, () => void this.decide(kind, this.picked(kind), true));
+    const decideAll = (text: string) => button(text, () => this.confirmDecide(text, kind, this.picked(kind)));
     if (kind === "unlinked") return [button("Add relationships…", () => this.chooseAdd(this.picked(kind))), decideAll("Not related")];
     return [button("Change type…", () => this.chooseType(this.picked(kind))), button("Remove…", () => this.confirmRemove(this.picked(kind))), decideAll("Keep as is")];
+  }
+
+  /** Several decisions at once are asked about, as changes to notes are. */
+  private confirmDecide(title: string, kind: GapKind, rows: GapRow[]) {
+    if (rows.length < 2) {
+      void this.decide(kind, rows, true);
+      return;
+    }
+    new ConfirmModal(this.app, title, [
+      `${plural(rows.length, "pair")} will be marked “${title}” and leave the list. No note changes.`,
+      "You can undo this from Undo history.",
+    ], title, () => this.decide(kind, rows, true)).open();
   }
 
   private async decide(kind: GapKind, rows: GapRow[], on: boolean) {
@@ -404,7 +486,7 @@ export class GapsView extends ItemView {
     try {
       const n = await this.acts.decide(root, kind, rows, "user", on);
       await this.loadDecisions();
-      this.last = n ? { label: `Undo: ${plural(n, "decision")}`, run: () => this.decide(kind, rows, !on) } : undefined;
+      if (n) await this.offerUndo(`${plural(n, "decision")}`);
     } catch (err) {
       new Notice(`MIF: ${(err as Error).message}`, 10_000);
     }
@@ -446,10 +528,29 @@ export class GapsView extends ItemView {
     new ConfirmModal(
       this.app,
       title,
-      [`${plural(n, "relationship")} in ${plural(plan.size, "note")} will be ${verb}, for ${plural(rows.length, "pair")}.`, "A note that is being edited is left as it is. Similarity is a prompt to look: it does not show that two concepts are related, or that a relationship is wrong.", "You can undo this from the panel until the next action."],
+      [`${plural(n, "relationship")} in ${plural(plan.size, "note")} will be ${verb}, for ${plural(rows.length, "pair")}.`, "A note that is being edited is left as it is. Similarity is a prompt to look: it does not show that two concepts are related, or that a relationship is wrong.", "You can undo this from Undo history, also after a restart."],
       title,
       async () => void this.make(plan, kind, rows, verb),
     ).open();
+  }
+
+  /** Put Undo where the last action was made: in the panel, and for a while in a notice. */
+  private async offerUndo(what: string) {
+    const root = this.root ?? "";
+    const id = (await this.acts.undoable(root))[0]?.id;
+    if (id === undefined) return;
+    const run = async () => {
+      this.message = await undoAction(this.acts, root, id);
+      this.render();
+    };
+    this.last = { label: `Undo: ${what}`, run };
+    const notice = new Notice(createFragment((f) => {
+      f.createSpan({ text: `MIF: ${what}. ` });
+      f.createEl("button", { text: "Undo" }).onclick = () => {
+        notice.hide();
+        void run();
+      };
+    }), 15_000);
   }
 
   private async make(plan: Changes, kind: GapKind, rows: GapRow[], verb: string) {
@@ -461,37 +562,31 @@ export class GapsView extends ItemView {
     try {
       out = await this.acts.apply(plan, {
         stop: () => this.stopping,
+        record: { root: this.root ?? "", by: "user", label: (n, notes) => `${plural(n, "relationship")} ${verb} in ${plural(notes, "note")}` },
         progress: (done, total) => this.contentEl.querySelector(".mif-gaps-status")?.setText(`Changing notes ${done} / ${total}…`),
       });
+    } catch (err) {
+      new Notice(`MIF: nothing was changed. ${(err as Error).message}`, 10_000);
     } finally {
       this.busy = false;
       this.message = "";
     }
+    if (!out) {
+      this.render();
+      return;
+    }
     this.settle(kind, rows);
-    const { undo, texts, relationships, skipped, changed } = out;
+    const { relationships, skipped, changed } = out;
     this.message = `${plural(relationships, "relationship")} ${verb} in ${plural(changed.length, "note")}${skipped.length ? `; ${plural(skipped.length, "note")} left as ${skipped.length === 1 ? "it was" : "they were"}` : ""}.`;
-    this.last = undo.size ? { label: `Undo: ${plural(relationships, "relationship")} ${verb}`, run: () => this.undo(undo, texts, kind, rows) } : undefined;
+    this.acted.push({ kind, rows });
+    this.last = undefined;
+    if (out.entry) await this.offerUndo(`${plural(relationships, "relationship")} ${verb}`);
     this.render();
     if (skipped.length) new ReportModal(this.app, "Some notes were left as they were", skipped.slice(0, 50).map((s) => `${s.path}: ${s.why}.`)).open();
   }
 
-  private async undo(undo: Changes, texts: Outcome["texts"], kind: GapKind, rows: GapRow[]) {
-    this.busy = true;
-    this.message = "Undoing…";
-    this.render();
-    try {
-      const r = await this.acts.apply(undo, { restore: texts });
-      this.settle(kind, rows);
-      this.message = `Undone in ${plural(r.changed.length, "note")}.`;
-      if (r.skipped.length) {
-        const left: Changes = new Map(r.skipped.flatMap((s) => (undo.has(s.path) ? [[s.path, undo.get(s.path)!] as const] : [])));
-        this.message += ` ${plural(r.skipped.length, "note")} could not be undone yet.`;
-        this.last = { label: "Undo the rest", run: () => this.undo(left, texts, kind, rows) };
-      }
-    } finally {
-      this.busy = false;
-    }
-    this.render();
+  private resettle() {
+    for (const a of this.acted) this.settle(a.kind, a.rows);
   }
 
   /** Bring the report's `rows` into line with the notes: a pair belongs to the list its relationships now put it in. */

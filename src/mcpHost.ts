@@ -6,7 +6,7 @@
 import type { App } from "obsidian";
 import type { MifCli } from "./cliBridge";
 import { CORE_ENTITY_TYPES, decided, entitySlug, filterGaps, GAP_BATCH, trustOf, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
-import { countOps, GapActions } from "./gapActions";
+import { countOps, GapActions, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
@@ -571,8 +571,16 @@ export class VaultMcpHost implements McpHost {
     // Only what was previewed is changed. A pair that has gained a relationship since is dropped by planning it again; the rest pass over what no longer fits.
     const changes = request.action === "relate" ? this.gapChanges(bundle, request, rows) : held.changes;
     const action = `gaps-${request.action}`;
-    const r = await this.gapActions.apply(changes, { write: (path, edit) => this.write.changeForGaps(path, author, action, edit) });
     const verb = { relate: "added", remove: "removed", retype: "changed", decide: "" }[request.action];
+    let r: Outcome;
+    try {
+      r = await this.gapActions.apply(changes, {
+        write: (path, edit) => this.write.changeForGaps(path, author, action, edit),
+        record: { root: bundle, by: who, label: (n, notes) => `${n} relationship${n === 1 ? "" : "s"} ${verb} in ${notes} note${notes === 1 ? "" : "s"}` },
+      });
+    } catch (err) {
+      return { refused: (err as Error).message };
+    }
     this.write.gapsDone(author, action, `${r.relationships} ${verb}, ${r.skipped.length} note(s) left`, `${verb} ${r.relationships} relationship(s) in ${r.changed.length} note(s)`);
     return { relationships: r.relationships, decisions: 0, changed: r.changed, skipped: r.skipped };
   }
