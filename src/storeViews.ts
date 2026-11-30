@@ -4,7 +4,7 @@
 import { ItemView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
 
 import type { CoverageState } from "./engine";
-import { problemText, type MifCli } from "./cliBridge";
+import { ingestText, problemText, type MifCli } from "./cliBridge";
 import type { MifManager } from "./manager";
 import { openAtLine } from "./views";
 
@@ -23,11 +23,19 @@ function activeRoot(view: ItemView, manager: MifManager): string | undefined {
   return (file ? manager.rootFor(file.path) : null) ?? manager.bundleRoots()[0];
 }
 
+/** Rows of a list drawn before "Show more". */
+const PAGE = 100;
+
 const STATE_LABEL: Record<CoverageState, string> = { never: "Never ingested", changed: "Changed since ingest", current: "Up to date" };
 
 export class CoverageView extends ItemView {
   private root?: string;
-  private busy = false;
+  /** The progress of an ingest, kept apart from the lists: those are drawn again whenever a note changes. */
+  private top?: HTMLElement;
+  private body?: HTMLElement;
+  private card?: ReturnType<CoverageView["makeCard"]>;
+  private topKey = "";
+  private readonly shown = new Map<CoverageState, number>();
 
   constructor(leaf: WorkspaceLeaf, private readonly host: StoreHost) {
     super(leaf);
@@ -51,6 +59,11 @@ export class CoverageView extends ItemView {
     this.registerEvent(this.host.manager.on("changed", later));
     this.register(this.host.cli.onChange(later));
     this.register(() => window.clearTimeout(timer));
+    this.register(this.host.cli.onProgress(() => this.renderProgress()));
+    // The time goes on while mif-cli works on one note: what moves is seen to be alive.
+    this.registerInterval(window.setInterval(() => {
+      if (this.root !== undefined && this.host.cli.progress(this.root)) this.renderProgress();
+    }, 1000));
     await this.render();
   }
 
@@ -61,35 +74,31 @@ export class CoverageView extends ItemView {
     const root = this.root;
     if (why || root === undefined) {
       el.empty();
+      this.top = this.body = this.card = undefined;
       el.addClass("mif-view");
       el.createEl("p", { cls: "mif-muted", text: why ?? "No MIF bundle." });
       return;
     }
+    if (!this.top || !this.body) {
+      el.empty();
+      el.addClass("mif-view");
+      this.top = el.createDiv();
+      this.body = el.createDiv();
+    }
+    this.renderProgress();
     const cov = await this.host.cli.coverage(root);
-    el.empty();
-    el.addClass("mif-view");
+    const body = this.body;
+    if (!body || root !== this.root) return;
+    body.empty();
     const count = (s: CoverageState) => cov.rows.filter((r) => r.state === s).length;
-    el.createEl("p", { text: `${root || "Vault bundle"}: ${count("current")} up to date · ${count("changed")} changed since ingest · ${count("never")} never ingested` });
-    el.createEl("p", { cls: "mif-muted", text: "This lists what the plugin ingested. A note ingested by another tool shows as never ingested until you ingest new and changed notes here: mif-cli skips what its store already holds." });
+    body.createEl("p", { text: `${root || "Vault bundle"}: ${count("current")} up to date · ${count("changed")} changed since ingest · ${count("never")} never ingested` });
+    body.createEl("p", { cls: "mif-muted", text: "This lists what the plugin ingested. A note ingested by another tool shows as never ingested until you ingest new and changed notes here: mif-cli skips what its store already holds." });
     const refused = this.host.cli.refusals(root);
     const todo = cov.rows.filter((r) => r.state !== "current");
-    const run = el.createEl("button", { cls: "mod-cta", text: this.busy ? "Ingesting…" : "Ingest new and changed" });
-    run.disabled = this.busy || !cov.rows.length;
-    run.onclick = async () => {
-      this.busy = true;
-      run.disabled = true;
-      try {
-        const r = await this.host.cli.ingestBundle(root, (done, total) => run.setText(`Ingesting ${done} / ${total}…`));
-        new Notice(`MIF: ${r.stored} ingested, ${r.unchanged} already current${r.failed.length ? `, ${r.failed.length} refused` : ""}.`, 8000);
-      } finally {
-        this.busy = false;
-        await this.render();
-      }
-    };
     if (refused.length) {
-      el.createEl("h5", { text: `Refused by mif-cli (${refused.length})` });
+      body.createEl("h5", { text: `Refused by mif-cli (${refused.length})` });
       for (const r of refused) {
-        const row = el.createDiv({ cls: "mif-rel-row mif-gap-row" });
+        const row = body.createDiv({ cls: "mif-rel-row mif-gap-row" });
         const a = row.createEl("a", { text: this.host.manager.toBundlePath(root, r.path), href: "#" });
         a.onclick = (e) => {
           e.preventDefault();
@@ -100,24 +109,87 @@ export class CoverageView extends ItemView {
       }
     }
     if (!todo.length) {
-      el.createEl("p", { cls: "mif-ok", text: cov.rows.length ? "Every concept is in the vector store as it stands." : "No concepts in this bundle." });
+      body.createEl("p", { cls: "mif-ok", text: cov.rows.length ? "Every concept is in the vector store as it stands." : "No concepts in this bundle." });
       return;
     }
     for (const state of ["changed", "never"] as const) {
       const rows = todo.filter((r) => r.state === state).sort((a, b) => a.path.localeCompare(b.path));
       if (!rows.length) continue;
-      el.createEl("h5", { text: `${STATE_LABEL[state]} (${rows.length})` });
-      for (const r of rows) {
-        const row = el.createDiv({ cls: "mif-rel-row" });
-        const vaultPath = this.host.manager.toVaultPath(root, r.path);
-        const a = row.createEl("a", { text: r.path, href: "#" });
-        a.onclick = (e) => {
-          e.preventDefault();
-          const f = this.app.vault.getAbstractFileByPath(vaultPath);
-          if (f instanceof TFile) void openAtLine(this, f);
-        };
-        if (r.at) row.createSpan({ cls: "mif-muted", text: ` · ingested ${r.at.slice(0, 10)}` });
-      }
+      body.createEl("h5", { text: `${STATE_LABEL[state]} (${rows.length})` });
+      const list = body.createDiv();
+      const more = body.createEl("button");
+      let drawn = 0;
+      const page = (to: number) => {
+        for (const r of rows.slice(drawn, to)) {
+          const row = list.createDiv({ cls: "mif-rel-row" });
+          const vaultPath = this.host.manager.toVaultPath(root, r.path);
+          const a = row.createEl("a", { text: r.path, href: "#" });
+          a.onclick = (e) => {
+            e.preventDefault();
+            const f = this.app.vault.getAbstractFileByPath(vaultPath);
+            if (f instanceof TFile) void openAtLine(this, f);
+          };
+          if (r.at) row.createSpan({ cls: "mif-muted", text: ` · ingested ${r.at.slice(0, 10)}` });
+        }
+        drawn = Math.min(to, rows.length);
+        this.shown.set(state, Math.max(to, PAGE));
+        const left = rows.length - drawn;
+        if (left) more.setText(`Show ${Math.min(PAGE, left)} more (${left} not shown)`);
+        else more.remove();
+      };
+      more.onclick = () => page(drawn + PAGE);
+      page(this.shown.get(state) ?? PAGE);
     }
+  }
+
+  /** What an ingest of this bundle is doing, whoever started it; the button when none is. */
+  private renderProgress() {
+    const top = this.top;
+    const root = this.root;
+    if (!top || root === undefined) return;
+    const p = this.host.cli.progress(root);
+    const { notes } = this.host.cli.activity();
+    if (!p) {
+      const key = `idle ${notes > 1 ? notes : 0}`;
+      if (this.topKey === key && top.childElementCount) return;
+      this.topKey = key;
+      this.card = undefined;
+      top.empty();
+      const run = top.createEl("button", { cls: "mod-cta", text: "Ingest new and changed" });
+      run.onclick = () => void this.ingest(root);
+      if (notes > 1) top.createEl("p", { cls: "mif-muted", text: `${notes} changed notes are waiting to be ingested in the background.` });
+      return;
+    }
+    this.topKey = "running";
+    // Made once and then kept up to date: a button drawn again under the pointer loses the click.
+    this.card ??= this.makeCard(top);
+    const { title, detail, fraction } = ingestText(p);
+    const { head, stop, bar, text } = this.card;
+    head.setText(`${title}${p.background ? " (in the background)" : ""}`);
+    stop.disabled = p.stopping;
+    if (p.phase === "ingesting" || p.done) bar.setAttribute("value", String(fraction));
+    else bar.removeAttribute("value");
+    bar.setAttr("aria-label", title);
+    text.setText(detail);
+  }
+
+  private makeCard(top: HTMLElement) {
+    top.empty();
+    const card = top.createDiv({ cls: "mif-ingest", attr: { role: "status" } });
+    const row = card.createDiv({ cls: "mif-ingest-head" });
+    const head = row.createSpan();
+    const stop = row.createEl("button", { text: "Stop" });
+    stop.onclick = () => {
+      if (this.root !== undefined) this.host.cli.stopIngest(this.root);
+    };
+    const bar = card.createEl("progress", { attr: { max: "1" } });
+    const text = card.createDiv({ cls: "mif-muted mif-ingest-detail" });
+    return { head, stop, bar, text };
+  }
+
+  private async ingest(root: string) {
+    const r = await this.host.cli.ingestBundle(root);
+    new Notice(`MIF: ${r.stopped ? "stopped. " : ""}${r.stored} ingested, ${r.unchanged} already current${r.failed.length ? `, ${r.failed.length} refused` : ""}.`, 8000);
+    await this.render();
   }
 }

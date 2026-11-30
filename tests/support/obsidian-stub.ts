@@ -212,6 +212,9 @@ export class Component {
   addChild() {}
   register() {}
   registerEvent() {}
+  registerInterval(id: number) {
+    return id;
+  }
   registerDomEvent(el: { addEventListener: (n: string, f: () => void) => void }, name: string, fn: () => void) {
     el.addEventListener(name, fn);
   }

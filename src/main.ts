@@ -20,7 +20,7 @@ import { addEntityReference, ENTITIES_VIEW, EntitiesView, ONTOLOGY_VIEW, Ontolog
 import { DIAGNOSTICS_VIEW, DiagnosticsView, REPORT_VIEW, ReportView } from "./views";
 import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
-import { ingestNotice, MifCli, problemText, SearchModal, type SearchFilters } from "./cliBridge";
+import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
 import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
@@ -41,6 +41,7 @@ export default class MifPlugin extends Plugin {
   private readonly boxCommands = new Map<string, Command>();
   private statusEl?: HTMLElement;
   private reviewEl?: HTMLElement;
+  private ingestEl?: HTMLElement;
 
   override async onload(): Promise<void> {
     // Views are registered before anything is awaited: Obsidian may restore
@@ -101,6 +102,13 @@ export default class MifPlugin extends Plugin {
     this.reviewEl.addClass("mif-status", "mod-clickable");
     this.reviewEl.onclick = () => void this.revealView(REVIEW_VIEW);
     this.reviewEl.hide();
+    // Any ingest, also one nobody asked for (catching up at startup); hidden when there is none.
+    this.ingestEl = this.addStatusBarItem();
+    this.ingestEl.addClass("mif-status", "mod-clickable");
+    this.ingestEl.onclick = () => void this.revealView(COVERAGE_VIEW);
+    this.ingestEl.hide();
+    this.register(this.cli.onProgress(() => this.refreshIngest()));
+    this.registerInterval(window.setInterval(() => this.refreshIngest(), 1000));
     this.register(() => this.manager.dispose());
 
     this.registerCommands();
@@ -274,6 +282,23 @@ export default class MifPlugin extends Plugin {
       el.createSpan({ cls: `mif-fresh mif-fresh-${fresh.state}`, text: freshnessLabel(fresh) });
     }
     el.setAttr("aria-label", a.isConcept ? "Open MIF diagnostics" : "Not a MIF concept — open diagnostics to convert");
+    el.setAttr("data-tooltip-position", "top");
+  }
+
+  private refreshIngest(): void {
+    const el = this.ingestEl;
+    if (!el) return;
+    const { bundles, notes } = this.cli.activity();
+    const p = bundles[0];
+    // One note is ingested before there is anything to read.
+    const text = p ? (p.phase === "ingesting" && !p.stopping ? `MIF ingest ${p.done}/${p.todo}` : `MIF ingest: ${ingestText(p).title.toLowerCase()}`) : notes > 1 ? `MIF ingest: ${notes} waiting` : "";
+    if (!text) {
+      el.hide();
+      return;
+    }
+    el.show();
+    if (el.textContent !== text) el.setText(text);
+    el.setAttr("aria-label", p ? ingestText(p).detail : "Changed notes waiting to be ingested");
     el.setAttr("data-tooltip-position", "top");
   }
 
@@ -493,9 +518,23 @@ export default class MifPlugin extends Plugin {
         const ok = root !== undefined && !this.cli.unavailable();
         if (ok && !checking) withCli(async () => {
           const notice = new Notice("MIF: ingesting…", 0);
-          const r = await this.cli.ingestBundle(root, (done, total) => notice.setMessage(`MIF: ingesting ${done} / ${total}…`));
-          notice.hide();
-          new Notice(`MIF: ${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/vectors.db, ${r.unchanged} already current${r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : ""}.`, 12_000);
+          const tell = () => {
+            const p = this.cli.progress(root);
+            if (!p) return;
+            const { title, detail } = ingestText(p);
+            notice.setMessage(`MIF: ${title}\n${detail}`);
+          };
+          const off = this.cli.onProgress(tell);
+          const beat = window.setInterval(tell, 1000);
+          let r: BundleIngest;
+          try {
+            r = await this.cli.ingestBundle(root);
+          } finally {
+            off();
+            window.clearInterval(beat);
+            notice.hide();
+          }
+          new Notice(`MIF: ${r.stopped ? "stopped. " : ""}${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/vectors.db, ${r.unchanged} already current${r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : ""}.`, 12_000);
         });
         return ok;
       },

@@ -265,3 +265,9 @@
 .mif-graph.is-radial .mif-graph-edge.is-cross { display: none; }
 .mif-graph.is-radial.is-focused .mif-graph-edge.is-cross.is-near { display: inline; }
 .mif-graph.is-radial .mif-graph-edge { opacity: 0.6; }
+
+/* Progress of an ingest. */
+.mif-ingest { padding: var(--size-4-2) var(--size-4-3); margin-bottom: var(--size-4-2); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.mif-ingest-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); font-weight: var(--font-semibold); }
+.mif-ingest progress { width: 100%; margin: var(--size-4-2) 0; }
+.mif-ingest-detail { font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
