@@ -5,6 +5,7 @@ import { ItemView, MarkdownView, Notice, setIcon, TFile, type WorkspaceLeaf } fr
 import { TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
 import type { MifCli, StoreStatus } from "./cliBridge";
 import type { FileAnalysis, MifManager } from "./manager";
+import type { MifSettings } from "./settings";
 
 export const DIAGNOSTICS_VIEW = "mif-diagnostics";
 export const REPORT_VIEW = "mif-report";
@@ -14,6 +15,8 @@ const SEVERITY_ICON: Record<Severity, string> = { error: "x-circle", warning: "a
 export interface ViewHost {
   manager: MifManager;
   cli: MifCli;
+  settings: MifSettings;
+  saveSettings(): Promise<void>;
   convertActive(): void;
   /** Confirm and prune a bundle's vector store. */
   pruneStore(root: string): Promise<void>;
@@ -255,6 +258,15 @@ export class ReportView extends ItemView {
       this.issuesOnly = box.checked;
       this.renderTable();
     };
+    const expired = controls.createEl("label", { cls: "mif-toggle", attr: { title: "Leave out the warnings of expired concepts. Their errors still count." } });
+    const ignore = expired.createEl("input", { type: "checkbox" });
+    ignore.checked = this.host.settings.reportIgnoreExpired;
+    expired.appendText(" Ignore expired");
+    ignore.onchange = () => {
+      this.host.settings.reportIgnoreExpired = ignore.checked;
+      void this.host.saveSettings();
+      this.renderTable();
+    };
     const rescan = controls.createEl("button", { text: "Rescan" });
     rescan.onclick = async () => {
       rescan.disabled = true;
@@ -271,11 +283,18 @@ export class ReportView extends ItemView {
     this.renderTable();
   }
 
-  private matches(a: FileAnalysis): boolean {
+  /** The diagnostics the report counts: an expired concept's warnings are left out when asked. */
+  private reported(a: FileAnalysis): Diagnostic[] {
+    if (!this.host.settings.reportIgnoreExpired || !a.diagnostics.some((d) => d.severity === "warning")) return a.diagnostics;
+    if (this.host.manager.freshnessOf(a.path)?.state !== "expired") return a.diagnostics;
+    return a.diagnostics.filter((d) => d.severity !== "warning");
+  }
+
+  private matches(a: FileAnalysis, reported: Diagnostic[]): boolean {
     if (this.query && !a.path.toLowerCase().includes(this.query)) return false;
     if (this.level === "none" && a.isConcept) return false;
     if (typeof this.level === "number" && (!a.isConcept || a.level !== this.level)) return false;
-    if (this.issuesOnly && a.diagnostics.every((d) => d.severity === "info")) return false;
+    if (this.issuesOnly && reported.every((d) => d.severity === "info")) return false;
     if (this.trust !== "all") {
       const t = trustOf(a.frontmatter);
       const order = Object.keys(TRUST_LEVELS);
@@ -294,12 +313,19 @@ export class ReportView extends ItemView {
     const all = this.host.manager.all();
     const concepts = all.filter((a) => a.isConcept);
     const byLevel = [0, 1, 2, 3].map((l) => concepts.filter((a) => a.level === l).length);
-    const totals = counts(all.flatMap((a) => a.diagnostics));
+    const reported = new Map(all.map((a) => [a.path, this.reported(a)]));
+    const totals = counts([...reported.values()].flat());
 
     this.summaryEl.empty();
     this.summaryEl.createEl("p", {
       text: `${concepts.length} concepts · L3 ${byLevel[3]} · L2 ${byLevel[2]} · L1 ${byLevel[1]} · invalid ${byLevel[0]} · ${all.length - concepts.length} plain notes · ${totals.error} errors · ${totals.warning} warnings`,
     });
+    // What is left out is always said, so a clean count is not mistaken for a clean bundle.
+    const left = all.map((a) => counts(a.diagnostics).warning - counts(reported.get(a.path)!).warning).filter((n) => n > 0);
+    if (left.length) {
+      const n = left.reduce((x, y) => x + y, 0);
+      this.summaryEl.createEl("p", { cls: "mif-muted", text: `Ignoring ${n} warning${n === 1 ? "" : "s"} on ${left.length} expired concept${left.length === 1 ? "" : "s"}.` });
+    }
     for (const root of new Set(all.map((a) => a.root))) {
       if (root !== "") {
         this.summaryEl.createEl("p", {
@@ -315,7 +341,7 @@ export class ReportView extends ItemView {
     void this.renderStore();
 
     this.tableEl.empty();
-    const rows = all.filter((a) => this.matches(a));
+    const rows = all.filter((a) => this.matches(a, reported.get(a.path)!));
     if (rows.length === 0) {
       this.tableEl.createEl("p", { cls: "mif-muted", text: all.length ? "Nothing matches the filters." : "No notes in any MIF bundle." });
       return;
@@ -335,7 +361,7 @@ export class ReportView extends ItemView {
       };
       tr.createEl("td", { text: typeof a.frontmatter?.type === "string" ? a.frontmatter.type : "" });
       tr.createEl("td", { cls: "mif-muted", text: trustOf(a.frontmatter) ?? "" });
-      const c = counts(a.diagnostics);
+      const c = counts(reported.get(a.path)!);
       tr.createEl("td", { cls: c.error ? "mif-error-text" : "", text: String(c.error) });
       tr.createEl("td", { cls: c.warning ? "mif-warning-text" : "", text: String(c.warning) });
     }

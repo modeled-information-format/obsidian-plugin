@@ -20,6 +20,8 @@ export interface MifSettings {
   accessTracking: boolean;
   /** Freshness dots in the file explorer (uses an undocumented Obsidian API). */
   explorerBadges: boolean;
+  /** The bundle report leaves out the warnings of expired concepts (never their errors). */
+  reportIgnoreExpired: boolean;
   /** Vault folder for JSON-LD exports: <folder>/<bundle>/<path>.jsonld (spec §3.2: dist/jsonld). */
   exportFolder: string;
   /** Desktop only: absolute path to mif-rs's `mif-cli`; empty turns the bridge off. */
@@ -61,6 +63,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   ageingThreshold: 0.5,
   accessTracking: false,
   explorerBadges: true,
+  reportIgnoreExpired: false,
   exportFolder: "dist/jsonld",
   mifCliPath: "",
   backgroundIngest: false,
