@@ -408,6 +408,25 @@ export class MifManager extends Events {
     return out;
   }
 
+  /** A bundle's concepts that declare an entity type (`entity.entity_type`), by that type, sorted by name. */
+  typedConcepts(root: string): Map<string, Array<{ path: string; name: string }>> {
+    const out = new Map<string, Array<{ path: string; name: string }>>();
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+    for (const [path, state] of this.files) {
+      if (state.root !== root || !state.analysis.isConcept) continue;
+      const fm = state.analysis.frontmatter;
+      const entity = fm?.entity as { entity_type?: unknown; name?: unknown } | null | undefined;
+      const type = text(entity?.entity_type);
+      if (!type) continue;
+      const row = { path, name: text(entity?.name) ?? text(fm?.title) ?? path.split("/").pop()!.replace(/\.md$/, "") };
+      const list = out.get(type);
+      if (list) list.push(row);
+      else out.set(type, [row]);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.path.localeCompare(b.path));
+    return out;
+  }
+
   /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. */
   async createEntity(root: string, urn: string, name?: string, typeName?: string): Promise<boolean> {
     const m = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn);

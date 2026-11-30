@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
+modified: 2026-11-30T01:34:41Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -57,4 +57,8 @@ declare none.
 - **Missing entity file:** the `entity-unresolved` diagnostic has a **Create
   the entity file** fix; it also covers entity authors of citations.
 - **See them all:** **MIF: Open entities panel** lists every entity and the
-  notes that reference it.
+  notes that reference it. Below them, **Typed concepts** lists the concepts
+  that declare an entity type of their own (`entity.entity_type`), grouped by
+  it; click a type to open its list. A concept's own entity type is not an
+  entity reference, so a bundle can have many typed concepts and no entities.
+  The filter covers both.
