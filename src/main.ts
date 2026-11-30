@@ -14,19 +14,21 @@ import { runLinkSpike } from "./spikes/links";
 import { BUILD_ID } from "./build";
 import { OntologyStore } from "./ontologyStore";
 import { MigrationModal, RELATED_VIEW, RelatedView, RelationshipModal, type RelationshipDraft } from "./relations";
+import { FileReview } from "./fileReview";
 import { decorateExplorer, FRESHNESS_VIEW, FreshnessView, freshnessLabel } from "./freshnessView";
 import { PROPERTIES_VIEW, PropertiesView } from "./propertiesView";
 import { addEntityReference, ENTITIES_VIEW, EntitiesView, ONTOLOGY_VIEW, OntologyView } from "./semanticViews";
 import { DIAGNOSTICS_VIEW, DiagnosticsView, REPORT_VIEW, ReportView } from "./views";
 import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
-import { ingestNotice, MifCli, problemText, SearchModal, type SearchFilters } from "./cliBridge";
+import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
 import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
 import { JSONLD_VIEW, JsonLdView } from "./jsonldView";
 import { McpService, VaultMcpHost, type McpModule } from "./mcpHost";
 import { EMBEDDED_MCP, ensureMcpFile, type UnpackNode } from "./mcpUnpack";
+import { reviewBanners, ReviewNotice } from "./reviewNotice";
 import { confirmReject, PromoteModal, REVIEW_VIEW, ReviewView } from "./reviewView";
 
 export default class MifPlugin extends Plugin {
@@ -41,6 +43,11 @@ export default class MifPlugin extends Plugin {
   private readonly boxCommands = new Map<string, Command>();
   private statusEl?: HTMLElement;
   private reviewEl?: HTMLElement;
+  private ingestEl?: HTMLElement;
+  private reviewRibbon?: HTMLElement;
+  private reviewNotice?: ReviewNotice;
+  /** The notes have been read: before, an empty queue would say nothing waits. */
+  private scanned = false;
 
   override async onload(): Promise<void> {
     // Views are registered before anything is awaited: Obsidian may restore
@@ -78,6 +85,7 @@ export default class MifPlugin extends Plugin {
     // The MCP server: desktop only, off until this vault turns it on. Node's
     // http is reached lazily, so the plugin still loads on mobile.
     this.mcpHost = new VaultMcpHost(this.app, this.manager, this.cli, () => this.settings, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    this.mcpHost.fileReview = new FileReview(this.app, this.manager, () => this.settings.reviewFileWrites);
     this.mcp = new McpService(
       this.mcpHost,
       () => this.settings,
@@ -101,10 +109,31 @@ export default class MifPlugin extends Plugin {
     this.reviewEl.addClass("mif-status", "mod-clickable");
     this.reviewEl.onclick = () => void this.revealView(REVIEW_VIEW);
     this.reviewEl.hide();
+    // Any ingest, also one nobody asked for (catching up at startup); hidden when there is none.
+    this.ingestEl = this.addStatusBarItem();
+    this.ingestEl.addClass("mif-status", "mod-clickable");
+    this.ingestEl.onclick = () => void this.revealView(COVERAGE_VIEW);
+    this.ingestEl.hide();
+    this.register(this.cli.onProgress(() => this.refreshIngest()));
+    this.registerInterval(window.setInterval(() => this.refreshIngest(), 1000));
+    this.reviewNotice = new ReviewNotice({
+      count: () => (this.scanned ? this.mcpHost.reviewItems().length : 0),
+      unasked: () => (this.scanned && !this.settings.reviewFileWrites && !this.settings.reviewFileWritesAsked ? (this.mcpHost.fileReview?.written() ?? 0) : 0),
+      open: () => void this.revealView(REVIEW_VIEW),
+      answer: (on) => void this.setFileReview(on),
+    });
+    this.register(() => this.reviewNotice?.dispose());
+    // In every window: a note can be open in one of its own.
+    this.register(() => this.app.workspace.iterateAllLeaves((leaf) => leaf.view.containerEl.querySelectorAll(".mif-review-banner").forEach((e) => e.remove())));
+    // A reminder comes back by itself, also while nothing changes.
+    this.registerInterval(window.setInterval(() => this.refreshReview(), 60_000));
     this.register(() => this.manager.dispose());
 
     this.registerCommands();
     this.addRibbonIcon("layout-grid", "MIF: run an action or open a concept", () => this.openActions());
+    // On a phone there is no status bar: the count is here too.
+    this.reviewRibbon = this.addRibbonIcon("bot", "MIF agent review", () => void this.revealView(REVIEW_VIEW));
+    this.reviewRibbon.addClass("mif-review-ribbon");
     this.addRibbonIcon("list-checks", "MIF bundle report", () => void this.revealView(REPORT_VIEW));
 
     this.app.workspace.onLayoutReady(async () => {
@@ -113,6 +142,8 @@ export default class MifPlugin extends Plugin {
       await this.manager.loadBundles();
       await this.manager.scanAll();
       void this.manager.ensureOntologies();
+      await this.mcpHost.fileReview?.load();
+      this.scanned = true;
       this.registerVaultEvents();
       this.refreshStatus();
       if (this.settings.mcpEnabled) {
@@ -189,7 +220,17 @@ export default class MifPlugin extends Plugin {
   async reloadBundles(): Promise<void> {
     await this.manager.loadBundles();
     await this.manager.scanAll();
+    await this.mcpHost.fileReview?.load();
     void this.manager.ensureOntologies();
+  }
+
+  /** Turn review of directly written notes on or off; on, it begins with the next note. */
+  async setFileReview(on: boolean): Promise<void> {
+    this.settings.reviewFileWrites = on;
+    this.settings.reviewFileWritesAsked = true;
+    await this.saveSettings();
+    await this.mcpHost.fileReview?.load();
+    this.manager.trigger("changed", null);
   }
 
   addEntityReference(file: TFile): void {
@@ -241,12 +282,26 @@ export default class MifPlugin extends Plugin {
   private refreshReview(): void {
     const el = this.reviewEl;
     if (!el) return;
-    const n = this.mcpHost.reviewQueue().length;
+    const n = this.mcpHost.reviewItems().length;
+    this.reviewNotice?.update();
+    if (this.scanned) {
+      reviewBanners(this.app, this.mcpHost, {
+        promote: (path, title) => new PromoteModal(this.app, this, path, title).open(),
+        accept: (path) => void this.mcpHost.accept([path]),
+        reject: (path, title) => confirmReject(this.app, this, path, title),
+      });
+    }
+    if (this.reviewRibbon) {
+      this.reviewRibbon.toggleClass("has-review", n > 0);
+      this.reviewRibbon.setAttr("data-count", n > 99 ? "99+" : String(n));
+      this.reviewRibbon.setAttr("aria-label", n ? `MIF agent review: ${n} waiting` : "MIF agent review");
+    }
     el.empty();
     if (!n) return void el.hide();
     el.show();
-    el.createSpan({ cls: "mif-warning-text", text: `MIF review ${n}` });
-    el.setAttr("aria-label", `${n} concept${n === 1 ? "" : "s"} an MCP client wrote or edited, to review — open the review panel`);
+    el.addClass("mif-review-status");
+    el.createSpan({ text: `${n} to review` });
+    el.setAttr("aria-label", `${n} concept${n === 1 ? "" : "s"} an agent wrote or edited, to review — open the review panel`);
     el.setAttr("data-tooltip-position", "top");
   }
 
@@ -274,6 +329,23 @@ export default class MifPlugin extends Plugin {
       el.createSpan({ cls: `mif-fresh mif-fresh-${fresh.state}`, text: freshnessLabel(fresh) });
     }
     el.setAttr("aria-label", a.isConcept ? "Open MIF diagnostics" : "Not a MIF concept — open diagnostics to convert");
+    el.setAttr("data-tooltip-position", "top");
+  }
+
+  private refreshIngest(): void {
+    const el = this.ingestEl;
+    if (!el) return;
+    const { bundles, notes } = this.cli.activity();
+    const p = bundles[0];
+    // One note is ingested before there is anything to read.
+    const text = p ? (p.phase === "ingesting" && !p.stopping ? `MIF ingest ${p.done}/${p.todo}` : `MIF ingest: ${ingestText(p).title.toLowerCase()}`) : notes > 1 ? `MIF ingest: ${notes} waiting` : "";
+    if (!text) {
+      el.hide();
+      return;
+    }
+    el.show();
+    if (el.textContent !== text) el.setText(text);
+    el.setAttr("aria-label", p ? ingestText(p).detail : "Changed notes waiting to be ingested");
     el.setAttr("data-tooltip-position", "top");
   }
 
@@ -358,7 +430,7 @@ export default class MifPlugin extends Plugin {
     // Offered only on a note that is waiting for review.
     const awaiting = () => {
       const file = this.app.workspace.getActiveFile();
-      return file ? this.mcpHost.reviewQueue().find((r) => r.path === file.path) : undefined;
+      return file ? this.mcpHost.reviewItems().find((r) => r.concept.path === file.path)?.concept : undefined;
     };
     this.addCommand({
       id: "review-promote",
@@ -493,9 +565,23 @@ export default class MifPlugin extends Plugin {
         const ok = root !== undefined && !this.cli.unavailable();
         if (ok && !checking) withCli(async () => {
           const notice = new Notice("MIF: ingesting…", 0);
-          const r = await this.cli.ingestBundle(root, (done, total) => notice.setMessage(`MIF: ingesting ${done} / ${total}…`));
-          notice.hide();
-          new Notice(`MIF: ${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/vectors.db, ${r.unchanged} already current${r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : ""}.`, 12_000);
+          const tell = () => {
+            const p = this.cli.progress(root);
+            if (!p) return;
+            const { title, detail } = ingestText(p);
+            notice.setMessage(`MIF: ${title}\n${detail}`);
+          };
+          const off = this.cli.onProgress(tell);
+          const beat = window.setInterval(tell, 1000);
+          let r: BundleIngest;
+          try {
+            r = await this.cli.ingestBundle(root);
+          } finally {
+            off();
+            window.clearInterval(beat);
+            notice.hide();
+          }
+          new Notice(`MIF: ${r.stopped ? "stopped. " : ""}${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/vectors.db, ${r.unchanged} already current${r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : ""}.`, 12_000);
         });
         return ok;
       },

@@ -86,3 +86,16 @@ const OAUTH_PATHS = new Set(["/register", "/authorize", "/token"]);
 function isOAuthPath(path: string): boolean {
   return OAUTH_PATHS.has(path) || path.startsWith("/.well-known/oauth-") || path.startsWith("/.well-known/openid-");
 }
+
+/** Where the endpoint passes on the User-Agent a client sent. */
+export const USER_AGENT_HEADER = "x-mif-user-agent";
+
+/** User-Agents of libraries, which say nothing about the client that uses them. */
+const LIBRARIES = new Set(["node", "node-fetch", "undici", "axios", "got", "mozilla", "python", "python-requests", "python-httpx", "aiohttp", "go-http-client", "curl", "okhttp", "reqwest", "bun", "deno"]);
+
+/** The client a User-Agent names ("claude-code/2.1.0 (cli)"), unless it only names a library. */
+export function clientOf(userAgent: string | null | undefined): { name: string; version?: string } | undefined {
+  const m = /^([A-Za-z][\w.-]{0,79})\/([\w.+-]{1,40})(?:[\s(;]|$)/.exec(userAgent?.trim() ?? "");
+  if (!m || LIBRARIES.has(m[1]!.toLowerCase())) return undefined;
+  return { name: m[1]!, version: m[2]! };
+}

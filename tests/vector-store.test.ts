@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("obsidian", () => import("./support/obsidian-stub"));
 
-import { MifCli } from "../src/cliBridge";
+import { ingestText, MifCli } from "../src/cliBridge";
 import {
   conceptHash, coverage, parseIngest, parseIngestBatch, parseMatches, parsePrune, parseStats, parseVersion, passageLine, relationshipGaps, snippet, versionAtLeast,
 } from "../src/engine";
@@ -301,6 +301,219 @@ describe("ingest, the embedding reference, and the ledger", () => {
     // Only the first ingest of a concept is news.
     await cli.ingest(file("cited.md"));
     expect(notices).toEqual([]);
+  });
+});
+
+describe("following an ingest", () => {
+  beforeEach(() => void (notices.length = 0));
+  const N = 60;
+  const id = (i: number) => `d0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const many = Object.fromEntries(Array.from({ length: N }, (_, i) => [`m${String(i).padStart(2, "0")}.md`, `---\nid: ${id(i)}\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: M ${i}\n---\n# M ${i}\n`]));
+  const lineFor = (path: string) => REAL.stored(path, "cited").replace(ID.cited, path.startsWith("m") ? id(Number(path.slice(1, 3))) : ID[path.replace(".md", "") as keyof typeof ID]);
+
+  /** A bundle with a mif-cli whose output comes when the test says so. */
+  async function streaming(settings: Partial<MifSettings> = {}) {
+    const b = await bridge(() => ({ code: 0 }), { writeEmbeddingReference: false, ...settings }, many);
+    type Call = { files: string[]; say(path: string): void; raw(text: string): void; refuse(path: string): void; end(): void; killed: boolean };
+    const calls: Call[] = [];
+    (b.cli as unknown as { exec: unknown }).exec = (_f: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
+      const a = args.slice(2);
+      if (a[0] === "--version") return cb(null, "mif-cli 0.13.0\n", "");
+      if (a[0] !== "ingest") return cb(null, "", "");
+      const on: Record<string, (t: string) => void> = {};
+      let out = "";
+      let err = "";
+      const files = a.slice(1, a.indexOf("--db-path"));
+      const call: Call = {
+        files,
+        raw: (t) => {
+          out += t;
+          on.stdout?.(t);
+        },
+        say: (path) => call.raw(lineFor(path)),
+        refuse: (path) => {
+          err += REAL.refused(path);
+          on.stderr?.(REAL.refused(path));
+        },
+        end: () => cb(err ? Object.assign(new Error("exit"), { code: 2 }) : null, out, err),
+        killed: false,
+      };
+      calls.push(call);
+      const pipe = (name: string) => ({ on: (_e: string, fn: (t: string) => void) => void (on[name] = fn) });
+      return {
+        stdout: pipe("stdout"),
+        stderr: pipe("stderr"),
+        kill: () => {
+          call.killed = true;
+          cb(Object.assign(new Error("killed"), { code: null as never }), out, err);
+        },
+      };
+    };
+    const all = async () => {
+      for (let n = 0; n < 12; n++) {
+        await settle();
+        const c = calls.at(-1);
+        if (!c || (c as { ended?: boolean }).ended) continue;
+        for (const f of c.files) c.say(f);
+        (c as { ended?: boolean }).ended = true;
+        c.end();
+      }
+    };
+    return { ...b, runs: calls, all };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it("says that it has begun at once, before mif-cli has", async () => {
+    const { cli, all } = await streaming();
+    let told = 0;
+    cli.onProgress(() => told++);
+    const run = cli.ingestBundle("");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cli.progress("")).toMatchObject({ phase: "waiting", background: false });
+    expect(told).toBeGreaterThan(0);
+    await all();
+    await run;
+    expect(cli.progress("")).toBeUndefined();
+  });
+
+  it("moves on with each note, names the one being worked on, and counts only what there is to do", async () => {
+    const { cli, runs, all } = await streaming();
+    const run = cli.ingestBundle("");
+    await settle();
+    const [c] = runs;
+    expect(c!.files).toHaveLength(40);
+    expect(cli.progress("")).toMatchObject({ phase: "ingesting", todo: 63, total: 63, done: 0, current: c!.files[0] });
+    c!.say(c!.files[0]!);
+    expect(cli.progress("")).toMatchObject({ done: 1, current: c!.files[1] });
+    // Half a line is no line yet.
+    const second = lineFor(c!.files[1]!);
+    c!.raw(second.slice(0, 30));
+    expect(cli.progress("")).toMatchObject({ done: 1 });
+    c!.raw(second.slice(30));
+    expect(cli.progress("")).toMatchObject({ done: 2 });
+    c!.refuse(c!.files[2]!);
+    expect(cli.progress("")).toMatchObject({ done: 3, current: c!.files[3] });
+    for (const f of c!.files.slice(3)) c!.say(f);
+    (c as { ended?: boolean }).ended = true;
+    c!.end();
+    await all();
+    expect(await run).toMatchObject({ stored: 62 });
+  });
+
+  it("does what is new or changed first, and only then checks the rest", async () => {
+    const { cli, runs, all, edit } = await streaming();
+    const first = cli.ingestBundle("");
+    await all();
+    await first;
+    runs.length = 0;
+    await edit("m41.md", "Changed.");
+    await edit("m07.md", "Changed.");
+    const again = cli.ingestBundle("");
+    await settle();
+    expect(runs[0]!.files.sort()).toEqual(["m07.md", "m41.md"]);
+    expect(cli.progress("")).toMatchObject({ todo: 2, total: 63 });
+    await all();
+    await again;
+    expect(runs.slice(1).flatMap((r) => r.files)).toHaveLength(61);
+  });
+
+  it("remembers each batch as it ends, so that what was cut short is not done again", async () => {
+    const { cli, runs, disk } = await streaming();
+    void cli.ingestBundle("");
+    await settle();
+    for (const f of runs[0]!.files) runs[0]!.say(f);
+    runs[0]!.end();
+    await settle();
+    // Obsidian quits here: the second batch never ends.
+    expect(runs).toHaveLength(2);
+    expect(Object.keys((JSON.parse(disk.get(".mif/ingest-ledger.json")!) as { entries: object }).entries)).toHaveLength(40);
+  });
+
+  it("stops when asked, keeps what was done, and calls nothing failed that was not reached", async () => {
+    const { cli, runs } = await streaming();
+    const run = cli.ingestBundle("");
+    await settle();
+    for (const f of runs[0]!.files.slice(0, 5)) runs[0]!.say(f);
+    cli.stopIngest("");
+    expect(runs[0]!.killed).toBe(true);
+    const r = await run;
+    expect(r).toMatchObject({ stored: 5, failed: [], stopped: true });
+    expect(runs).toHaveLength(1);
+    expect(cli.refusals("")).toEqual([]);
+    expect((await cli.coverage("")).rows.filter((x) => x.state === "current")).toHaveLength(5);
+    expect(cli.progress("")).toBeUndefined();
+  });
+
+  it("reports a mif-cli that dies by itself as a failure, not as a stop", async () => {
+    const { cli, runs } = await streaming();
+    const run = cli.ingestBundle("");
+    await settle();
+    runs[0]!.say(runs[0]!.files[0]!);
+    (runs[0] as unknown as { killed: boolean }).killed = true;
+    (cli as unknown as { running: Map<string, { child: { kill(): void } }> }).running.get("")!.child.kill();
+    const r = await run;
+    expect(r.stopped).toBeUndefined();
+    expect(r.stored).toBe(1);
+    expect(r.failed.length).toBe(39);
+    expect(cli.refusals("")).toEqual([]);
+  });
+
+  it("runs one ingest of a bundle at a time", async () => {
+    const { cli, runs, all } = await streaming();
+    const a = cli.ingestBundle("", undefined, { background: true });
+    const b = cli.ingestBundle("");
+    await settle();
+    expect(runs).toHaveLength(1);
+    expect(cli.progress("")).toMatchObject({ background: true });
+    await all();
+    await all();
+    await Promise.all([a, b]);
+    expect(runs.slice(0, 2).flatMap((r) => r.files)).toHaveLength(63);
+  });
+
+  it("puts it in words", () => {
+    const p = { root: "", background: false, phase: "ingesting" as const, todo: 532, done: 100, total: 1306, seen: 100, stored: 98, failed: 2, current: "a.md", since: 39_000, started: 0, stopping: false };
+    expect(ingestText(p, 40_000)).toEqual({ title: "Ingesting 100 of 532", detail: "40 s so far · about 2 min 53 s left · 2 refused · now: a.md", fraction: 100 / 532 });
+    expect(ingestText(p, 52_000).detail).toContain("now: a.md (13 s)");
+    // No guess before there is something to go by.
+    expect(ingestText({ ...p, done: 1 }, 4000).detail).not.toContain("left");
+    expect(ingestText({ ...p, phase: "waiting", done: 0, total: 0 }, 2000)).toMatchObject({ title: "Getting ready", detail: "Finding what changed · 2 s" });
+    expect(ingestText({ ...p, phase: "waiting", done: 0 }, 61_000)).toMatchObject({ title: "Waiting for mif-cli", detail: expect.stringContaining("1 min 1 s") });
+    expect(ingestText({ ...p, phase: "checking" }, 1).title).toBe("Checking the rest");
+    expect(ingestText({ ...p, stopping: true }, 1).title).toBe("Stopping…");
+  });
+
+  it("is shown in the coverage panel, by whoever it was started, and survives the lists being drawn again", async () => {
+    installDom();
+    const { cli, manager, v, runs, all } = await streaming();
+    (v.app as Record<string, unknown>).workspace = { on: () => ({}), getActiveFile: () => null, iterateAllLeaves: () => {} };
+    const view = new CoverageView({ app: v.app } as never, { manager, cli, editRelationship: () => {} } as never) as unknown as { open(): Promise<void>; render(): Promise<void>; contentEl: HTMLElement };
+    await view.open();
+    const el = view.contentEl;
+    expect(el.textContent).toContain("Ingest new and changed");
+    const run = cli.ingestBundle("", undefined, { background: true });
+    await settle();
+    runs[0]!.say(runs[0]!.files[0]!);
+    expect(el.textContent).toContain("Ingesting 1 of 63 (in the background)");
+    const stop = el.querySelector(".mif-ingest button") as HTMLButtonElement;
+    const bar = el.querySelector("progress")!;
+    expect(Number(bar.getAttribute("value"))).toBeCloseTo(1 / 63);
+    // A note changes, and the lists are drawn again: the same card goes on.
+    await view.render();
+    runs[0]!.say(runs[0]!.files[1]!);
+    expect(el.textContent).toContain("Ingesting 2 of 63");
+    expect(el.querySelector(".mif-ingest button")).toBe(stop);
+    expect(el.querySelectorAll(".mif-rel-row")).toHaveLength(63);
+    stop.click();
+    expect(el.textContent).toContain("Stopping…");
+    await run;
+    await all();
+    await settle();
+    expect(el.querySelector(".mif-ingest")).toBeNull();
+    expect(el.textContent).toContain("Ingest new and changed");
   });
 });
 

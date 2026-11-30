@@ -48,6 +48,10 @@ export interface MifSettings {
   mcpAllowWrites: boolean;
   /** Writes an MCP client may make within the window below; more are refused until the window moves on. */
   mcpWriteLimit: number;
+  /** List notes agents write straight into files in the agent review panel, from the day this is turned on. */
+  reviewFileWrites: boolean;
+  /** The user has answered whether to list them, so the question is not put again. */
+  reviewFileWritesAsked: boolean;
   /** Length in minutes of the window the write limit counts over. */
   mcpWriteWindowMinutes: number;
   /** Actions pinned in the action box, by id, in the order pinned. */
@@ -79,6 +83,8 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mcpPurpose: "",
   mcpAllowWrites: false,
   mcpWriteLimit: 30,
+  reviewFileWrites: false,
+  reviewFileWritesAsked: false,
   mcpWriteWindowMinutes: 10,
   pinnedActions: [],
 };

@@ -96,6 +96,13 @@ similarity of its best passage, from 0 to 1.
   ingested, concepts that changed since they were, and notes `mif-cli`
   refused on their last ingest, with the reason. **Ingest new and
   changed** brings the store up to date.
+- **While an ingest of a bundle runs,** that panel shows how many of the new
+  and changed notes are done, which note `mif-cli` is on, how long it has
+  taken, and about how long is left, whoever started it. The status bar shows
+  it too, also for the catch-up at startup. **Stop** ends it. What was
+  stored stays stored and is recorded with each batch of 40 notes, so an
+  interrupted ingest goes on where it was. Embedding is most of the time:
+  about 0.4 seconds for a note on a fast laptop. Unchanged notes take none.
 - The **MIF bundle report** shows one line per vector store: documents
   stored, notes changed since ingest, notes never ingested, and stored
   documents whose note is gone. **Prune…** (or **MIF: Prune the vector

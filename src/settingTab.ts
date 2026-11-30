@@ -383,6 +383,13 @@ export class MifSettingTab extends PluginSettingTab {
             );
           },
         },
+        {
+          name: "Review notes agents write into files",
+          desc: "List in the agent review panel the notes an agent writes straight into the vault's files, past the MCP server, as well as those it writes through it. It begins with notes written after this is turned on; the notes agents wrote before are recorded, by id, in .mif/agent-review.json.",
+          render: (setting) => {
+            setting.addToggle((t) => t.setValue(s.reviewFileWrites).onChange((v) => void this.plugin.setFileReview(v)));
+          },
+        },
         whole("MCP write limit", "How many writes MCP clients may make within the write window. Past it, a write is refused until earlier ones age out.", "mcpWriteLimit", 10_000),
         whole("MCP write window", "The length of the write window, in minutes.", "mcpWriteWindowMinutes", 1_440),
         {
