@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T00:49:26Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -118,7 +118,8 @@ holds. A note ingested by another tool shows as never ingested until you run
   at or above **Similar threshold** with no typed relationship in either
   direction, and typed relationships whose two ends score at or below
   **Mislink threshold**. It runs `mif-cli` once per concept, so a large
-  bundle takes a while.
+  bundle takes a while. Each list shows 100 pairs at a time;
+  **Show 100 more** adds the next.
 
 The three thresholds are cosine similarities in **Settings → MIF**. The
 defaults (0.55, 0.55, 0.1) are starting values: adjust them to what the
