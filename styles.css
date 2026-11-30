@@ -198,3 +198,38 @@
 .mif-review-item { padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); }
 .mif-review-item a { color: var(--mif-machine); font-weight: var(--font-semibold); }
 .mif-review-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin-top: var(--size-4-2); }
+
+/* Action box. */
+.mif-actions { --dialog-width: 640px; }
+.mif-actions .modal-content { display: flex; flex-direction: column; gap: var(--size-4-2); min-height: 0; }
+.mif-actions-search { width: 100%; flex: none; }
+.mif-actions-tabs { display: flex; flex-wrap: wrap; gap: var(--size-2-1); flex: none; }
+.mif-actions-tabs > button { box-shadow: none; background: none; color: var(--text-muted); padding: var(--size-2-2) var(--size-4-2); height: auto; flex: none; }
+.mif-actions-tabs > button[aria-selected="true"] { background: var(--background-modifier-hover); color: var(--text-normal); font-weight: var(--font-semibold); }
+.mif-actions-list { overflow-y: auto; min-height: 260px; padding: 2px; }
+.mif-actions-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--size-4-2); }
+.mif-actions-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--size-2-2); }
+.mif-action { position: relative; --mif-action-color: var(--text-muted); }
+.mif-action[data-tab="Create"] { --mif-action-color: var(--mif-human); }
+.mif-action[data-tab="Edit"] { --mif-action-color: var(--mif-graph-8); }
+.mif-action[data-tab="Relationships"] { --mif-action-color: var(--mif-machine); }
+.mif-action[data-tab="Search"] { --mif-action-color: var(--mif-graph-6); }
+.mif-action[data-tab="Review"] { --mif-action-color: var(--mif-valid); }
+.mif-actions button.mif-action-main { display: flex; align-items: center; gap: var(--size-4-2); width: 100%; height: auto; min-height: 44px; padding: var(--size-2-2) var(--size-4-8) var(--size-2-2) var(--size-2-3); box-shadow: none; background: none; border: 1px solid transparent; white-space: normal; text-align: start; justify-content: flex-start; line-height: var(--line-height-tight); }
+.mif-actions button.mif-action-main:hover { background: var(--background-modifier-hover); }
+.mif-actions button.mif-action-main[aria-disabled="true"] > span { opacity: 0.4; }
+.mif-actions-tiles .mif-action, .mif-actions-tiles button.mif-action-main { height: 100%; }
+.mif-actions .mif-actions-tiles button.mif-action-main { flex-direction: column; justify-content: center; text-align: center; min-height: 104px; padding: var(--size-4-2); border-color: var(--background-modifier-border); }
+.mif-action-label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mif-action-icon { display: flex; flex: none; padding: var(--size-2-3); border-radius: var(--radius-m); color: var(--mif-action-color); background: color-mix(in srgb, var(--mif-action-color) 14%, transparent); --icon-size: 18px; }
+.mif-actions-tiles .mif-action-icon { padding: var(--size-4-2); --icon-size: 26px; }
+.mif-action-icon .svg-icon { width: var(--icon-size); height: var(--icon-size); }
+.mif-actions button.mif-action-pin { position: absolute; inset-inline-end: 2px; top: 2px; width: 28px; height: 28px; padding: 0; box-shadow: none; background: none; color: var(--text-faint); opacity: 0; }
+.mif-action:hover .mif-action-pin, .mif-actions button.mif-action-pin:focus-visible, .mif-actions button.mif-action-pin.is-pinned, .is-mobile .mif-actions button.mif-action-pin { opacity: 1; }
+.mif-actions button.mif-action-pin.is-pinned { color: var(--text-accent); }
+.mif-actions .mif-actions-rows button.mif-action-pin { top: calc(50% - 14px); }
+.mif-actions-head { color: var(--text-muted); font-size: var(--font-ui-smaller); margin: var(--size-4-3) 0 var(--size-2-1); }
+.mif-actions .mif-actions-concepts button.mif-action-main { justify-content: space-between; padding-inline-end: var(--size-4-2); min-height: 34px; }
+.mif-actions-kind { color: var(--text-faint); font-size: var(--font-ui-smaller); }
+.is-phone .mif-actions-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.is-phone .mif-actions-tabs::-webkit-scrollbar { display: none; }

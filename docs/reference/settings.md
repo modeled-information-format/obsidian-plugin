@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T01:21:30Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -73,4 +73,5 @@ diataxis_type: reference
 | MCP write limit | `mcpWriteLimit` | 30 | How many writes MCP clients may make within the write window. Past it a write is refused until earlier ones age out |
 | MCP write window | `mcpWriteWindowMinutes` | 10 | The length of the write window, in minutes |
 | Vault purpose | `mcpPurpose` | empty | One line telling an agent what this vault's memory is for |
+| Pinned actions | `pinnedActions` | none | Actions pinned in the action box, in the order pinned. Set with the pin on each action. How often you use each action is kept on this device only, not in the settings |
 | Developer commands | `showDevCommands` | off | Show the spike commands and write a developer log to the plugin folder |

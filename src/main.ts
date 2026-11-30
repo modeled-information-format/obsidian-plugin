@@ -1,8 +1,9 @@
 // MIF for Obsidian — authoring and Level 1 validation.
 
-import { FileSystemAdapter, MarkdownRenderChild, normalizePath, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, type App, type WorkspaceLeaf } from "obsidian";
+import { FileSystemAdapter, MarkdownRenderChild, normalizePath, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
-import { compressionState, hasCitationSection, newConceptText, promoteToConcept, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseType, type Corpus, type OntologyDef } from "./engine";
+import { ActionModal } from "./actionModal";
+import { COMMAND_ACTIONS, compressionState, hasCitationSection, newConceptText, promoteToConcept, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -36,6 +37,7 @@ export default class MifPlugin extends Plugin {
   cli!: MifCli;
   mcp!: McpService;
   mcpHost!: VaultMcpHost;
+  private readonly boxCommands = new Map<string, Command>();
   private statusEl?: HTMLElement;
   private reviewEl?: HTMLElement;
 
@@ -101,6 +103,7 @@ export default class MifPlugin extends Plugin {
     this.register(() => this.manager.dispose());
 
     this.registerCommands();
+    this.addRibbonIcon("layout-grid", "MIF: run an action or open a concept", () => this.openActions());
     this.addRibbonIcon("list-checks", "MIF bundle report", () => void this.revealView(REPORT_VIEW));
 
     this.app.workspace.onLayoutReady(async () => {
@@ -306,28 +309,11 @@ export default class MifPlugin extends Plugin {
   // --- commands -----------------------------------------------------------------
 
   private registerCommands(): void {
+    this.addCommand({ id: "open-actions", name: "Open the action box", callback: () => this.openActions() });
     this.addCommand({
       id: "new-concept",
       name: "New concept",
-      callback: () => {
-        const active = this.app.workspace.getActiveFile();
-        const root = (active && this.manager.rootFor(active.path)) ?? this.settings.bundleRoots[0] ?? "";
-        const info = this.manager.bundleInfo(root);
-        const corpus: Corpus = info?.corpus ?? new Map<string, OntologyDef>();
-        const hints: OntologyHints = {
-          ontologies: [...corpus.keys()].sort(),
-          namespaces: (ontology, type) => {
-            const id = ontology ?? (this.settings.defaultOntology || undefined);
-            if (!id || !corpus.has(id)) return [];
-            return [...visibleNamespaces(id, corpus)].filter(([, n]) => !n.type_hint || n.type_hint === type).map(([p]) => p).sort();
-          },
-          entityTypes: (ontology, type) =>
-            corpus.has(ontology) ? [...visibleTypes(ontology, corpus).values()].filter((t) => t.base === type).map((t) => t.name).sort() : [],
-        };
-        const similar = async (title: string) =>
-          (await this.cli.duplicatesOf(root, title)).map((h) => ({ title: h.title ?? h.path ?? h.id, path: h.path, cosine: h.cosine ?? 0 }));
-        new NewConceptModal(this.app, root, (input) => this.createConcept(input), hints, similar).open();
-      },
+      callback: () => this.newConcept(),
     });
     this.addCommand({
       id: "convert-note",
@@ -665,6 +651,83 @@ export default class MifPlugin extends Plugin {
         return ok;
       },
     });
+  }
+
+  /** The bundle a new concept goes to. */
+  private newConceptRoot(): string {
+    const active = this.app.workspace.getActiveFile();
+    return (active && this.manager.rootFor(active.path)) ?? this.settings.bundleRoots[0] ?? "";
+  }
+
+  /** Every command is also kept by its own id, so the action box can ask whether it can run, and run it. */
+  override addCommand(command: Command): Command {
+    this.boxCommands.set(command.id, command);
+    return super.addCommand(command);
+  }
+
+  private openActions(): void {
+    const root = this.newConceptRoot();
+    const concepts = this.manager.all().filter((a) => a.isConcept);
+    const used = new Map<string, number>();
+    for (const a of concepts) {
+      const id = (a.frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+      if (a.root === root && typeof id === "string") used.set(id, (used.get(id) ?? 0) + 1);
+    }
+    const actions = [
+      ...COMMAND_ACTIONS.filter((a) => !a.developer || this.settings.showDevCommands),
+      ...typeActions(this.manager.bundleInfo(root)?.corpus ?? new Map<string, OntologyDef>(), used),
+    ];
+    const refs = concepts.map((a): ConceptRef => {
+      const fm = a.frontmatter ?? {};
+      const entity = fm.entity as { entity_type?: unknown } | undefined;
+      const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+      return { path: a.path, title: text(fm.title) ?? a.path.split("/").pop()!.replace(/\.md$/, ""), kind: text(entity?.entity_type) ?? text(fm.type) ?? "" };
+    });
+    new ActionModal(this.app, {
+      actions: () => actions,
+      concepts: () => refs,
+      blocked: (a) => {
+        if (a.type) return undefined;
+        const c = this.boxCommands.get(a.command ?? "");
+        if (c?.callback || c?.checkCallback?.(true)) return undefined;
+        return (a.cli ? this.cli.unavailable() : undefined) ?? a.needs ?? "This is not available right now.";
+      },
+      run: (a) => {
+        if (a.type) {
+          this.newConcept({ type: a.type.base, ontology: a.type.ontology, entityType: a.type.name });
+          return;
+        }
+        const c = this.boxCommands.get(a.command ?? "");
+        if (c?.checkCallback) c.checkCallback(false);
+        else void c?.callback?.();
+      },
+      pins: () => this.settings.pinnedActions,
+      togglePin: async (id) => {
+        const pins = this.settings.pinnedActions;
+        this.settings.pinnedActions = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id];
+        await this.saveSettings();
+      },
+    }).open();
+  }
+
+  /** Open the New concept dialog, started at a type when one is given. */
+  private newConcept(preset?: { type: BaseType; ontology: string; entityType: string }): void {
+    const root = this.newConceptRoot();
+    const info = this.manager.bundleInfo(root);
+    const corpus: Corpus = info?.corpus ?? new Map<string, OntologyDef>();
+    const hints: OntologyHints = {
+      ontologies: [...corpus.keys()].sort(),
+      namespaces: (ontology, type) => {
+        const id = ontology ?? (this.settings.defaultOntology || undefined);
+        if (!id || !corpus.has(id)) return [];
+        return [...visibleNamespaces(id, corpus)].filter(([, n]) => !n.type_hint || n.type_hint === type).map(([p]) => p).sort();
+      },
+      entityTypes: (ontology, type) =>
+        corpus.has(ontology) ? [...visibleTypes(ontology, corpus).values()].filter((t) => t.base === type).map((t) => t.name).sort() : [],
+    };
+    const similar = async (title: string) =>
+      (await this.cli.duplicatesOf(root, title)).map((h) => ({ title: h.title ?? h.path ?? h.id, path: h.path, cosine: h.cosine ?? 0 }));
+    new NewConceptModal(this.app, root, (input) => this.createConcept(input), hints, similar, preset).open();
   }
 
   private async createConcept(input: NewConceptInput): Promise<void> {
