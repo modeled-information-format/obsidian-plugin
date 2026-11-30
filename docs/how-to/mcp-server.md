@@ -2,7 +2,7 @@
 id: ea1df436-4f66-4229-acbe-321b20c7d603
 type: procedural
 created: 2026-11-27T06:30:00Z
-modified: 2026-11-27T06:30:00Z
+modified: 2026-11-30T14:16:11Z
 namespace: _procedural/learning
 title: Give an AI agent your vault as memory over MCP
 tags:
@@ -129,13 +129,34 @@ A concept an agent writes, edits or merges into is marked as unverified,
 with the agent's name. Until you review it, anyone recalling it is told its
 trust is "uncertain".
 
-1. The status bar shows **MIF review** with a count when anything is
-   waiting. Click it, or run **MIF: Open agent review panel**.
+While anything waits, Obsidian says so in four places: a notice that stays
+until you answer it (**Remind me later** brings it back in four hours,
+clicking it away in fifteen minutes, and one more concept at once), a count
+in the status bar, a count on the ribbon's robot icon, and a banner on the
+note itself.
+
+1. Choose **Review now** in the notice, click a count, or run **MIF: Open
+   agent review panel**.
 2. For each concept: open it, read it, then either
    - choose a trust level and **Promote** ("User stated" is the default), or
    - **Reject**, which moves it to the trash. If it superseded a concept,
      that concept becomes valid again, and relationships that were pointed
      at the rejected concept point at it again.
+
+An agent can also write straight into the vault's files, past the server,
+with a trust level of its own choosing. Where agents have done so, a notice
+asks once whether to list new ones too (**Settings → MIF → Review notes
+agents write into files**).
+
+- Only notes written after you turn it on are listed. Those there before are
+  recorded by id in the bundle's `.mif/agent-review.json`.
+- What makes a note an agent's is its own `provenance.sourceType`,
+  `agent_inferred`. An agent that leaves it out, or claims another, is not
+  listed.
+- **Accept as is** takes a note off the list without changing it. A later
+  edit of it in its file does not bring it back: nothing on disk tells your
+  edit from an agent's.
+- Until you review one, recall states the trust the agent gave it.
 
 ## Use several vaults
 

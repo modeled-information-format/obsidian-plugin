@@ -24,7 +24,14 @@ interface Run {
   stderr: string;
 }
 
-type ExecFile = (file: string, args: string[], opts: { cwd?: string; timeout: number; maxBuffer: number }, cb: (err: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void) => void;
+type ExecFile = (file: string, args: string[], opts: { cwd?: string; timeout: number; maxBuffer: number }, cb: (err: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void) => Child | void;
+
+/** What is used of a running process: its output as it comes, and how to end it. */
+interface Child {
+  stdout?: { on(event: "data", fn: (chunk: unknown) => void): unknown } | null;
+  stderr?: { on(event: "data", fn: (chunk: unknown) => void): unknown } | null;
+  kill?(): unknown;
+}
 
 /** What `findMifCli` needs from the machine. */
 export interface LookupEnv {
@@ -115,6 +122,29 @@ export interface BundleIngest {
   stored: number;
   unchanged: number;
   failed: Array<{ path: string; problem: Problem }>;
+  /** Stopped by the user: what was not reached is left as it was. */
+  stopped?: boolean;
+}
+
+/** How far a bundle's ingest has come, for anyone who shows it. */
+export interface IngestProgress {
+  root: string;
+  background: boolean;
+  /** waiting: for another mif-cli command on this store. ingesting: what is new or changed. checking: the rest, which takes no time when it is current. */
+  phase: "waiting" | "ingesting" | "checking";
+  /** Notes to ingest, and of them done; the rest are only checked. */
+  todo: number;
+  done: number;
+  /** Every note of the bundle. */
+  total: number;
+  seen: number;
+  stored: number;
+  failed: number;
+  /** The note being ingested, as a vault path, and since when (ms). */
+  current?: string;
+  since: number;
+  started: number;
+  stopping: boolean;
 }
 
 /** What the bundle report shows about a bundle's vector store. */
@@ -132,6 +162,38 @@ export interface GapReport {
   compared: number;
 }
 
+const span = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+
+/** An ingest in words: what it is doing, how far it is, how long it has taken, and about how long is left. */
+export function ingestText(p: IngestProgress, now = Date.now()): { title: string; detail: string; fraction: number } {
+  const took = now - p.started;
+  if (p.stopping) return { title: "Stopping…", detail: "What has been stored stays stored.", fraction: p.todo ? p.done / p.todo : 1 };
+  if (p.phase === "checking") return { title: "Checking the rest", detail: `${p.seen} of ${p.total} notes looked at, ${p.stored} stored`, fraction: 1 };
+  if (p.phase === "waiting" && !p.done) {
+    return { title: p.total ? "Waiting for mif-cli" : "Getting ready", detail: `${p.total ? `${p.todo} notes to ingest. Another mif-cli command is using this store, or it is starting` : "Finding what changed"} · ${span(took)}`, fraction: 0 };
+  }
+  // The first notes include the time the model takes to load, so no guess is made from one or two.
+  const left = p.done >= 3 ? ((took / p.done) * (p.todo - p.done)) : undefined;
+  const on = p.current ? now - p.since : 0;
+  return {
+    title: `Ingesting ${p.done} of ${p.todo}`,
+    detail: [`${span(took)} so far`, left === undefined ? "" : `about ${span(left)} left`, p.failed ? `${p.failed} refused` : "", p.current ? `now: ${p.current}${on > 5000 ? ` (${span(on)})` : ""}` : ""].filter(Boolean).join(" · "),
+    fraction: p.todo ? p.done / p.todo : 1,
+  };
+}
+
+/** Told of a command while it runs. */
+interface Live {
+  started(child: Child): void;
+  line(text: string): void;
+}
+
+/** Notes in one run of mif-cli: few enough that little is lost when one is cut short. Notes it only checks take no time. */
+const BATCH = 40;
+const CHECK_BATCH = 100;
 const LEDGER_FILE = ".mif/ingest-ledger.json";
 const versionText = (v: [number, number, number]) => v.join(".");
 
@@ -142,11 +204,15 @@ export class MifCli {
   private readonly timers = new Map<string, number>();
   /** The last command queued for each store, so only one mif-cli touches a store at a time. */
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** The last ingest of each bundle: the next waits for it. */
+  private readonly bundles = new Map<string, Promise<unknown>>();
   /** Notes with a background ingest queued or running, by path. */
   private readonly ingesting = new Set<string>();
   /** Notes mif-cli refused on their last ingest, by bundle root then vault path. */
   private readonly refused = new Map<string, Map<string, Problem>>();
   private readonly listeners = new Set<() => void>();
+  private readonly watchers = new Set<() => void>();
+  private readonly running = new Map<string, IngestProgress & { child?: Child }>();
   /** Bumped whenever the store or the ledger changes, so views know to refresh. */
   revision = 0;
 
@@ -156,6 +222,35 @@ export class MifCli {
   onChange(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Call `fn` whenever an ingest moves on; returns the unsubscribe. */
+  onProgress(fn: () => void): () => void {
+    this.watchers.add(fn);
+    return () => this.watchers.delete(fn);
+  }
+
+  private moved(): void {
+    for (const fn of this.watchers) fn();
+  }
+
+  /** The ingest of a bundle that is running now, if one is. */
+  progress(root: string): IngestProgress | undefined {
+    return this.running.get(root);
+  }
+
+  /** Every ingest of a bundle that is running, and how many single notes wait their turn in the background. */
+  activity(): { bundles: IngestProgress[]; notes: number } {
+    return { bundles: [...this.running.values()], notes: new Set([...this.ingesting, ...this.timers.keys()]).size };
+  }
+
+  /** End the ingest of a bundle. What it has stored stays stored, and is in the ledger. */
+  stopIngest(root: string): void {
+    const p = this.running.get(root);
+    if (!p || p.stopping) return;
+    p.stopping = true;
+    p.child?.kill?.();
+    this.moved();
   }
 
   private changed(): void {
@@ -205,14 +300,24 @@ export class MifCli {
     return typeof adapter.getFullPath === "function" ? adapter.getFullPath(vaultPath) : vaultPath;
   }
 
-  private spawn(bin: string, args: string[]): Promise<Run> {
+  private spawn(bin: string, args: string[], live?: Live): Promise<Run> {
     return new Promise((resolve) => {
-      this.execFile()(bin, ["--format", "json", ...args], { cwd: this.abs(""), timeout: 10 * 60_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      const child = this.execFile()(bin, ["--format", "json", ...args], { cwd: this.abs(""), timeout: live ? 60 * 60_000 : 10 * 60_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : -1) : 0;
         if (err && typeof err.code !== "number") stderr = `${stderr}\n${err.message}`;
         this.manager.debug("mif-cli", { args, code, stderr: stderr.slice(0, 300) });
         resolve({ code, stdout, stderr });
       });
+      if (!live || !child) return;
+      live.started(child);
+      for (const from of [child.stdout, child.stderr]) {
+        let rest = "";
+        from?.on("data", (chunk) => {
+          const lines = (rest + String(chunk)).split("\n");
+          rest = lines.pop() ?? "";
+          for (const line of lines) live.line(line);
+        });
+      }
     });
   }
 
@@ -222,14 +327,14 @@ export class MifCli {
    * store is a SQLite file with no busy timeout, so two mif-cli processes
    * at once can fail with "database is locked".
    */
-  private async run(args: string[]): Promise<Run> {
+  private async run(args: string[], live?: Live): Promise<Run> {
     const why = await this.checkVersion();
     if (why) return { code: -1, stdout: "", stderr: why };
     const db = args.indexOf("--db-path");
     const store = db === -1 ? "" : (args[db + 1] ?? "");
     const next = (this.queues.get(store) ?? Promise.resolve()).then(() => {
       const found = this.lookup();
-      return "bin" in found ? this.spawn(found.bin, args) : { code: -1, stdout: "", stderr: notFoundText(found.searched) };
+      return "bin" in found ? this.spawn(found.bin, args, live) : { code: -1, stdout: "", stderr: notFoundText(found.searched) };
     });
     const settled = next.catch(() => undefined);
     this.queues.set(store, settled);
@@ -367,6 +472,13 @@ export class MifCli {
 
   /** Record results in the note (when asked to) and the ledger, then warn about likely duplicates among new concepts. */
   private async afterIngest(root: string, results: Array<[TFile, IngestResult, string | undefined]>, background: boolean): Promise<void> {
+    const fresh = await this.recordAll(root, results, background);
+    this.changed();
+    for (const file of fresh) await this.warnIfDuplicate(file);
+  }
+
+  /** Record results in the note (when asked to) and the ledger. Returns the notes stored for the first time. */
+  private async recordAll(root: string, results: Array<[TFile, IngestResult, string | undefined]>, background: boolean): Promise<TFile[]> {
     const fresh: TFile[] = [];
     for (const [file, result, hash] of results) {
       if (!result.id || (!result.stored && !result.unchanged)) continue;
@@ -377,46 +489,123 @@ export class MifCli {
       if ((await this.record(root, file, result.id, hash)) && result.stored) fresh.push(file);
     }
     await this.saveLedger(root);
-    this.changed();
-    // A handful of new notes is someone writing; a whole bundle is a first ingest, not news.
-    if (fresh.length <= 3) for (const file of fresh) await this.warnIfDuplicate(file);
+    return fresh;
   }
 
   /**
-   * Ingest every new or changed concept of a bundle in one run of the CLI
-   * per batch. A background run never writes to a note.
+   * Ingest every new or changed concept of a bundle, then check the rest (a
+   * store can have lost what the ledger says it holds). Each batch is recorded
+   * when it ends, so that what an interrupted ingest did is not done again. A
+   * background run never writes to a note. One ingest of a bundle at a time:
+   * another waits for it.
    */
   async ingestBundle(root: string, progress?: (done: number, total: number) => void, opts: { background?: boolean } = {}): Promise<BundleIngest> {
-    const files = this.manager.all().filter((a) => a.root === root && a.isConcept).map((a) => this.app.vault.getAbstractFileByPath(a.path)).filter((f): f is TFile => f instanceof TFile);
-    const out: BundleIngest = { stored: 0, unchanged: 0, failed: [] };
-    const done: Array<[TFile, IngestResult, string | undefined]> = [];
-    const BATCH = 40;
-    for (let i = 0; i < files.length; i += BATCH) {
-      const batch = files.slice(i, i + BATCH);
-      const paths = batch.map((f) => this.abs(f.path));
-      const hashes = batch.map((f) => this.hashOf(f));
-      const r = await this.run(["ingest", ...paths, "--db-path", this.abs(this.dbPath(root)), "--changed-only"]);
-      const results = parseIngestBatch(r.stdout, r.stderr, paths);
-      // With one file a refusal is the file's own problem document, not a stderr line.
-      const whole = r.code !== 0 && results.size === 0 ? this.fail(r) : undefined;
-      batch.forEach((file, n) => {
-        const res = results.get(paths[n]!) ?? whole ?? { title: "No result from mif-cli" };
-        if ("checks" in res) {
-          if (res.stored) out.stored++;
-          else if (res.unchanged) out.unchanged++;
-          else out.failed.push({ path: file.path, problem: { title: "Not stored" } });
-          done.push([file, res, hashes[n]]);
-          this.refuse(root, file.path, undefined);
-        } else {
-          out.failed.push({ path: file.path, problem: res });
-          if (r.code !== -1) this.refuse(root, file.path, res);
-        }
-      });
-      progress?.(Math.min(i + BATCH, files.length), files.length);
-      if (r.code === -1) break;
+    const before = this.bundles.get(root) ?? Promise.resolve();
+    const run = before.catch(() => undefined).then(() => this.ingestAll(root, progress, !!opts.background));
+    this.bundles.set(root, run);
+    try {
+      return await run;
+    } finally {
+      if (this.bundles.get(root) === run) this.bundles.delete(root);
     }
-    await this.afterIngest(root, done, !!opts.background);
-    return out;
+  }
+
+  private async ingestAll(root: string, progress: ((done: number, total: number) => void) | undefined, background: boolean): Promise<BundleIngest> {
+    const now = Date.now();
+    const p: IngestProgress & { child?: Child } = { root, background, phase: "waiting", todo: 0, done: 0, total: 0, seen: 0, stored: 0, failed: 0, since: now, started: now, stopping: false };
+    // Before anything is awaited: whoever asked for it sees at once that it has begun.
+    this.running.set(root, p);
+    this.moved();
+    const out: BundleIngest = { stored: 0, unchanged: 0, failed: [] };
+    try {
+      const files = this.manager.all().filter((a) => a.root === root && a.isConcept).map((a) => this.app.vault.getAbstractFileByPath(a.path)).filter((f): f is TFile => f instanceof TFile);
+      const states = new Map((await this.coverage(root)).rows.map((r) => [this.manager.toVaultPath(root, r.path), r.state]));
+      const todo = files.filter((f) => states.get(f.path) !== "current");
+      const rest = files.filter((f) => states.get(f.path) === "current");
+      Object.assign(p, { todo: todo.length, total: files.length });
+      let fresh: TFile[] = [];
+      for (const [phase, list, size] of [["ingesting", todo, BATCH], ["checking", rest, CHECK_BATCH]] as const) {
+        for (let i = 0; i < list.length && !p.stopping; i += size) {
+          const ok = await this.ingestBatch(root, list.slice(i, i + size), phase, p, out, background, fresh, progress);
+          if (!ok) {
+            if (!p.stopping) return out;
+            break;
+          }
+        }
+      }
+      // A handful of new notes is someone writing; a whole bundle is a first ingest, not news.
+      if (fresh.length > 3) fresh = [];
+      for (const file of fresh) await this.warnIfDuplicate(file);
+      if (p.stopping) out.stopped = true;
+      return out;
+    } finally {
+      this.running.delete(root);
+      this.moved();
+      this.changed();
+    }
+  }
+
+  /** Ingest some notes in one run of the CLI, following it note by note. False when it did not run to its end. */
+  private async ingestBatch(root: string, batch: TFile[], phase: "ingesting" | "checking", p: IngestProgress & { child?: Child }, out: BundleIngest, background: boolean, fresh: TFile[], report?: (done: number, total: number) => void): Promise<boolean> {
+    const paths = batch.map((f) => this.abs(f.path));
+    const hashes = batch.map((f) => this.hashOf(f));
+    const base = { done: p.done, seen: p.seen };
+    const finished = new Set<number>();
+    const follow = () => {
+      p.seen = base.seen + finished.size;
+      if (phase === "ingesting") p.done = base.done + finished.size;
+      const next = batch.findIndex((_, n) => !finished.has(n));
+      if (next === -1) delete p.current;
+      else p.current = batch[next]!.path;
+      p.since = Date.now();
+      report?.(p.seen, p.total);
+      this.moved();
+    };
+    p.phase = "waiting";
+    this.moved();
+    const r = await this.run(["ingest", ...paths, "--db-path", this.abs(this.dbPath(root)), "--changed-only"], {
+      started: (child) => {
+        p.child = child;
+        p.phase = phase;
+        // Asked to stop while it waited for its turn.
+        if (p.stopping) child.kill?.();
+        follow();
+      },
+      line: (text) => {
+        const n = paths.findIndex((path) => text.startsWith(`${path}: `));
+        if (n === -1 || finished.has(n)) return;
+        finished.add(n);
+        follow();
+      },
+    });
+    delete p.child;
+    const results = parseIngestBatch(r.stdout, r.stderr, paths);
+    const cut = r.code === -1;
+    // With one file a refusal is the file's own problem document, not a stderr line.
+    const whole = r.code !== 0 && results.size === 0 ? this.fail(r) : undefined;
+    const done: Array<[TFile, IngestResult, string | undefined]> = [];
+    batch.forEach((file, n) => {
+      const res = results.get(paths[n]!) ?? (p.stopping && cut ? undefined : (whole ?? { title: "No result from mif-cli" }));
+      // Stopped before it was reached: it has not failed.
+      if (!res) return;
+      finished.add(n);
+      if ("checks" in res) {
+        if (res.stored) {
+          out.stored++;
+          p.stored++;
+        } else if (res.unchanged) out.unchanged++;
+        else out.failed.push({ path: file.path, problem: { title: "Not stored" } });
+        done.push([file, res, hashes[n]]);
+        this.refuse(root, file.path, undefined);
+      } else {
+        out.failed.push({ path: file.path, problem: res });
+        if (!cut) this.refuse(root, file.path, res);
+      }
+    });
+    p.failed = out.failed.length;
+    fresh.push(...(await this.recordAll(root, done, background)));
+    follow();
+    return !cut;
   }
 
   /**
@@ -442,6 +631,8 @@ export class MifCli {
    */
   scheduleIngest(file: TFile, delay = 5000): void {
     if (this.unavailable()) return;
+    // Shown in the status bar once it is certain to be more than a passing one.
+    this.moved();
     window.clearTimeout(this.timers.get(file.path));
     this.timers.set(file.path, window.setTimeout(() => {
       this.timers.delete(file.path);
@@ -471,6 +662,7 @@ export class MifCli {
       this.manager.debug("background-ingest", { path: file.path, result: "checks" in r ? (r.stored ? "stored" : "unchanged") : r.title });
     } finally {
       this.ingesting.delete(file.path);
+      this.moved();
     }
     // Edited while mif-cli ran: the store holds the earlier text, so go again.
     if (started !== undefined && this.hashOf(file) !== started) this.scheduleIngest(file, delay);

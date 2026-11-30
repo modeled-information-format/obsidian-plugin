@@ -6,6 +6,7 @@
 import type { App } from "obsidian";
 import type { MifCli } from "./cliBridge";
 import { CORE_ENTITY_TYPES, decided, entitySlug, filterGaps, GAP_BATCH, trustOf, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
+import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
@@ -87,17 +88,31 @@ export class VaultMcpHost implements McpHost {
     });
   }
 
-  /** The review queue as the Review panel shows it: who wrote each concept, and when. */
-  reviewItems(): Array<{ concept: ConceptRef; agent: string; created?: string }> {
-    return this.reviewQueue().map((concept) => {
+  /** Review of what agents write straight into files, where it is on. */
+  fileReview?: FileReview;
+
+  /** The review queue as the Review panel shows it: who wrote each concept, when, and whether past the MCP server. */
+  reviewItems(): Array<{ concept: ConceptRef; agent: string; created?: string; direct: boolean; trust?: string }> {
+    const queue = this.reviewQueue();
+    const listed = new Set(queue.map((r) => r.path));
+    const direct = (this.fileReview?.pending() ?? []).flatMap((a) => (listed.has(a.path) ? [] : (this.ref(a.path) ?? [])));
+    return [...queue.map((concept) => ({ concept, direct: false })), ...direct.map((concept) => ({ concept, direct: true }))].map(({ concept, direct }) => {
       const fm = this.manager.get(concept.path)?.frontmatter ?? {};
       const prov = fm.provenance as Record<string, unknown>;
       const created = str(fm.created);
-      return { concept, agent: [str(prov.agent) ?? "unknown agent", str(prov.agentVersion)].filter(Boolean).join(" "), ...(created ? { created } : {}) };
+      const trust = str(prov.trustLevel);
+      return { concept, direct, agent: [str(prov.agent) ?? "unknown agent", str(prov.agentVersion)].filter(Boolean).join(" "), ...(created ? { created } : {}), ...(trust ? { trust } : {}) };
     });
   }
-  promote(path: string, level: ReviewLevel) {
-    return this.write.promote(path, level);
+  async promote(path: string, level: ReviewLevel): Promise<boolean> {
+    const ok = await this.write.promote(path, level);
+    // A promoted note is agent_inferred still: it must not come back as one nobody has seen.
+    if (ok) await this.fileReview?.settle([path]);
+    return ok;
+  }
+  /** The user accepts notes as they are, with the trust they give themselves. */
+  accept(paths: string[]): Promise<boolean> {
+    return this.fileReview?.settle(paths) ?? Promise.resolve(false);
   }
   reject(path: string) {
     return this.write.reject(path);
