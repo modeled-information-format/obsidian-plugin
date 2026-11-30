@@ -12,11 +12,11 @@
 
 import { acceptedContent, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, inputRequired, inputResponse, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import type { Author, ConceptRef, ConceptView, McpHost, Refused, Repointed } from "./host";
+import type { Author, ConceptRef, ConceptView, GapPlanView, McpHost, Refused, Repointed } from "./host";
 import { fail, finish, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, typedInFull, unquote, withLinks, type ToolResult } from "./tools";
 
 /** The write tools, in the order `tools/list` returns them after the read tools. */
-export const WRITE_TOOL_NAMES = ["mif_vault_write_concept", "mif_vault_write_relationship", "mif_vault_write_reference", "mif_vault_ingest_concepts", "mif_vault_edit_concept"] as const;
+export const WRITE_TOOL_NAMES = ["mif_vault_write_concept", "mif_vault_write_relationship", "mif_vault_write_reference", "mif_vault_ingest_concepts", "mif_vault_edit_concept", "mif_vault_resolve_gaps"] as const;
 export const WRITE_PROMPT_NAMES = ["mif_vault_capture", "mif_vault_review_stale", "mif_vault_curate_links", "mif_vault_consolidate"] as const;
 
 const conceptArg = (what: string) => z.string().min(1).describe(`${what}: its vault path, its id ("urn:mif:<uuid>"), or its title or a code in its title.`);
@@ -103,7 +103,7 @@ const done = (operation: string, data: Record<string, unknown>, lines: string[],
 
 export function registerWriteTools(server: McpServer, host: McpHost): void {
   const vocab = host.vocabulary();
-  const [writeConcept, writeRelationship, writeReference, ingest, editConcept] = WRITE_TOOL_NAMES;
+  const [writeConcept, writeRelationship, writeReference, ingest, editConcept, resolveGaps] = WRITE_TOOL_NAMES;
   const refOf = (c: ConceptView): ConceptRef => ({ path: c.path, bundle: c.bundle, title: c.title, ...(c.id ? { id: c.id } : {}), ...(c.type ? { type: c.type } : {}) });
   const writeOut = writeOutSchema();
   const resolve = (ref: string): ConceptView | ToolResult => resolveOrFail(host, ref, new Date());
@@ -501,6 +501,122 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
     },
   );
 
+  server.registerTool(
+    resolveGaps,
+    {
+      title: "Act on relationship gaps",
+      description:
+        "Act on many pairs of the relationship gap report at once, in two steps. operation \"preview\" compares the bundle, says what an action would do to the pairs your threshold and scope keep, and returns a plan; it writes nothing. operation \"apply\" makes that plan after the user confirms it in their client; it cannot be confirmed on their behalf. " +
+        "For unlinked pairs (similar, not related): action \"relate\" declares a type on both concepts of each pair, so only types that read the same from both ends are accepted; \"decide\" records that the pairs need no relationship. " +
+        "For mislinks (related, not similar): \"retype\" changes the type, \"remove\" deletes the relationships, \"decide\" records that they are right. Pairs decided on are not reported again. " +
+        `A plan covers at most 100 pairs, and each of them counts as one write. supersedes relationships are history and are never touched. Similarity is not evidence that two concepts are related: read a sample of the pairs with ${TOOL_NAMES[1]} and tell the user what you found before you ask them to confirm. For one pair, use ${writeRelationship}.`,
+      inputSchema: z.object({
+        operation: z.enum(["preview", "apply"]),
+        plan: z.string().optional().describe("For apply: the plan that preview returned."),
+        kind: z.enum(["unlinked", "mislinks"]).optional().describe("For preview: which list of the gap report."),
+        action: z.enum(["relate", "retype", "remove", "decide"]).optional().describe("For preview: what to do with the pairs."),
+        type: z.string().min(1).optional().describe("For relate, the type to declare; for retype, the type to change to. The examples are the types this vault uses.").meta(suggest(vocab.relationship_types)),
+        only_type: z.string().min(1).optional().describe("For mislinks: act only on relationships of this type.").meta(suggest(vocab.relationship_types)),
+        min_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or above."),
+        max_cosine: z.number().min(-1).max(1).optional().describe("Only pairs at this similarity or below."),
+        entity_type: z.string().optional().describe('Only pairs with a concept of this entity type; "" for concepts that have none.').meta(suggest(vocab.entity_types)),
+        same_entity_type: z.boolean().optional().describe("Only pairs whose two concepts have the same entity type."),
+        contains: z.string().max(200).optional().describe("Only pairs whose titles and paths contain all these words."),
+        pairs: z.array(z.tuple([z.string().min(1), z.string().min(1)])).max(100).optional().describe("Only these pairs, each as the vault paths of its two concepts."),
+        bundle: z.string().optional().describe('The bundle to compare, when the vault has several. "" is the vault root.').meta(suggest(vocab.bundles)),
+        limit: z.number().int().min(1).max(100).default(25).describe("For preview: the most pairs the plan covers."),
+        offset: z.number().int().min(0).default(0).describe("For preview: matching pairs to pass over."),
+        response_format: responseFormat,
+      }),
+      outputSchema: z.object({
+        operation: z.string(),
+        plan: z.string().optional(),
+        kind: z.string(),
+        action: z.string(),
+        matching: z.number(),
+        pairs: z.array(z.object({ a: refSchema.optional(), b: refSchema.optional(), cosine: z.number() })),
+        relationships: z.number(),
+        notes: z.number(),
+        decisions: z.number().optional(),
+        changed: z.array(z.string()),
+        left: z.array(z.string()),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    async (args, ctx): Promise<Returned> => {
+      const ACTIONS = { unlinked: ["relate", "decide"], mislinks: ["retype", "remove", "decide"] } as const;
+      const name = (c: ConceptRef | undefined) => (c ? `${c.title} [${c.path}]` : "(not in the vault)");
+      const what = (p: GapPlanView): string => {
+        const { request: q } = p;
+        const n = `${p.pairs.length} pair(s)`;
+        if (q.action === "decide") return q.kind === "unlinked" ? `Record that ${n} need no relationship` : `Record that the relationships of ${n} are right as they are`;
+        const only = q.only ? `${q.only} ` : "";
+        if (q.action === "relate") return `Add ${p.relationships} ${q.type} relationship(s) in ${p.notes} note(s), declared on both concepts of ${n}`;
+        if (q.action === "remove") return `Remove ${p.relationships} ${only}relationship(s) in ${p.notes} note(s), for ${n}`;
+        return `Change ${p.relationships} ${only}relationship(s) in ${p.notes} note(s) to ${q.type}, for ${n}`;
+      };
+      const listed = (p: GapPlanView, most: number) => [...p.pairs.slice(0, most).map((x) => `  - ${name(x.a)} / ${name(x.b)} — cosine ${x.cosine.toFixed(2)}`), p.pairs.length > most ? `  - and ${p.pairs.length - most} more` : ""];
+      if (args.operation === "preview") {
+        if (!args.kind || !args.action) return fail('operation "preview" needs kind and action.');
+        if (!(ACTIONS[args.kind] as readonly string[]).includes(args.action)) return fail(`For ${args.kind}, action is one of: ${ACTIONS[args.kind].join(", ")}.`);
+        if ((args.action === "relate" || args.action === "retype") && !args.type) return fail(`action "${args.action}" needs type.`);
+        // The registry is what says whether a type reads the same from both ends; an invented one would not.
+        if (args.action === "retype" && !vocab.relationship_types.includes(args.type!) && !host.declares(args.type!)) return fail(`"${args.type}" is not a relationship type of this vault.`);
+        const bundle = bundleOr(args.bundle);
+        if (typeof bundle !== "string") return bundle;
+        const token = ctx.mcpReq._meta?.progressToken;
+        const notify = token === undefined ? undefined : (n: number, total: number) => {
+          if (n === total || n % 10 === 0) void ctx.mcpReq.notify({ method: "notifications/progress", params: { progressToken: token, progress: n, total, message: `Compared ${n} of ${total} concepts` } }).catch(() => undefined);
+        };
+        const p = await host.planGaps(
+          bundle,
+          {
+            kind: args.kind,
+            action: args.action,
+            ...(args.type ? { type: args.type } : {}),
+            ...(args.only_type && args.kind === "mislinks" ? { only: args.only_type } : {}),
+            ...(args.min_cosine === undefined ? {} : { min: args.min_cosine }),
+            ...(args.max_cosine === undefined ? {} : { max: args.max_cosine }),
+            ...(args.entity_type === undefined ? {} : { entityType: args.entity_type }),
+            ...(args.same_entity_type ? { sameType: true } : {}),
+            ...(args.contains ? { query: args.contains } : {}),
+            ...(args.pairs ? { pairs: args.pairs } : {}),
+            limit: args.limit,
+            offset: args.offset,
+          },
+          notify,
+        );
+        if ("unavailable" in p) return fail(`The gap report is unavailable. ${p.unavailable}`);
+        if ("refused" in p) return refused(p);
+        const nothing = !p.pairs.length || (args.action !== "decide" && !p.relationships);
+        const data = { operation: "preview", ...(nothing ? {} : { plan: p.plan }), kind: args.kind, action: args.action, matching: p.matching, pairs: p.pairs, relationships: p.relationships, notes: p.notes, changed: [], left: [] };
+        const lines = nothing
+          ? [p.pairs.length ? `${p.pairs.length} pair(s) match, and this action would change nothing on them.` : "No pair matches."]
+          : [
+              `${what(p)}. ${p.matching} pair(s) match in all; this plan covers ${p.pairs.length}. Nothing has been written.`,
+              ...listed(p, 100),
+              `Read a sample of these before going on. Then call ${resolveGaps} with operation "apply" and plan "${p.plan}": the user is asked to confirm. The plan stands for 15 minutes.`,
+            ];
+        return finish({ data, text: lines.filter(Boolean).join("\n") }, args.response_format);
+      }
+      if (!args.plan) return fail('operation "apply" needs plan: preview first.');
+      const p = host.gapPlan(args.plan);
+      if (!p) return fail("There is no such plan, or it is out of date or already made. Preview again.");
+      // Asked of the user every time: an agent's own word for their agreement is not taken for a change to many notes.
+      if (!canAsk(ctx)) return fail(`${what(p)}? This client cannot ask the user, so the plan cannot be made from here. The user can do it in Obsidian, with the command "MIF: Open relationship gap report".`);
+      const agreed = confirmed(ctx, undefined, [`${what(p)}?`, ...listed(p, 10)].filter(Boolean).join("\n"));
+      if (agreed !== true) return agreed;
+      const full = host.admit(p.pairs.length);
+      if (full) return refused(full);
+      const r = await host.applyGaps(p.plan, authorOf(ctx));
+      if ("refused" in r) return refused(r);
+      const left = r.skipped.map((s) => `${s.path}: ${s.why}`);
+      const data = { operation: "apply", kind: p.request.kind, action: p.request.action, matching: p.matching, pairs: p.pairs, relationships: r.relationships, notes: r.changed.length, decisions: r.decisions, changed: r.changed, left };
+      const did = p.request.action === "decide" ? `Recorded ${r.decisions} decision(s). No note was changed.` : `${{ relate: "Added", remove: "Removed", retype: "Changed" }[p.request.action]} ${r.relationships} relationship(s) in ${r.changed.length} note(s).`;
+      return finish({ data, text: [did, left.length ? `${left.length} note(s) were left as they were:` : "", ...left.map((l) => `  - ${l}`)].filter(Boolean).join("\n") }, args.response_format);
+    },
+  );
+
   server.registerPrompt(
     WRITE_PROMPT_NAMES[0],
     {
@@ -580,6 +696,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         `4. Where the two say the same thing, do not link them: tell the user, and offer to merge them with ${editConcept}, operation "merge".`,
         "5. Where there is no real relationship, add nothing and move on. Say in your summary which pairs you judged unrelated, so the user need not look again.",
         `6. For each reported mislink (a typed relationship whose ends are unalike): read both ends and tell the user what you find. Changing or removing a relationship needs their agreement; ${writeRelationship} asks for it.`,
+        `   Where the user agrees to the same action for many pairs, ${resolveGaps} previews it and makes it once they confirm; with action "decide" it records pairs they judged right as they are, so that they are not reported again.`,
         `7. ${closing}`,
       ]),
   );

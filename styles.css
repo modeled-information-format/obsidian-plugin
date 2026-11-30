@@ -192,6 +192,12 @@
 .mif-duplicates p { margin: var(--size-2-1) 0; font-size: var(--font-ui-smaller); }
 .mif-store-line { display: flex; flex-wrap: wrap; gap: var(--size-2-1); align-items: baseline; }
 .mif-gap-row { flex-wrap: wrap; }
+.mif-gap-row > input, .mif-gap-pick { flex: none; }
+.mif-gap-bar { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin: var(--size-4-1) 0; }
+.mif-gap-bar input[type="number"] { width: 9em; }
+.mif-gap-bar select { max-width: 100%; }
+.mif-gap-check { display: inline-flex; gap: var(--size-4-1); align-items: center; }
+.mif-gap-section { margin-top: var(--size-4-3); }
 .mif-row-actions a.mif-suggested { color: var(--mif-human); }
 
 /* Agent review panel: one block per concept, so it fits a narrow sidebar. */

@@ -83,3 +83,7 @@ export {
   type Coverage, type CoverageState, type EmbeddingInfo, type GapPair, type IngestResult, type Ledger, type LedgerEntry, type Match, type Problem, type ScoredId, type StoreStats,
 } from "./cli";
 export { graphOf, layout, type Graph, type GraphEdge, type GraphNode } from "./graph";
+export {
+  decided, DECISION_FOR, editRelationships, filterGaps, GAP_BATCH, HISTORY_TYPES, parseDecisions, serializeDecisions, symmetricTypes,
+  type Changes, type DecisionEntry, type Decisions, type GapDecision, type GapFacts, type GapFilter, type GapKind, type GapRow, type RelationshipOp,
+} from "./gaps";

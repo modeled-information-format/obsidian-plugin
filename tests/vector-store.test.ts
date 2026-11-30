@@ -15,7 +15,8 @@ import {
 import { MifManager } from "../src/manager";
 import { RelatedView } from "../src/relations";
 import { DEFAULT_SETTINGS, type MifSettings } from "../src/settings";
-import { CoverageView, GapsView } from "../src/storeViews";
+import { GapsView } from "../src/gapsView";
+import { CoverageView } from "../src/storeViews";
 import { installDom } from "./support/dom";
 import { memoryApp, notices } from "./support/obsidian-stub";
 
@@ -566,6 +567,35 @@ describe("panels", () => {
     const { button, rows } = await gapsPanel(100);
     expect(rows()).toBe(200);
     expect(button("Show")).toEqual([]);
+  });
+
+  it("Gap panel filters by threshold, and selects and decides a hundred at a time", async () => {
+    const { view, rows } = await gapsPanel(250);
+    const disk = new Map<string, string>();
+    Object.assign((view as unknown as { app: { vault: { adapter: object } } }).app.vault.adapter, { exists: async (p: string) => disk.has(p), read: async (p: string) => disk.get(p), write: async (p: string, t: string) => void disk.set(p, t) });
+    const list = () => view.contentEl.querySelector(".mif-gap-section")!;
+    const at = list().querySelector('input[type="number"]') as HTMLInputElement;
+    at.value = "0.8999";
+    at.dispatchEvent(new Event("input"));
+    expect(list().textContent).toContain("101 pairs match.");
+    const all = list().querySelector('input[aria-label="Select the first 100"]') as HTMLInputElement;
+    const button = (t: string) => [...list().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+    expect(button("Not related").disabled).toBe(true);
+    all.checked = true;
+    all.dispatchEvent(new Event("change"));
+    expect(list().textContent).toContain("selected");
+    expect(button("Not related").disabled).toBe(false);
+    expect(rows()).toBeGreaterThan(100);
+    // Every stub pair is the same two notes, so one decision covers them all.
+    button("Not related").click();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(JSON.parse(disk.get(".mif/gap-decisions.json")!).pairs).toHaveProperty([`${ID.uncited}|${ID.long}`]);
+    expect(list().textContent).toContain("None match.");
+    const undo = [...view.contentEl.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Undo"))!;
+    expect(undo.textContent).toBe("Undo: 1 decision");
+    undo.click();
+    for (let i = 0; i < 20; i++) await settle();
+    expect(list().textContent).toContain("101 pairs match.");
   });
 
   it("Gap panel opened before the bundles load draws again when they have, and leaves a drawn report alone", async () => {

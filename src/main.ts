@@ -19,7 +19,8 @@ import { DIAGNOSTICS_VIEW, DiagnosticsView, REPORT_VIEW, ReportView } from "./vi
 import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
 import { ingestNotice, MifCli, problemText, SearchModal, type SearchFilters } from "./cliBridge";
-import { COVERAGE_VIEW, CoverageView, GAPS_VIEW, GapsView } from "./storeViews";
+import { GAPS_VIEW, GapsView } from "./gapsView";
+import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
 import { JSONLD_VIEW, JsonLdView } from "./jsonldView";
 import { newToken } from "./mcp/guard";
@@ -67,7 +68,7 @@ export default class MifPlugin extends Plugin {
     view(JSONLD_VIEW, (leaf) => new JsonLdView(leaf, this));
     view(GRAPH_VIEW, (leaf) => new GraphView(leaf, this));
     view(COVERAGE_VIEW, (leaf) => new CoverageView(leaf, this));
-    view(GAPS_VIEW, (leaf) => new GapsView(leaf, this));
+    view(GAPS_VIEW, (leaf) => new GapsView(leaf, { manager: this.manager, cli: this.cli, gapActions: this.mcpHost?.gapActions, editRelationship: (f, i, t) => this.editRelationship(f, i, t) }));
     view(REVIEW_VIEW, (leaf) => new ReviewView(leaf, this));
     this.api = new MifApi(this.manager);
     this.cli = new MifCli(this.app, this.manager, () => this.settings);

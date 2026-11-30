@@ -90,6 +90,46 @@ export interface GapsView {
   unlinked: GapPairView[];
   /** Typed relationships whose two ends are unalike. */
   mislinks: GapPairView[];
+  /** Pairs a person or a client already decided on, left out of both lists. */
+  decided: number;
+}
+
+/** What to do with pairs of the gap report. */
+export interface GapRequest {
+  kind: "unlinked" | "mislinks";
+  /** relate: declare `type` on both notes. retype, remove: the relationships between the pair. decide: record that the pair is right as it is. */
+  action: "relate" | "retype" | "remove" | "decide";
+  type?: string;
+  /** retype, remove: only relationships of this type. */
+  only?: string;
+  min?: number;
+  max?: number;
+  entityType?: string;
+  sameType?: boolean;
+  query?: string;
+  /** Only these pairs, by vault path. */
+  pairs?: Array<[string, string]>;
+  limit: number;
+  offset: number;
+}
+
+/** What a request would do, held until it is applied or goes stale. Nothing has been written. */
+export interface GapPlanView {
+  plan: string;
+  bundle: string;
+  request: GapRequest;
+  /** Pairs that match the request in all; `pairs` is the page of them this plan covers. */
+  matching: number;
+  pairs: GapPairView[];
+  relationships: number;
+  notes: number;
+}
+
+export interface GapOutcome {
+  relationships: number;
+  decisions: number;
+  changed: string[];
+  skipped: Array<{ path: string; why: string }>;
 }
 
 /** An ontology the vault has loaded, from a bundle's .mif/ontologies/ or the mif-spec.dev catalog. */
@@ -302,7 +342,15 @@ export interface McpHost {
 
   writes(): { allowed: boolean; limit: number; window_minutes: number };
   /** Count one write against the limit; refused once the window is full. */
-  admit(): Refused | undefined;
+  admit(count?: number): Refused | undefined;
+  /** Work out what a request would do to the gap report's pairs. Writes nothing. */
+  planGaps(bundle: string, request: GapRequest, progress?: (done: number, total: number) => void): Promise<GapPlanView | Refused | Unavailable>;
+  /** The plan of that name, while it stands. */
+  gapPlan(plan: string): GapPlanView | undefined;
+  /** Whether a bundle declares the relationship type, or MIF does. */
+  declares(type: string): boolean;
+  /** Make a plan's changes, once. */
+  applyGaps(plan: string, author: Author): Promise<GapOutcome | Refused>;
   /** `carried`: for a superseding concept, how many relationships it took over from the one it replaces. */
   createConcept(input: NewConceptInput, author: Author): Promise<({ concept: ConceptRef; carried: number } & Repointed) | Refused>;
   addRelationship(path: string, rel: RelationshipWrite, author: Author): Promise<{ concept: ConceptRef } | Refused>;

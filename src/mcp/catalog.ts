@@ -348,6 +348,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             mislink_count: z.number(),
             unscoped_unlinked_count: z.number(),
             unscoped_mislink_count: z.number(),
+            decided_count: z.number(),
             has_more: z.boolean(),
             next_offset: z.number().optional(),
             unlinked: z.array(z.object({ a: z.string(), b: z.string(), cosine: z.number() })),
@@ -503,7 +504,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       const mislinks = pairs(g.mislinks);
       const has_more = args.offset + cap < Math.max(g.unlinked.length, g.mislinks.length);
       const thresholds = host.thresholds();
-      const gaps = { bundle: g.bundle, compared: g.compared, thresholds, unlinked_count: g.unlinked.length, mislink_count: g.mislinks.length, unscoped_unlinked_count: total.unlinked, unscoped_mislink_count: total.mislinks, has_more, ...(has_more ? { next_offset: args.offset + cap } : {}), unlinked, mislinks };
+      const gaps = { bundle: g.bundle, compared: g.compared, thresholds, unlinked_count: g.unlinked.length, mislink_count: g.mislinks.length, unscoped_unlinked_count: total.unlinked, unscoped_mislink_count: total.mislinks, decided_count: g.decided, has_more, ...(has_more ? { next_offset: args.offset + cap } : {}), unlinked, mislinks };
       const text = [
         `Compared ${g.compared} ingested concept(s) of bundle "${g.bundle}".${scopeText}`,
         inScope ? `In the whole bundle there are ${total.unlinked} unlinked pair(s) and ${total.mislinks} doubtful relationship(s).` : total.unlinked > 200 ? `That is a long list. Pass scope, for example { entity_type: "…" } or { folder: "…" }, to report on one kind of concept.` : "",
@@ -511,6 +512,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         ...unlinked.map((p) => `  - ${p.a} / ${p.b} — cosine ${p.cosine.toFixed(2)}`),
         `${g.mislinks.length} typed relationship(s) join concepts that are unalike (cosine ${thresholds.mislink} or less)${mislinks.length ? ":" : "."}`,
         ...mislinks.map((p) => `  - ${p.a} / ${p.b} — cosine ${p.cosine.toFixed(2)}`),
+        g.decided ? `${g.decided} pair(s) already decided on are left out.` : "",
         "Similarity is a prompt to look, not proof that a relationship is missing or wrong: read both concepts before proposing a change.",
         has_more ? `More: call again with offset ${args.offset + cap}.` : "",
       ]

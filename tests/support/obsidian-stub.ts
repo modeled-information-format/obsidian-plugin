@@ -195,6 +195,8 @@ export function memoryAdapter(files: Map<string, string>) {
 }
 
 export function setIcon() {}
+/** Runs at once: tests do not wait for typing to settle. */
+export const debounce = <T extends unknown[]>(fn: (...a: T) => unknown) => (...a: T) => void fn(...a);
 
 /** Records what was rendered; draws the markdown as plain text. */
 export const rendered: string[] = [];
