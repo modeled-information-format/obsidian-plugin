@@ -20,7 +20,7 @@ type IncomingMessage = import("node:http").IncomingMessage;
 type ServerResponse = import("node:http").ServerResponse;
 type Server = import("node:http").Server;
 
-import { LOOPBACK, MAX_BODY, MCP_PATH, refusal } from "./guard";
+import { LOOPBACK, MAX_BODY, MCP_PATH, refusal, USER_AGENT_HEADER } from "./guard";
 
 export { LOOPBACK, MAX_BODY, MCP_PATH, newToken, refusal, sameToken, type Refusal } from "./guard";
 
@@ -112,6 +112,10 @@ export function startEndpoint(http: Http, opts: EndpointOptions): Promise<McpEnd
         // A header the runtime's Request refuses to carry; MCP needs none of those.
       }
     }
+    // Under a name of its own: a browser-engine Request drops User-Agent.
+    const agent = req.headers["user-agent"];
+    if (agent) headers.set(USER_AGENT_HEADER, agent);
+    else headers.delete(USER_AGENT_HEADER);
     const request = new Request(`http://${LOOPBACK}:${opts.port}${MCP_PATH}`, { method, headers, ...(body && body.length ? { body: new TextDecoder().decode(body) } : {}) });
     const response = await handler.fetch(request);
     const out: Record<string, string> = {};

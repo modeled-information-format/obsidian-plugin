@@ -55,7 +55,7 @@ describe("settings tab", () => {
     const declared = defs().flatMap((d) => (d.type === "group" ? [...(d.heading ? [{ name: d.heading, desc: "", heading: true }] : []), ...d.items!.map((i) => ({ name: i.name, desc: i.desc, heading: false }))] : []));
     (t as unknown as { draw(): void }).draw();
     expect(made).toEqual(declared);
-    expect(declared.filter((d) => !d.heading)).toHaveLength(23);
+    expect(declared.filter((d) => !d.heading)).toHaveLength(24);
   });
 
   it("gives every row a name of its own and a description, so that a search can find it", async () => {
@@ -90,7 +90,7 @@ describe("settings tab", () => {
   it("sets every setting the documentation says it does, except those set elsewhere", () => {
     const src = readFileSync(join(__dirname, "../src/settingTab.ts"), "utf8");
     // Set from the report and the action box.
-    const elsewhere = new Set(["reportIgnoreExpired", "pinnedActions"]);
+    const elsewhere = new Set(["reportIgnoreExpired", "pinnedActions", "reviewFileWritesAsked"]);
     for (const key of Object.keys(DEFAULT_SETTINGS)) expect(src.includes(`s.${key}`) || src.includes(`"${key}"`), key).toBe(!elsewhere.has(key));
   });
 });

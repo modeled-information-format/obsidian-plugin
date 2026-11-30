@@ -1,5 +1,6 @@
 // The Review panel: concepts an MCP client wrote that nobody has reviewed yet
-// (provenance sourceType agent_inferred, trustLevel uncertain). The user
+// (provenance sourceType agent_inferred, trustLevel uncertain), and, where it is
+// on, new ones an agent wrote straight into a file (fileReview.ts). The user
 // promotes one by giving it a trust level, or rejects it, which moves it to
 // the trash.
 
@@ -25,6 +26,8 @@ const LEVEL_LABEL: Record<ReviewLevel, string> = {
 export interface ReviewHost {
   manager: MifManager;
   mcpHost: VaultMcpHost;
+  settings: { reviewFileWrites: boolean };
+  setFileReview(on: boolean): Promise<void>;
 }
 
 /** Give one agent-written concept a trust level; then tell the user. */
@@ -50,7 +53,7 @@ export class PromoteModal extends Modal {
   }
   override onOpen() {
     this.setTitle("Promote this concept");
-    this.contentEl.createEl("p", { text: `"${this.title}" was written or edited by an MCP client. Choose the trust to give it; who did so stays on record.` });
+    this.contentEl.createEl("p", { text: `"${this.title}" was written or edited by an agent. Choose the trust to give it; who did so stays on record.` });
     new Setting(this.contentEl).setName("Trust level").addDropdown((d) => {
       for (const l of REVIEW_LEVELS) d.addOption(l, LEVEL_LABEL[l]);
       d.setValue(this.level).onChange((v) => (this.level = v as ReviewLevel));
@@ -100,16 +103,35 @@ export class ReviewView extends ItemView {
     el.empty();
     el.addClass("mif-view");
     const items = this.host.mcpHost.reviewItems();
-    el.createEl("p", {
-      cls: "mif-muted",
-      text: items.length
-        ? `${items.length} concept${items.length === 1 ? "" : "s"} written or edited by an MCP client and not yet reviewed. Until you review one, recall states its trust as "uncertain".`
-        : "Nothing is waiting for review. Concepts an MCP client writes, edits or merges appear here.",
-    });
+    const n = items.filter((x) => !x.direct).length;
+    const on = this.host.settings.reviewFileWrites;
+    const files = items.filter((x) => x.direct);
+    const some = (k: number) => `${k} concept${k === 1 ? "" : "s"}`;
+    if (n) el.createEl("p", { cls: "mif-muted", text: `${some(n)} written or edited by an MCP client and not yet reviewed. Until you review one, recall states its trust as "uncertain".` });
+    if (files.length) el.createEl("p", { cls: "mif-muted", text: `${some(files.length)} an agent wrote straight into files. Each has the trust the agent gave it.` });
+    if (!items.length) el.createEl("p", { cls: "mif-muted", text: `Nothing is waiting for review. Concepts an MCP client writes, edits or merges appear here${on ? ", and new ones an agent writes straight into files" : ""}.` });
+    for (const problem of this.host.mcpHost.fileReview?.problems() ?? []) el.createEl("p", { cls: "mif-error-text", text: problem });
+    if (!on) {
+      el.createEl("p", { cls: "mif-muted", text: "An agent can also write notes straight into files, with a trust level of its own choosing. Those are not listed." });
+      const begin = el.createEl("button", { text: "List those too, from now on" });
+      begin.onclick = () => {
+        begin.disabled = true;
+        void this.host.setFileReview(true);
+      };
+    }
+    if (files.length > 1) {
+      const all = el.createEl("button", { text: `Accept all ${files.length} written into files…` });
+      all.onclick = () => {
+        const paths = files.map((x) => x.concept.path);
+        new ConfirmModal(this.app, "Accept these concepts", [`${some(paths.length)} will leave this list as they are, with the trust the agent gave them. No note changes.`], "Accept", async () => {
+          await this.host.mcpHost.accept(paths);
+        }).open();
+      };
+    }
     if (!items.length) return;
     // One block per concept, not a table: the panel is usually a narrow sidebar.
     const list = el.createDiv({ cls: "mif-review" });
-    for (const { concept, agent, created } of items) {
+    for (const { concept, agent, created, direct, trust } of items) {
       const item = list.createDiv({ cls: "mif-review-item" });
       const link = item.createEl("a", { text: concept.title, href: "#" });
       link.onclick = (e) => {
@@ -117,7 +139,7 @@ export class ReviewView extends ItemView {
         const file = this.app.vault.getAbstractFileByPath(concept.path);
         if (file instanceof TFile) void openAtLine(this, file);
       };
-      item.createDiv({ cls: "mif-muted", text: [`By ${agent}`, created ? created.slice(0, 10) : "", concept.path].filter(Boolean).join(" · ") });
+      item.createDiv({ cls: "mif-muted", text: [`By ${agent}`, created ? created.slice(0, 10) : "", direct ? `written into the file, as ${trust ?? "no trust level"}` : "", concept.path].filter(Boolean).join(" · ") });
       const actions = item.createDiv({ cls: "mif-review-actions" });
       const level = actions.createEl("select", { cls: "dropdown", attr: { "aria-label": "Trust level to give this concept" } });
       for (const l of REVIEW_LEVELS) level.createEl("option", { value: l, text: LEVEL_LABEL[l] });
@@ -128,6 +150,14 @@ export class ReviewView extends ItemView {
         await promoteConcept(this.host, concept.path, concept.title, level.value as ReviewLevel);
         this.render();
       };
+      if (direct) {
+        const accept = actions.createEl("button", { text: "Accept as is" });
+        accept.onclick = async () => {
+          accept.disabled = true;
+          await this.host.mcpHost.accept([concept.path]);
+          this.render();
+        };
+      }
       const reject = actions.createEl("button", { text: "Reject", cls: "mod-warning" });
       reject.onclick = () => confirmReject(this.app, this.host, concept.path, concept.title, () => this.render());
     }
