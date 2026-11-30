@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:08:50Z
+modified: 2026-11-30T01:57:59Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -145,8 +145,25 @@ filter keeps; when they are done, it takes the next.
   they are right.
 
 Each change to notes is confirmed first with how many relationships and notes
-it covers, can be stopped, and can be undone from the panel until the next
-action. A note that is being edited is left as it is and named afterward.
+it covers, and can be stopped. Deciding several pairs at once is confirmed
+too. A note that is being edited is left as it is and named afterward.
+
+To undo, use **Undo** in the notice or at the top of the panel, or **Undo
+history** there, or run **MIF: Undo bulk relationship changes**:
+
+- The history holds the last 20 actions, an agent's included, and any of them
+  can be undone, also after a restart.
+- A note is put back as it was. One edited since keeps its edits, and only
+  the relationships are taken back; one being edited now is left, and undoing
+  again retries it.
+- Decisions go back to what each pair held before. A pair decided again since
+  is left. Two or more decisions made together that this device has no record
+  of, such as ones synced from another, are listed too and can be taken back,
+  but not what they replaced.
+- There is no redo. A change made to a note that has been renamed since
+  cannot be undone from here.
+- The history is kept on this device, outside the vault, and holds the text
+  of the notes changed. If it cannot be saved, the action is not made.
 
 What you decide is kept in the bundle, in `.mif/gap-decisions.json`, and
 changes no note. **Show decided pairs** lists them again, with **Undecide**.

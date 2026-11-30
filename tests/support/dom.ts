@@ -12,6 +12,12 @@ export function installDom(): Window {
   g.HTMLElement = win.HTMLElement;
   g.Node = win.Node;
   g.Event = win.Event;
+  // Obsidian's global: a fragment whose createEl and createSpan add to it.
+  g.createFragment = (fn: (f: unknown) => void) => {
+    const box = win.document.createElement("div");
+    fn(box);
+    return box;
+  };
   const proto = win.HTMLElement.prototype as unknown as Record<string, unknown>;
   type Opts = { cls?: string | string[]; text?: string; attr?: Record<string, string>; value?: string; type?: string; href?: string; placeholder?: string };
   function createEl(this: HTMLElement, tag: string, o: Opts | string = {}) {

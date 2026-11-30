@@ -9,6 +9,7 @@ vi.mock("obsidian", () => import("./support/obsidian-stub"));
 
 import { decided, editRelationships, filterGaps, parseDecisions, serializeDecisions, type GapRow, type RelationshipOp } from "../src/engine";
 import { countOps, DECISIONS_FILE, GapActions } from "../src/gapActions";
+import { HISTORY_KEPT, MemoryHistory } from "../src/gapHistory";
 import { MifManager } from "../src/manager";
 import { OntologyStore } from "../src/ontologyStore";
 import { DEFAULT_SETTINGS } from "../src/settings";
@@ -196,6 +197,184 @@ describe("changing notes", () => {
     const r = await acts.apply(new Map([["n1.md", [{ op: "add", type: "", target: "" }]]]));
     expect(r.skipped[0]!.why).toMatch(/invalid/);
     expect(await text("n1.md")).toBe(before);
+  });
+});
+
+describe("undo history", () => {
+  const record = { root: "", by: "user", label: (n: number, notes: number) => `${n} in ${notes}` };
+  const bare = (s: string) => s.replace(/^modified: .*\n/m, "");
+  async function set(notes?: Record<string, string>) {
+    const h = await vault(notes);
+    const history = new MemoryHistory();
+    /** As after a restart: nothing remembered but the history. */
+    const restart = () => new GapActions(h.v.app as never, h.manager, history);
+    return { ...h, history, restart, acts: restart() };
+  }
+  const all = [1, 2, 3, 4].map((n) => `n${n}.md`);
+
+  it("undoes a bulk change to the very text, after a restart", async () => {
+    const { acts, restart, text } = await set();
+    const before = await Promise.all(all.map(text));
+    await acts.apply(acts.planAdd("", [row(1, 2), row(3, 4)], "relates-to"), { record });
+    expect(await text("n1.md")).toContain("relates-to");
+    const later = restart();
+    const [entry] = await later.undoable("");
+    expect(entry).toMatchObject({ label: "4 in 4", by: "user", root: "" });
+    expect(await later.undo("", entry!.id)).toEqual({ done: 4, what: "notes", skipped: [], more: false });
+    expect((await Promise.all(all.map(text))).map(bare)).toEqual(before);
+    expect(await later.undoable("")).toEqual([]);
+    await expect(later.undo("", entry!.id)).rejects.toThrow(/already/);
+  });
+
+  it("keeps several, and undoes any of them without the others", async () => {
+    const { acts, restart, text } = await set();
+    await acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    await acts.apply(acts.planAdd("", [row(1, 3)], "relates-to"), { record });
+    const entries = await restart().undoable("");
+    expect(entries).toHaveLength(2);
+    await restart().undo("", entries[1]!.id);
+    expect(await text("n1.md")).not.toContain("/n2.md");
+    expect(await text("n1.md")).toContain("/n3.md");
+    await restart().undo("", entries[0]!.id);
+    expect(await text("n1.md")).not.toContain("relates-to");
+  });
+
+  it("keeps what was written in a note since", async () => {
+    const { acts, restart, text, v } = await set();
+    await acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    await v.app.vault.process(v.files.get("n1.md") as never, (t: string) => `${t}\nWritten since.\n`);
+    const later = restart();
+    await later.undo("", (await later.undoable(""))[0]!.id);
+    expect(await text("n1.md")).toContain("Written since.");
+    expect(await text("n1.md")).not.toContain("relates-to");
+  });
+
+  it("restores removed relationships with their metadata, and changed types", async () => {
+    const own = { "n1.md": note(1, rel(["uses", 2])), "n2.md": note(2), "n3.md": note(3, rel(["uses", 4])), "n4.md": note(4) };
+    const { acts, restart, text } = await set(own);
+    await acts.apply(acts.planRemove([row(1, 2)]), { record });
+    await acts.apply(acts.planRetype([row(3, 4)], "implements"), { record });
+    for (const e of await restart().undoable("")) await restart().undo("", e.id);
+    expect(bare(await text("n1.md"))).toBe(own["n1.md"]);
+    expect(bare(await text("n3.md"))).toBe(own["n3.md"]);
+  });
+
+  it("undoes what was done when the action was stopped part way, and says that much", async () => {
+    const { acts, restart, text } = await set();
+    let n = 0;
+    const r = await acts.apply(acts.planAdd("", [row(1, 2), row(3, 4)], "relates-to"), { record, stop: () => n++ >= 1 });
+    expect(r.changed).toHaveLength(1);
+    const later = restart();
+    const [entry] = await later.undoable("");
+    expect(entry!.label).toBe("1 in 1");
+    expect((await later.undo("", entry!.id)).done).toBe(1);
+    expect((await Promise.all(all.map(text))).join()).not.toContain("relates-to");
+  });
+
+  it("can undo a change Obsidian stopped in the middle of", async () => {
+    const { acts, restart, history, text } = await set();
+    const noted = vi.spyOn(history, "addNote");
+    let calls = 0;
+    const halt = new Promise<never>(() => {});
+    noted.mockImplementation(async (id, n) => (++calls === 2 ? halt : MemoryHistory.prototype.addNote.call(history, id, n)));
+    void acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    await vi.waitFor(() => expect(calls).toBe(2));
+    noted.mockRestore();
+    const later = restart();
+    await later.undo("", (await later.undoable(""))[0]!.id);
+    expect(await text("n1.md")).not.toContain("relates-to");
+  });
+
+  it("leaves a note that is being edited, and undoes it when asked again", async () => {
+    const { acts, restart, manager, text } = await set();
+    await acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    vi.mocked(manager.isBeingEdited).mockImplementation(async (f) => f.path === "n2.md");
+    const later = restart();
+    const id = (await later.undoable(""))[0]!.id;
+    expect(await later.undo("", id)).toMatchObject({ done: 1, more: true, skipped: [{ path: "n2.md", why: "it is open and being edited" }] });
+    vi.mocked(manager.isBeingEdited).mockResolvedValue(false);
+    expect(await restart().undo("", id)).toMatchObject({ done: 1, more: false });
+    expect(await text("n2.md")).not.toContain("relates-to");
+  });
+
+  it("changes nothing when undoing it cannot be recorded, and stops when that fails part way", async () => {
+    const { acts, history, text, disk } = await set();
+    const before = await Promise.all(all.map(text));
+    const add = vi.spyOn(history, "add").mockRejectedValue(new Error("disk full"));
+    await expect(acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record })).rejects.toThrow("disk full");
+    await expect(acts.decide("", "unlinked", [row(1, 2)], "me")).rejects.toThrow("disk full");
+    expect(await Promise.all(all.map(text))).toEqual(before);
+    expect(disk.size).toBe(0);
+    add.mockRestore();
+    vi.spyOn(history, "addNote").mockRejectedValueOnce(new Error("disk full"));
+    const r = await acts.apply(acts.planAdd("", [row(1, 2), row(3, 4)], "relates-to"), { record });
+    expect(r.changed).toHaveLength(1);
+    expect(r.skipped).toHaveLength(3);
+    expect(r.skipped[0]!.why).toMatch(/could not be recorded/);
+  });
+
+  it("undoes decisions to what each pair held before", async () => {
+    const { acts, restart } = await set();
+    await acts.decide("", "mislinks", [row(1, 2)], "me");
+    await acts.decide("", "unlinked", [row(1, 3)], "me");
+    const before = await acts.decisions("");
+    // One pair kept before, one already marked, one new.
+    await acts.decide("", "unlinked", [row(1, 2), row(1, 3), row(3, 4)], "user");
+    const later = restart();
+    const [entry] = await later.undoable("");
+    expect(entry!.label).toBe("2 pairs marked not related");
+    expect(await later.undo("", entry!.id)).toMatchObject({ done: 2, what: "decisions" });
+    expect(await later.decisions("")).toEqual(before);
+  });
+
+  it("leaves a pair that was decided again since", async () => {
+    const { acts, restart } = await set();
+    await acts.decide("", "unlinked", [row(1, 2), row(3, 4)], "user");
+    const id = (await acts.undoable(""))[0]!.id;
+    await acts.decide("", "mislinks", [row(1, 2)], "other");
+    expect(await restart().undo("", id)).toMatchObject({ done: 1, skipped: [{ why: "it has been decided again since" }] });
+    const left = [...(await acts.decisions("")).values()];
+    expect(left).toMatchObject([{ decision: "keep", by: "other" }]);
+  });
+
+  it("offers decisions made together that were never recorded, such as by an earlier version", async () => {
+    const { restart, disk } = await set();
+    const entry = (decision: string, at: string) => ({ decision, at, by: "user" });
+    const pairs = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`a${i}|b${i}`, entry("not-related", "2026-11-30T01:54:02Z")]));
+    disk.set(DECISIONS_FILE, JSON.stringify({ version: 1, pairs: { ...pairs, "x|y": entry("keep", "2026-11-01T00:00:00Z") } }));
+    const acts = restart();
+    const entries = await acts.undoable("");
+    expect(entries.map((e) => e.label)).toEqual(["100 pairs marked not related"]);
+    expect(await acts.undo("", entries[0]!.id)).toMatchObject({ done: 100, skipped: [] });
+    expect([...(await acts.decisions("")).keys()]).toEqual(["x|y"]);
+  });
+
+  it("lists nothing for an action that changed nothing, or for another bundle", async () => {
+    const { acts } = await set();
+    await acts.apply(new Map([["gone.md", [{ op: "add", type: "relates-to", target: "/n1.md" }]]]), { record });
+    expect(await acts.undoable("")).toEqual([]);
+    await acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    expect(await acts.undoable("elsewhere")).toEqual([]);
+  });
+
+  it("keeps the latest actions only", async () => {
+    const history = new MemoryHistory();
+    for (let i = 0; i < HISTORY_KEPT + 5; i++) await history.add({ id: String(i), root: "", at: "t", by: "x", label: String(i) });
+    expect((await history.list()).map((e) => e.id)).toEqual(Array.from({ length: HISTORY_KEPT }, (_, i) => String(HISTORY_KEPT + 4 - i)));
+  });
+
+  it("does not undo two things at once", async () => {
+    const { acts } = await set();
+    await acts.apply(acts.planAdd("", [row(1, 2)], "relates-to"), { record });
+    const id = (await acts.undoable(""))[0]!.id;
+    const [a, b] = await Promise.allSettled([acts.undo("", id), acts.undo("", id)]);
+    expect([a.status, b.status]).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("puts every bulk change by an agent in the history", () => {
+    const src = readFileSync(join(__dirname, "../src/mcpHost.ts"), "utf8");
+    expect(src.match(/gapActions\.apply\(/g)).toHaveLength(1);
+    expect(src).toMatch(/gapActions\.apply\(changes, \{[^]*?record: \{ root: bundle, by: who/);
   });
 });
 

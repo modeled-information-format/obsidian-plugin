@@ -16,6 +16,7 @@ import { MifManager } from "../src/manager";
 import { RelatedView } from "../src/relations";
 import { DEFAULT_SETTINGS, type MifSettings } from "../src/settings";
 import { GapsView } from "../src/gapsView";
+import { ConfirmModal } from "../src/modals";
 import { CoverageView } from "../src/storeViews";
 import { installDom } from "./support/dom";
 import { memoryApp, notices } from "./support/obsidian-stub";
@@ -517,7 +518,7 @@ describe("panels", () => {
     const asked: Array<[string, string | undefined]> = [];
     const view = make(GapsView, v.app, { manager, cli, editRelationship: (f: { path: string }, _i: unknown, target?: string) => asked.push([f.path, target]) });
     await view.open();
-    (view.contentEl.querySelector("button") as HTMLButtonElement).click();
+    ([...view.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Compare") as HTMLButtonElement).click();
     for (let i = 0; i < 20; i++) await settle();
     expect(view.contentEl.textContent).toContain("Similar, not related (1)");
     [...view.contentEl.querySelectorAll("a")].find((a) => a.textContent === "Add relationship")!.click();
@@ -587,7 +588,13 @@ describe("panels", () => {
     expect(button("Not related").disabled).toBe(false);
     expect(rows()).toBeGreaterThan(100);
     // Every stub pair is the same two notes, so one decision covers them all.
+    // Several at once are asked about first, and nothing is decided until then.
+    const asked = vi.spyOn(ConfirmModal.prototype, "open").mockImplementation(() => {});
     button("Not related").click();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(disk.has(".mif/gap-decisions.json")).toBe(false);
+    await (asked.mock.contexts[0] as unknown as { onConfirm(): Promise<void> }).onConfirm();
+    asked.mockRestore();
     for (let i = 0; i < 20; i++) await settle();
     expect(JSON.parse(disk.get(".mif/gap-decisions.json")!).pairs).toHaveProperty([`${ID.uncited}|${ID.long}`]);
     expect(list().textContent).toContain("None match.");
@@ -612,9 +619,10 @@ describe("panels", () => {
     roots.mockRestore();
     manager.trigger("changed");
     expect(view.contentEl.textContent).not.toContain("No MIF bundle.");
-    const button = view.contentEl.querySelector("button");
+    const compare = () => [...view.contentEl.querySelectorAll("button")].find((b) => b.textContent === "Compare");
+    const button = compare();
     expect(button?.textContent).toBe("Compare");
     manager.trigger("changed");
-    expect(view.contentEl.querySelector("button")).toBe(button);
+    expect(compare()).toBe(button);
   });
 });

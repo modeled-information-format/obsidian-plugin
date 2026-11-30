@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:34:41Z
+modified: 2026-11-30T01:57:59Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -107,6 +107,7 @@ fails if this list and the source disagree.
 | Ingest this note into the vector store | *Concept.* Embed it into the bundle's `.mif/vectors.db` |
 | Ingest this bundle into the vector store | Embed every new or changed concept of the bundle; concepts the store already holds unchanged are skipped |
 | Semantic search | Rank ingested concepts against a query, show the passage that matched, and open the note there; filter by entity type and folder |
+| Undo bulk relationship changes | List the last bulk changes and decisions made from the relationship gap report, by you or an agent, and undo any of them |
 | Find concepts similar to this note | *Concept.* Rank ingested concepts by similarity to it |
 | Prune the vector store | List the stored documents whose note is gone and, once confirmed, remove them from the store |
 | Open vector store coverage | Open the panel of concepts never ingested or changed since they were ingested |
