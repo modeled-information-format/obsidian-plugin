@@ -150,6 +150,8 @@ refused, because the token is another vault's.
 |---|---|
 | The switch turns itself off; the description says the port is in use | Another vault or program has the port. Set a different **MCP port**. |
 | Claude Code reports 401 or "unauthorized" | The token changed. Copy the client command again and re-add the server. |
+| Claude Code reports "SDK auth failed: Dynamic Client Registration rejected (HTTP 404)" | The same problem as a 401: the token was refused, and Claude Code then tried OAuth, which this server does not have. Check the server points at this vault's port, then copy the client command again and re-add the server. |
+| Claude Code reports `ECONNREFUSED` | Nothing is listening on the port: this vault is not open in Obsidian, or the MCP server is off. Open the vault, then reconnect the server in Claude Code. |
 | The description says `mcp.cjs` is missing | Reinstall the plugin's files. The plugin writes this file itself when the server first starts. |
 | The agent says search is unavailable | Set up `mif-cli` and ingest the bundle, or let it work from titles and lists. |
 | A prompt run as a command seems to get only its first word | Claude Code passes a prompt's arguments word by word. The prompts tell the agent to use everything you typed, so carry on; quoting does not help. |
