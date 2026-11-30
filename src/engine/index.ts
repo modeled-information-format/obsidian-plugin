@@ -83,3 +83,18 @@ export {
   type Coverage, type CoverageState, type EmbeddingInfo, type GapPair, type IngestResult, type Ledger, type LedgerEntry, type Match, type Problem, type ScoredId, type StoreStats,
 } from "./cli";
 export { graphOf, layout, type Graph, type GraphEdge, type GraphNode } from "./graph";
+export {
+  ACTION_TABS,
+  COMMAND_ACTIONS,
+  actionsInTab,
+  byUse,
+  findActions,
+  findConcepts,
+  pressed,
+  typeActions,
+  useScore,
+  type Action,
+  type ActionTab,
+  type ActionUses,
+  type ConceptRef,
+} from "./actions";

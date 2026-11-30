@@ -241,6 +241,9 @@ export class ItemView extends Component {
 }
 
 export class Modal {
+  // Created where there is a DOM (tests/support/dom installDom()).
+  modalEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
+  contentEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
   constructor(public app: unknown) {}
   open() {}
   close() {}
