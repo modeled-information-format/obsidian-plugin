@@ -72,7 +72,11 @@ export function buildIndex(concepts: BundleConcept[], registry: Registry, files:
       if (res.kind === "concept-urn") resolved = index.byId.get(res.id!);
       const edge: Edge = { from: c.path, index: r.index, type: r.type, target: r.target, strength: r.strength, kind: res.kind, resolved };
       edges.push(edge);
-      if (resolved) index.incoming.set(resolved, [...(index.incoming.get(resolved) ?? []), edge]);
+      if (!resolved) continue;
+      // Added to in place: copying the list for each edge is quadratic in how many point at one concept.
+      const to = index.incoming.get(resolved);
+      if (to) to.push(edge);
+      else index.incoming.set(resolved, [edge]);
     }
     index.outgoing.set(c.path, edges);
   }

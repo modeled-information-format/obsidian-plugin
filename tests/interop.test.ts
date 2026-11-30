@@ -10,7 +10,7 @@ vi.mock("obsidian", () => import("./support/obsidian-stub"));
 
 import { MifApi } from "../src/api";
 import { findMifCli, MifCli, type LookupEnv } from "../src/cliBridge";
-import { embeddingReference, exportPath, graphOf, layout, parseIngest, parseProblem, parseScored, parseStats, serializeJsonLd, staleExports } from "../src/engine";
+import { embeddingReference, exportPath, graphOf, layout, radialLayout, parseIngest, parseProblem, parseScored, parseStats, serializeJsonLd, staleExports } from "../src/engine";
 import { MifManager } from "../src/manager";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { memoryApp } from "./support/obsidian-stub";
@@ -97,6 +97,109 @@ describe("typed graph", () => {
     expect(local.nodes.length).toBeLessThanOrEqual(whole.nodes.length);
     const hidden = graphOf(index, { types: new Set() });
     expect(hidden.edges).toEqual([]);
+  });
+
+  describe("to a budget", () => {
+    /** `n` concepts all related to each other, and a few that mean something: what a bulk change makes of a bundle. */
+    const dense = async (n: number) => {
+      const { buildIndex, buildRegistry } = await import("../src/engine");
+      const concepts = [...Array.from({ length: n }, (_, i) => `x${String(i).padStart(4, "0")}.md`), "farm.md", "owner.md", "far.md"].map((path) => ({ path, body: "", frontmatter: { title: path, type: "semantic", relationships: [] as unknown[] } }));
+      const xs = concepts.slice(0, n);
+      for (const a of xs) a.frontmatter.relationships = xs.filter((b) => b !== a).map((b) => ({ type: "relates-to", target: `/${b.path}` }));
+      xs[0]!.frontmatter.relationships.push({ type: "part-of", target: "/farm.md" }, { type: "uses", target: "/owner.md" });
+      concepts[n]!.frontmatter.relationships = [{ type: "part-of", target: "/far.md" }];
+      return buildIndex(concepts as never, buildRegistry(null), concepts.map((c) => c.path));
+    };
+
+    it("keeps to it however dense the bundle, and shows what tells most first", async () => {
+      const index = await dense(300);
+      const g = graphOf(index, { center: "x0000.md", depth: 2, maxNodes: 30, maxEdges: 120 });
+      expect(g.nodes).toHaveLength(30);
+      expect(g.edges).toHaveLength(120);
+      expect(g.cut.nodes).toBe(true);
+      expect(g.cut.edges).toBeGreaterThan(0);
+      const ids = g.nodes.map((n) => n.id);
+      // 299 concepts are related to it one way; these two say something.
+      expect(ids).toEqual(expect.arrayContaining(["x0000.md", "farm.md", "owner.md"]));
+      expect(g.edges).toContainEqual({ from: "x0000.md", to: "farm.md", type: "part-of", way: true });
+      expect(g.types).toEqual(["part-of", "relates-to", "uses"]);
+      expect(g.counts.get("relates-to")).toBe(300 * 299);
+    });
+
+    it("leaves no concept without the relationship it was reached by", async () => {
+      const index = await dense(120);
+      for (const depth of [1, 2, 3]) {
+        const g = graphOf(index, { center: "x0000.md", depth, maxNodes: 60, maxEdges: 60 });
+        const joined = new Set(g.edges.flatMap((e) => [e.from, e.to]));
+        for (const n of g.nodes) expect(joined.has(n.id), `${n.id} at depth ${depth}`).toBe(true);
+      }
+    });
+
+    it("makes room when a type is hidden", async () => {
+      const index = await dense(120);
+      const g = graphOf(index, { center: "x0000.md", depth: 2, types: new Set(["part-of", "uses"]), maxNodes: 60, maxEdges: 240 });
+      expect(g.nodes.map((n) => [n.id, n.hop])).toEqual([["far.md", 2], ["farm.md", 1], ["owner.md", 1], ["x0000.md", 0]]);
+      expect(g.cut).toEqual({ nodes: false, edges: 0 });
+    });
+
+    it("draws a relationship declared on both ends once", async () => {
+      const g = graphOf(await dense(3), { center: "x0000.md", depth: 1 });
+      expect(g.edges.filter((e) => e.type === "relates-to")).toEqual([
+        { from: "x0000.md", to: "x0001.md", type: "relates-to", both: true, way: true },
+        { from: "x0000.md", to: "x0002.md", type: "relates-to", both: true, way: true },
+        { from: "x0001.md", to: "x0002.md", type: "relates-to", both: true },
+      ]);
+    });
+
+    it("picks the concepts of a whole bundle that take part in what is rare", async () => {
+      const g = graphOf(await dense(300), { maxNodes: 4 });
+      expect(g.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(["farm.md", "far.md", "owner.md", "x0000.md"]));
+    });
+
+    it("looks only at what it shows: its work does not grow with the bundle", async () => {
+      const index = await dense(400);
+      graphOf(index); // the types are counted once
+      const read = vi.spyOn(index.outgoing, "get");
+      graphOf(index, { center: "x0000.md", depth: 3, maxNodes: 30, maxEdges: 120 });
+      expect(new Set(read.mock.calls.map(([id]) => id)).size).toBeLessThanOrEqual(30);
+    });
+
+    it("sets a neighbourhood out in rings, each type in a sector of its own, and nothing on top of anything", async () => {
+      const g = radialLayout(graphOf(await dense(40), { center: "x0000.md", depth: 2, maxNodes: 60, maxEdges: 240 }), { ring: 100 });
+      const node = (id: string) => g.nodes.find((n) => n.id === id)!;
+      expect([node("x0000.md").x, node("x0000.md").y]).toEqual([0, 0].map((v) => expect.closeTo(v, 6)));
+      for (const n of g.nodes) expect(Math.hypot(n.x, n.y)).toBeCloseTo(n.hop * 100, 6);
+      const first = g.nodes.filter((n) => n.hop === 1).sort((a, b) => a.angle! - b.angle!);
+      const runs = first.map((n) => n.via).filter((v, i, all) => v !== all[i - 1]);
+      expect(runs).toEqual(["part-of", "relates-to", "uses"]);
+      const angles = first.map((n) => n.angle!);
+      expect(Math.min(...angles.slice(1).map((a, i) => a - angles[i]!))).toBeGreaterThan(0.1);
+      // The second ring stands behind the concept it was reached from.
+      expect(node("far.md")).toMatchObject({ parent: "farm.md", via: "part-of", hop: 2 });
+      expect(node("far.md").angle).toBeCloseTo(node("farm.md").angle!, 6);
+      expect(g.edges.filter((e) => e.way)).toHaveLength(g.nodes.length - 1);
+    });
+
+    it("labels only what a ring has room for", async () => {
+      const { roomForLabels } = await import("../src/graphView");
+      const of = (n: number, hop: number) => Array.from({ length: n }, (_, i) => ({ id: `${hop}-${i}`, label: "", hop, degree: 1, x: 0, y: 0, angle: -Math.PI / 2 + (2 * Math.PI * i) / n }));
+      const graph = (nodes: ReturnType<typeof of>) => ({ nodes, edges: [], types: [], counts: new Map(), cut: { nodes: false, edges: 0 } });
+      expect(roomForLabels(graph(of(60, 1))).size).toBe(60);
+      const crowded = roomForLabels(graph(of(250, 1)));
+      expect(crowded.size).toBeLessThan(90);
+      expect(crowded.size).toBeGreaterThan(40);
+      // The inner of two rings is half as wide, so it has room for half as many.
+      const both = roomForLabels(graph([...of(80, 1), ...of(60, 2)]));
+      expect([...both].filter((id) => id.startsWith("2-"))).toHaveLength(60);
+      expect([...both].filter((id) => id.startsWith("1-")).length).toBeLessThanOrEqual(42);
+    });
+
+    it("starts from where concepts already are", async () => {
+      const g = graphOf(await dense(5), { center: "x0000.md", depth: 1 });
+      const at = new Map(g.nodes.map((n, i) => [n.id, { x: i * 50 - 100, y: i * 10 }]));
+      layout(g, { iterations: 0, from: at });
+      expect(g.nodes.map((n) => ({ x: n.x, y: n.y }))).toEqual([...at.values()]);
+    });
   });
 
   it("lays out deterministically inside the box, without overlaps", async () => {

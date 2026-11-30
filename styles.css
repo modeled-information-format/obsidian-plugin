@@ -154,17 +154,17 @@
 .mif-jsonld, .mif-drift { font-size: var(--font-ui-smaller); max-height: 70vh; overflow: auto; user-select: text; white-space: pre; }
 .mif-drift { color: var(--mif-invalid); max-height: 12em; }
 .mif-graph-view { display: flex; flex-direction: column; }
-.mif-graph { width: 100%; height: 60vh; min-height: 300px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); cursor: grab; touch-action: none; }
+.mif-graph { width: 100%; flex: 1 1 auto; height: 60vh; min-height: 300px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); cursor: grab; touch-action: none; }
 .mif-graph-legend { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-bottom: var(--size-4-2); font-size: var(--font-ui-smaller); font-family: var(--font-monospace); }
-.mif-graph-type { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.mif-graph-legend button.mif-graph-type, .mif-graph-legend > button { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 0 var(--size-2-1); box-shadow: none; background: none; font: inherit; }
 .mif-graph-type.is-hidden { opacity: 0.35; text-decoration: line-through; }
 .mif-graph-swatch { width: 14px; height: 3px; display: inline-block; background: currentColor; }
 .mif-graph { --mif-graph-scale: 1; }
 .mif-graph-edge { stroke-width: calc(1.6px * var(--mif-graph-scale)); opacity: 0.8; }
 .mif-graph-fill { stroke: none; }
 .mif-graph-node { cursor: pointer; }
-.mif-graph-node circle { r: calc(6px * var(--mif-graph-scale)); stroke: var(--background-primary); stroke-width: calc(1.5px * var(--mif-graph-scale)); fill: var(--text-muted); }
-.mif-graph-node circle.is-center { r: calc(9px * var(--mif-graph-scale)); }
+.mif-graph-node circle { r: calc(var(--mif-graph-size, 6) * 1px * var(--mif-graph-scale)); stroke: var(--background-primary); stroke-width: calc(1.5px * var(--mif-graph-scale)); fill: var(--text-muted); }
+.mif-graph-node circle.is-center { r: calc(11px * var(--mif-graph-scale)); }
 /* Invisible hit area; more specific than the type / centre colours below. */
 .mif-graph .mif-graph-node circle.mif-graph-hit { r: calc(14px * var(--mif-graph-scale)); fill: transparent; stroke: none; }
 .mif-graph-node.mif-graph-semantic circle { fill: var(--mif-machine); }
@@ -247,3 +247,21 @@
 /* Undo of bulk relationship changes. */
 .mif-gap-undo { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--size-4-2); padding: var(--size-4-1) 0; background: var(--background-secondary); }
 .mif-undo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-3); padding: var(--size-4-2) 0; border-top: 1px solid var(--background-modifier-border); }
+
+/* Graph: what is pointed at or looked for stands out, and a crowd keeps its labels to itself. */
+.mif-graph-node:not(.is-labelled) text { display: none; }
+.mif-graph-node.is-near text, .mif-graph-node.is-found text, .mif-graph-node:hover text { display: inline; }
+.mif-graph-edge { opacity: 0.45; }
+.mif-graph.is-focused .mif-graph-edge:not(.is-near) { opacity: 0.06; }
+.mif-graph.is-focused .mif-graph-edge.is-near { opacity: 1; }
+.mif-graph.is-focused .mif-graph-node:not(.is-near), .mif-graph.is-searching:not(.is-focused) .mif-graph-node:not(.is-found) { opacity: 0.2; }
+.mif-graph-node:focus-visible { outline: none; }
+.mif-graph-node:focus-visible circle.mif-graph-dot { stroke: var(--text-accent); stroke-width: calc(3px * var(--mif-graph-scale)); }
+
+/* Around a note: labels on their own spokes, and only the spokes until something is pointed at. */
+.mif-graph.is-radial .mif-graph-node text { font-size: calc(11px * var(--mif-graph-scale)); transform: rotate(var(--mif-graph-turn, 0deg)) translate(calc(9px * var(--mif-graph-scale)), calc(4px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-node text.is-left { text-anchor: end; transform: rotate(var(--mif-graph-turn, 0deg)) translate(calc(-9px * var(--mif-graph-scale)), calc(4px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-node.is-center text { font-weight: var(--font-semibold); text-anchor: middle; transform: translate(0, calc(26px * var(--mif-graph-scale))); }
+.mif-graph.is-radial .mif-graph-edge.is-cross { display: none; }
+.mif-graph.is-radial.is-focused .mif-graph-edge.is-cross.is-near { display: inline; }
+.mif-graph.is-radial .mif-graph-edge { opacity: 0.6; }

@@ -233,8 +233,12 @@ const sortedPairs = (pairs: Array<[string, string]>) => [...pairs].sort((a, b) =
  * reports (membership-based, so duplicates are listed once per occurrence).
  */
 export function mirrorDrift(fm: Frontmatter, body: string): MirrorDrift | null {
-  const f = sortedPairs(frontmatterRelationships(fm).map((r) => [r.type, r.target] as [string, string]));
-  const b = sortedPairs(bodyRelationships(body).map((r) => [r.type, r.target] as [string, string]));
+  const inFm = frontmatterRelationships(fm).map((r) => [r.type, r.target] as [string, string]);
+  const inBody = bodyRelationships(body).map((r) => [r.type, r.target] as [string, string]);
+  // Nearly always the same, in the same order: sorting hundreds of lines is then for nothing.
+  if (inFm.length === inBody.length && inFm.every((p, i) => p[0] === inBody[i]![0] && p[1] === inBody[i]![1])) return null;
+  const f = sortedPairs(inFm);
+  const b = sortedPairs(inBody);
   if (f.length === b.length && f.every((p, i) => pairKey(p) === pairKey(b[i]!))) return null;
   const bKeys = new Set(b.map(pairKey));
   const fKeys = new Set(f.map(pairKey));
