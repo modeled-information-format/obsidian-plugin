@@ -173,6 +173,8 @@ export class MifManager extends Events {
   private readonly pendingEmbeddings = new Map<string, Record<string, unknown>>();
   /** Text of each file the plugin last wrote, to ignore its own modify events. */
   private readonly ownWrites = new Map<string, string>();
+  /** How long the last rebuild of the indexes took, in ms. */
+  private rebuildTook = 0;
   private indexTimer = 0;
   private renameBatch?: RenameBatch;
 
@@ -548,12 +550,14 @@ export class MifManager extends Events {
 
   private scheduleIndex(): void {
     window.clearTimeout(this.indexTimer);
-    this.indexTimer = window.setTimeout(() => this.rebuildIndexes(), 150);
+    // In a large bundle a rebuild takes seconds, and something may change all the time (a background ingest): it never takes more than a share of the time.
+    this.indexTimer = window.setTimeout(() => this.rebuildIndexes(), Math.max(150, this.rebuildTook * 4));
   }
 
   /** Rebuild every bundle's relationship index and its bundle-wide checks. */
   rebuildIndexes(): void {
     window.clearTimeout(this.indexTimer);
+    const started = performance.now();
     const diags = new Map<string, Diagnostic[]>();
     const allFiles = this.app.vault.getFiles();
     for (const info of this.bundles.values()) {
@@ -568,6 +572,7 @@ export class MifManager extends Events {
       for (const [bundlePath, ds] of bundleDiagnostics(info.index)) diags.set(this.toVaultPath(info.root, bundlePath), ds);
     }
     this.bundleDiags = diags;
+    this.rebuildTook = performance.now() - started;
     this.trigger("changed", null);
   }
 
