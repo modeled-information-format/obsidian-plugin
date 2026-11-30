@@ -5,8 +5,8 @@
 import { debounce, ItemView, Modal, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 
 import { problemText, type MifCli } from "./cliBridge";
-import { decided, filterGaps, GAP_BATCH, HISTORY_TYPES, pairKey, type Changes, type Decisions, type GapFacts, type GapFilter, type GapKind, type GapRow } from "./engine";
-import { countOps, GapActions, type Outcome, type PairEdge } from "./gapActions";
+import { COSINE_DECIMALS, decided, filterGaps, GAP_BATCH, HISTORY_TYPES, pairKey, type Changes, type Decisions, type GapFacts, type GapFilter, type GapKind, type GapRow } from "./engine";
+import { countOps, GapActions, mostOps, type Outcome, type PairEdge } from "./gapActions";
 import type { HistoryEntry } from "./gapHistory";
 import type { MifManager } from "./manager";
 import { ConfirmModal, ReportModal } from "./modals";
@@ -200,12 +200,15 @@ export class GapsView extends ItemView {
     }
   }
 
-  private async loadDecisions() {
+  /** Whether they could be read. */
+  private async loadDecisions(): Promise<boolean> {
     try {
       this.decisions = await this.acts.decisions(this.root ?? "");
+      return true;
     } catch (err) {
       this.decisions = new Map();
       new Notice(`MIF: ${(err as Error).message}`, 10_000);
+      return false;
     }
   }
 
@@ -360,6 +363,7 @@ export class GapsView extends ItemView {
     const bar = el.createDiv({ cls: "mif-gap-bar" });
     const said = bar.createSpan({ cls: "mif-muted" });
     const buttons = this.actions(bar, kind);
+    if (kind === "unlinked") this.addAll(bar, state);
     const next = state.rows.slice(0, GAP_BATCH);
     const all = this.check(bar, `Select the first ${GAP_BATCH}`, false, (on) => {
       state.selected = new Set(on ? next.map(keyOf) : []);
@@ -373,7 +377,7 @@ export class GapsView extends ItemView {
       all.checked = n > 0 && n === next.length;
       for (const b of buttons) b.disabled = this.busy || n === 0;
     };
-    if (!state.rows.length) el.createEl("p", { cls: "mif-muted", text: this.report[kind].length ? "None match." : "None." });
+    if (!state.rows.length) el.createEl("p", { cls: "mif-muted", text: this.report[kind].length ? this.noneMatch(kind, drop) : "None." });
     const rows = el.createDiv();
     const more = el.createEl("button");
     let drawn = 0;
@@ -390,6 +394,17 @@ export class GapsView extends ItemView {
     update();
   }
 
+  /** Why a list is empty: when only the threshold empties it, the score that comes nearest. */
+  private noneMatch(kind: GapKind, drop: (r: GapRow) => boolean): string {
+    const { filter } = this.lists[kind];
+    const end = kind === "unlinked" ? "min" : "max";
+    if (filter[end] === undefined) return "None match.";
+    const rest = filterGaps(this.report![kind], { ...filter, [end]: undefined }, this.facts, drop);
+    if (!rest.length) return "None match.";
+    const near = rest.reduce((n, r) => (kind === "unlinked" ? Math.max(n, r.cosine) : Math.min(n, r.cosine)), rest[0]!.cosine);
+    return `None match. The ${kind === "unlinked" ? "highest" : "lowest"} score of the ${plural(rest.length, "other pair")} is ${near}.`;
+  }
+
   private row(el: HTMLElement, kind: GapKind, r: GapRow, changed: () => void): HTMLInputElement {
     const state = this.lists[kind];
     const key = keyOf(r);
@@ -403,7 +418,7 @@ export class GapsView extends ItemView {
       else state.selected.delete(key);
       changed();
     }, "mif-gap-pick");
-    el.createSpan({ cls: "mif-muted", text: r.cosine.toFixed(2) });
+    el.createSpan({ cls: "mif-muted", text: r.cosine.toFixed(COSINE_DECIMALS), attr: { title: `Cosine ${r.cosine}` } });
     for (const [path, id] of [[r.aPath, r.a], [r.bPath, r.b]] as const) {
       const a = el.createEl("a", { text: this.name(path, id), href: "#" });
       a.onclick = (e) => {
@@ -494,12 +509,36 @@ export class GapsView extends ItemView {
     this.render();
   }
 
-  private chooseAdd(rows: GapRow[]) {
+  /** The pairs at or above the threshold that the filters keep, however many. Never one decided to be not related, shown or not. */
+  private allRows(): GapRow[] {
+    const { filter } = this.lists.unlinked;
+    if (!this.report || filter.min === undefined) return [];
+    return filterGaps(this.report.unlinked, filter, this.facts, (r) => decided(this.decisions, "unlinked", r));
+  }
+
+  /** Offered only with a threshold: without one it would relate everything the report holds. */
+  private addAll(bar: HTMLElement, state: ListState) {
+    const { min } = state.filter;
+    const n = min === undefined ? 0 : state.rows.filter((r) => !decided(this.decisions, "unlinked", r)).length;
+    const b = bar.createEl("button", { text: min === undefined ? "Add to all…" : `Add to all ${n} at or above ${min}…` });
+    b.disabled = this.busy || n === 0;
+    if (min === undefined) b.setAttr("title", "Give a threshold first.");
+    // Decisions are read again: an agent may have made some since the list was drawn.
+    b.onclick = () => void this.loadDecisions().then((ok) => {
+      if (ok) this.chooseAdd(this.allRows(), min);
+    });
+  }
+
+  private chooseAdd(rows: GapRow[], threshold?: number) {
     const root = this.root;
     if (!rows.length || root === undefined) return;
     const types = this.acts.bothWays(root);
     new ChooseModal(this.app, `Relate ${plural(rows.length, "pair")}`, ["The relationship is declared on both notes of each pair, so only types that read the same from both ends are offered. For another type, use Add relationship on one pair."], "Type", types, "Continue", (type) => {
-      this.confirm(`Add ${type} relationships`, this.acts.planAdd(root, rows, type), "unlinked", rows, "added");
+      const plan = this.acts.planAdd(root, rows, type);
+      const more = threshold === undefined ? [] : [
+        `This is every pair at or above ${threshold} that your other filters keep, except those marked not related. The note that gains most gains ${plural(mostOps(plan), "relationship")}.`,
+      ];
+      this.confirm(`Add ${type} relationships`, plan, "unlinked", rows, "added", more);
     }).open();
   }
 
@@ -519,7 +558,7 @@ export class GapsView extends ItemView {
   }
 
   /** Say what a plan changes, then make it. */
-  private confirm(title: string, plan: Changes, kind: GapKind, rows: GapRow[], verb: string) {
+  private confirm(title: string, plan: Changes, kind: GapKind, rows: GapRow[], verb: string, more: string[] = []) {
     const n = countOps(plan);
     if (!n) {
       new ReportModal(this.app, title, ["Nothing to change: the pairs have changed since the comparison, or hold only relationships that record history. Compare again to bring the list up to date."]).open();
@@ -528,7 +567,7 @@ export class GapsView extends ItemView {
     new ConfirmModal(
       this.app,
       title,
-      [`${plural(n, "relationship")} in ${plural(plan.size, "note")} will be ${verb}, for ${plural(rows.length, "pair")}.`, "A note that is being edited is left as it is. Similarity is a prompt to look: it does not show that two concepts are related, or that a relationship is wrong.", "You can undo this from Undo history, also after a restart."],
+      [`${plural(n, "relationship")} in ${plural(plan.size, "note")} will be ${verb}, for ${plural(rows.length, "pair")}.`, ...more, "A note that is being edited is left as it is. Similarity is a prompt to look: it does not show that two concepts are related, or that a relationship is wrong.", "You can undo this from Undo history, also after a restart."],
       title,
       async () => void this.make(plan, kind, rows, verb),
     ).open();

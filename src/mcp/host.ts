@@ -107,6 +107,8 @@ export interface GapRequest {
   entityType?: string;
   sameType?: boolean;
   query?: string;
+  /** relate only: every pair that matches, not a page of them. Needs `min`. */
+  all?: boolean;
   /** Only these pairs, by vault path. */
   pairs?: Array<[string, string]>;
   limit: number;
@@ -120,9 +122,13 @@ export interface GapPlanView {
   request: GapRequest;
   /** Pairs that match the request in all; `pairs` is the page of them this plan covers. */
   matching: number;
+  /** How many pairs the plan covers; `pairs` lists them, or the first of them when it covers them all. */
+  covers: number;
   pairs: GapPairView[];
   relationships: number;
   notes: number;
+  /** The most relationships any one note gets or loses. */
+  most: number;
 }
 
 export interface GapOutcome {
@@ -350,7 +356,7 @@ export interface McpHost {
   /** Whether a bundle declares the relationship type, or MIF does. */
   declares(type: string): boolean;
   /** Make a plan's changes, once. */
-  applyGaps(plan: string, author: Author): Promise<GapOutcome | Refused>;
+  applyGaps(plan: string, author: Author, progress?: (done: number, total: number) => void): Promise<GapOutcome | Refused>;
   /** `carried`: for a superseding concept, how many relationships it took over from the one it replaces. */
   createConcept(input: NewConceptInput, author: Author): Promise<({ concept: ConceptRef; carried: number } & Repointed) | Refused>;
   addRelationship(path: string, rel: RelationshipWrite, author: Author): Promise<{ concept: ConceptRef } | Refused>;

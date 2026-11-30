@@ -147,7 +147,13 @@ export class GapActions {
   planAdd(root: string, rows: readonly GapRow[], type: string): Changes {
     if (!this.bothWays(root).includes(type)) throw new Error(`${type} does not read the same from both ends, so it cannot be declared on both notes.`);
     const out: Changes = new Map();
-    const put = (from: string, to: string) => out.set(from, [...(out.get(from) ?? []), { op: "add", type, target: `/${linkTarget(this.manager.toBundlePath(root, to))}` }]);
+    // Added to in place: a plan for every pair of a large report can put thousands on one note.
+    const put = (from: string, to: string) => {
+      const op: RelationshipOp = { op: "add", type, target: `/${linkTarget(this.manager.toBundlePath(root, to))}` };
+      const ops = out.get(from);
+      if (ops) ops.push(op);
+      else out.set(from, [op]);
+    };
     for (const r of rows) {
       if (!r.aPath || !r.bPath || r.aPath === r.bPath || this.edges(r).length) continue;
       put(r.aPath, r.bPath);
@@ -323,5 +329,8 @@ export class GapActions {
     return { done: out.changed.length, what: "notes", skipped: out.skipped, more: wait.size > 0 };
   }
 }
+
+/** The most changes any one note gets. */
+export const mostOps = (c: Changes): number => [...c.values()].reduce((n, ops) => Math.max(n, ops.length), 0);
 
 export const countOps = (c: Changes): number => [...c.values()].reduce((n, ops) => n + ops.length, 0);

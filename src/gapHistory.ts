@@ -38,7 +38,7 @@ export interface History {
 }
 
 /** Actions kept; the oldest goes when another is made. */
-export const HISTORY_KEPT = 20;
+export const HISTORY_KEPT = 200;
 
 const newest = (a: HistoryEntry, b: HistoryEntry) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
 
