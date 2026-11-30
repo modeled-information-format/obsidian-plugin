@@ -88,12 +88,12 @@ export function titledConceptPath(folder: string, title: string, exists: (p: str
  * a `supersedes` relationship (relative target) mirrored in its body.
  * Paths are bundle paths.
  */
-export function supersedingConceptText(old: { path: string; frontmatter: Frontmatter }, next: { path: string; id: string; now: Date; title: string }): string {
+export function supersedingConceptText(old: { path: string; frontmatter: Frontmatter }, next: { path: string; id: string; now: Date; title: string; target?: string }): string {
   const fm = old.frontmatter;
   const type = (["semantic", "episodic", "procedural"] as const).find((t) => t === fm.type) ?? "semantic";
   const oldTitle = typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : old.path.split("/").pop()!.replace(/\.md$/, "");
   const stamp = isoSeconds(next.now);
   let text = newConceptText({ type, title: next.title, namespace: typeof fm.namespace === "string" ? fm.namespace : undefined, id: next.id, created: next.now });
   text = updateFrontmatter(text, { modified: stamp, temporal: { recordedAt: stamp, validFrom: stamp } });
-  return addRelationship(text, { type: "supersedes", target: relativeTarget(next.path, old.path) }, () => oldTitle);
+  return addRelationship(text, { type: "supersedes", target: next.target ?? relativeTarget(next.path, old.path) }, () => oldTitle);
 }

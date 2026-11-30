@@ -235,6 +235,83 @@ describe("changing notes", () => {
   });
 });
 
+describe("how targets are written", () => {
+  const n = (i: number, targets: string[] = []) => note(i, targets.length ? `relationships:\n${targets.map((t) => `  - type: uses\n    target: ${t}\n`).join("")}` : "");
+  const pair = (a: string, b: string, i: number, j: number): GapRow => ({ ...row(i, j), aPath: a, bPath: b });
+  const targets = (t: string) => [...t.matchAll(/type: relates-to\n\s+target: (\S+)/g)].map((m) => m[1]);
+  const add = async (notes: Record<string, string>, a: string, b: string, i: number, j: number) => {
+    const v = await vault(notes);
+    const r = await v.acts.apply(v.acts.planAdd("", [pair(a, b, i, j)], "relates-to"), { record: { root: "", by: "user", label: () => "x" } });
+    expect(r.skipped).toEqual([]);
+    return { ...v, entry: r.entry!, got: [targets(await v.text(a)), targets(await v.text(b))] };
+  };
+  const kit = { "x/a.md": n(1, ["../y/c.md"]), "x/b.md": n(2, ["a.md"]), "y/c.md": n(3), "d.md": n(4) };
+
+  it("is relative in a bundle that writes them so, from each note's own folder", async () => {
+    const v = await add(kit, "x/b.md", "y/c.md", 2, 3);
+    expect(v.got).toEqual([["../y/c.md"], ["../x/b.md"]]);
+    expect(await v.text("x/b.md")).toContain("- relates-to [Example 3](../y/c.md)");
+    expect((await add(kit, "x/a.md", "d.md", 1, 4)).got).toEqual([["../d.md"], ["x/a.md"]]);
+  });
+
+  it("resolves to the very notes, so the pair is not offered or added again", async () => {
+    const v = await add(kit, "x/b.md", "y/c.md", 2, 3);
+    expect(v.acts.edges(pair("x/b.md", "y/c.md", 2, 3))).toHaveLength(2);
+    expect(v.acts.planAdd("", [pair("x/b.md", "y/c.md", 2, 3)], "relates-to").size).toBe(0);
+  });
+
+  it("is undone to the very text", async () => {
+    const v = await add(kit, "x/b.md", "y/c.md", 2, 3);
+    await v.acts.undo("", v.entry);
+    for (const p of ["x/b.md", "y/c.md"] as const) expect((await v.text(p)).replace(/^modified: .*\n/m, "")).toBe(kit[p]);
+  });
+
+  it("is bundle-absolute in a bundle that writes them so, and in one that has none", async () => {
+    expect((await add({ "x/a.md": n(1, ["/y/c.md"]), "x/b.md": n(2), "y/c.md": n(3) }, "x/b.md", "y/c.md", 2, 3)).got).toEqual([["/y/c.md"], ["/x/b.md"]]);
+    expect((await add({ "a.md": n(1), "b.md": n(2) }, "a.md", "b.md", 1, 2)).got).toEqual([["/b.md"], ["/a.md"]]);
+  });
+
+  it("is as the note's own are before the bundle's, and the bundle's where a note has as many of each", async () => {
+    const bundle = { "x/a.md": n(1, ["b.md", "c.md"]), "x/b.md": n(2, ["/x/a.md"]), "x/c.md": n(3, ["a.md", "/x/b.md"]), "x/d.md": n(4) };
+    expect((await add(bundle, "x/b.md", "x/d.md", 2, 4)).got).toEqual([["/x/d.md"], ["b.md"]]);
+    expect((await add(bundle, "x/c.md", "x/d.md", 3, 4)).got).toEqual([["d.md"], ["c.md"]]);
+  });
+
+  it("is not thrown off by a few written the other way, such as by an earlier version", async () => {
+    const bundle = { "x/a.md": n(1, ["b.md", "c.md", "/x/d.md"]), "x/b.md": n(2, ["/x/c.md"]), "x/c.md": n(3, ["a.md", "b.md"]), "x/d.md": n(4, ["a.md"]) };
+    expect((await add(bundle, "x/a.md", "x/b.md", 1, 2)).got[0]).toEqual([]);
+    const w = await vault({ ...bundle, "x/e.md": note(1).replace(/id: .*/, "id: c0000000-0000-4000-8000-000000000005") });
+    await w.acts.apply(w.acts.planAdd("", [pair("x/a.md", "x/e.md", 1, 5)], "relates-to"));
+    expect([targets(await w.text("x/a.md")), targets(await w.text("x/e.md"))]).toEqual([["e.md"], ["a.md"]]);
+  });
+
+  it("is the bundle's where nine in ten agree, also in a note whose only targets were written the other way", async () => {
+    const id = (i: number) => `c0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const many = (n: number, odd: string[]) => Object.fromEntries([...Array.from({ length: n }, (_, i) => [`x/m${i}.md`, note(1, `relationships:\n  - type: uses\n    target: m${(i + 1) % n}.md\n`).replace(/id: .*/, `id: ${id(100 + i)}`)]), ["x/odd.md", note(2, `relationships:\n${odd.map((t) => `  - type: uses\n    target: ${t}\n`).join("")}`)]]);
+    const { targetStyle } = await import("../src/engine");
+    const style = async (n: number, odd: string[]) => targetStyle((await vault(many(n, odd))).manager.indexOfRoot("")!, "x/odd.md");
+    expect(await style(30, ["/x/m1.md", "/x/m2.md"])).toBe("relative");
+    // Three in four is a preference, not a rule: the note's own goes first.
+    expect(await style(30, Array.from({ length: 10 }, (_, i) => `/x/m${i}.md`))).toBe("path");
+    // And a handful of targets is too few to go by.
+    expect(await style(10, ["/x/m1.md"])).toBe("path");
+  });
+
+  it("counts paths only, and encodes what a link needs encoded", async () => {
+    const bundle = { "x/a.md": n(1, ["urn:mif:c0000000-0000-4000-8000-000000000002", "https://example.test/x.md", "a%20b.md"]), "x/a b.md": n(2) , "y/c (1).md": n(3) };
+    expect((await add(bundle, "x/a b.md", "y/c (1).md", 2, 3)).got).toEqual([["../y/c%20%281%29.md"], ["../x/a%20b.md"]]);
+  });
+
+  it("falls back to bundle-absolute where a relative name would be read as something else", async () => {
+    const { styledTarget } = await import("../src/engine");
+    const { manager } = await vault({ "x/a.md": n(1, ["b.md"]), "x/b.md": n(2) });
+    const index = manager.indexOfRoot("")!;
+    expect(styledTarget(index, "x/b.md", "x/plain.md")).toBe("plain.md");
+    expect(styledTarget(index, "x/b.md", "x/urn:odd.md")).toBe("/x/urn:odd.md");
+    expect(styledTarget(index, "x/b.md", "x/mailto:me.md")).toBe("/x/mailto:me.md");
+  });
+});
+
 describe("undo history", () => {
   const record = { root: "", by: "user", label: (n: number, notes: number) => `${n} in ${notes}` };
   const bare = (s: string) => s.replace(/^modified: .*\n/m, "");

@@ -3,7 +3,7 @@
 import { FileSystemAdapter, MarkdownRenderChild, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { COMMAND_ACTIONS, compressionState, hasCitationSection, newConceptText, promoteToConcept, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { COMMAND_ACTIONS, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -908,7 +908,7 @@ export default class MifPlugin extends Plugin {
           style: edge.target.startsWith("urn:") ? "id" : edge.target.startsWith("/") ? "path" : "relative",
           strength: edge.strength,
         }
-      : { type: "relates-to", style: "path", ...(targetVaultPath ? { targetPath: this.manager.toBundlePath(info.root, targetVaultPath) } : {}) };
+      : { type: "relates-to", style: targetStyle(bundleIndex, bundlePath), ...(targetVaultPath ? { targetPath: this.manager.toBundlePath(info.root, targetVaultPath) } : {}) };
     const types = [...info.registry.types.values()];
     const concepts = [...bundleIndex.concepts.values()].sort((a, b) => a.path.localeCompare(b.path));
     new RelationshipModal(this.app, types, concepts, bundlePath, draft, async (type, target, strength) => {

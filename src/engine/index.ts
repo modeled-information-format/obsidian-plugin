@@ -48,7 +48,11 @@ export {
   type Registry,
   type RelType,
 } from "./relationships";
-export { buildIndex, bundleDiagnostics, titleForTarget, titleOf, toBundleConcept, type BundleConcept, type BundleIndex, type Edge } from "./bundle";
+export { buildIndex, bundleDiagnostics, titleForTarget, titleOf, toBundleConcept, type BundleConcept, type BundleIndex, type Edge,
+  styledTarget,
+  targetStyle,
+  type TargetStyle,
+} from "./bundle";
 export { legacySigns, migrateConcept, migratedPath, type LegacySigns } from "./migrate";
 export {
   chainTraits,

@@ -1184,6 +1184,23 @@ describe("writes", () => {
     await c.close();
   });
 
+  it("writes a target as the note and the bundle write theirs", async () => {
+    const v = await on();
+    // The fixtures write them bundle-absolute; make this one a bundle that writes them relative.
+    for (const [path, text] of [...v.mem.texts]) v.mem.texts.set(path, text.replace(/(target: |\]\()\/(semantic|episodic|procedural)\//g, "$1../$2/"));
+    await v.manager.scanAll();
+    const c = await connect(v);
+    expect((await c.call("mif_vault_write_relationship", { operation: "add", from: INCIDENT_PATH, type: "uses", target: RUNBOOK_PATH })).isError).toBeFalsy();
+    expect(v.mem.texts.get(INCIDENT_PATH)).toMatch(new RegExp(`type: uses\\n\\s+target: \\.\\./${RUNBOOK_PATH.replace(".", "\\.")}`));
+    await c.call("mif_vault_write_concept", { operation: "create", title: "In Style", type: "semantic", body: "x", relationships: [{ type: "relates-to", target: RUNBOOK_PATH }] });
+    expect(v.mem.texts.get("semantic/In-Style.md")).toContain(`target: ../${RUNBOOK_PATH}`);
+    // Found by the path it names, however it is written: it is not added twice, and can be removed.
+    expect(textOf(await c.call("mif_vault_write_relationship", { operation: "add", from: INCIDENT_PATH, type: "uses", target: RUNBOOK_PATH }))).toContain("already declares");
+    expect((await c.call("mif_vault_write_relationship", { operation: "remove", from: INCIDENT_PATH, type: "uses", target: RUNBOOK_PATH, confirm: true })).isError).toBeFalsy();
+    expect(v.mem.texts.get(INCIDENT_PATH)).not.toContain("type: uses");
+    await c.close();
+  });
+
   describe("resolving gaps", () => {
     const TOOL = WRITE_TOOL_NAMES[5];
     // The fake neighbours make RUNBOOK similar (0.8) to the others; INCIDENT scores 0.4.
