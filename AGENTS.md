@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-11-25T18:53:07Z
+modified: 2026-11-30T03:31:09Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -122,9 +122,8 @@ npm run install-vault            # copy the build into test-vault for manual tes
 
 Before calling a change done, run lint, typecheck, the full test suite,
 build, `check:mobile`, and `check:docs`, and report their actual results.
-Do not report "lint clean" without running `npm run lint`. Lint has three
-known warnings in `src/main.ts` (the settings tab's declarative-settings API);
-report any others.
+Do not report "lint clean" without running `npm run lint`. Lint has no known
+warnings; report any.
 
 - ESLint lives in `tools/lint/` with its own TypeScript 5, because the
   build uses TypeScript 7, which has no JavaScript API for ESLint to load.

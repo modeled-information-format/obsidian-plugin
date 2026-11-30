@@ -262,5 +262,10 @@ export class Setting {
     return self as Setting;
   }
 }
-export class PluginSettingTab {}
+export class PluginSettingTab {
+  containerEl = typeof document === "undefined" ? (undefined as never) : document.createElement("div");
+  constructor(public app: unknown, plugin: unknown) {
+    void plugin;
+  }
+}
 export class Plugin {}
