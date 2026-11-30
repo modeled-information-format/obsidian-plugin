@@ -13,6 +13,7 @@
 import { acceptedContent, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, inputRequired, inputResponse, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Author, ConceptRef, ConceptView, GapPlanView, McpHost, Refused, Repointed } from "./host";
+import { clientOf, USER_AGENT_HEADER } from "./guard";
 import { fail, finish, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, typedInFull, unquote, withLinks, type ToolResult } from "./tools";
 
 /** The write tools, in the order `tools/list` returns them after the read tools. */
@@ -55,7 +56,12 @@ const envelope = (ctx: ServerContext): Record<string, unknown> => ctx.mcpReq.env
 /** The client as it names itself on the request. Self-reported: recorded for attribution, never used to decide anything. */
 export function authorOf(ctx: ServerContext): Author {
   const info = envelope(ctx)[CLIENT_INFO_META_KEY] as { name?: unknown; version?: unknown } | undefined;
-  const name = typeof info?.name === "string" && info.name.trim() ? info.name.trim().slice(0, 80) : "unknown-client";
+  if (typeof info?.name !== "string" || !info.name.trim()) {
+    // A client of an earlier protocol names itself only when it connects, and nothing is kept between requests.
+    const sent = clientOf(ctx.http?.req?.headers.get(USER_AGENT_HEADER));
+    return sent ? { agent: sent.name, ...(sent.version ? { agent_version: sent.version } : {}) } : { agent: "unknown-client" };
+  }
+  const name = info.name.trim().slice(0, 80);
   return { agent: name, ...(typeof info?.version === "string" && info.version ? { agent_version: info.version.slice(0, 40) } : {}) };
 }
 
