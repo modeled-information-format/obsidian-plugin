@@ -300,11 +300,24 @@ export class OntologyModal extends Modal {
   }
 }
 
+/** The spec of the tab view being constructed: ItemView's constructor calls getDisplayText() before the subclass can set a field. */
+let constructing: Spec | undefined;
+
 export class OntologyTabView extends ItemView {
   readonly surface: Surface;
-  constructor(leaf: WorkspaceLeaf, private readonly spec: Spec, host: OntologyViewsHost, controls: OntologyViewsControls) {
-    super(leaf);
+  private readonly specOf: Spec;
+  constructor(leaf: WorkspaceLeaf, spec: Spec, host: OntologyViewsHost, controls: OntologyViewsControls) {
+    constructing = spec;
+    try {
+      super(leaf);
+    } finally {
+      constructing = undefined;
+    }
+    this.specOf = spec;
     this.surface = new TabSurface(spec, host, controls, this);
+  }
+  private get spec(): Spec {
+    return this.specOf ?? constructing!; // specOf is unset while ItemView's constructor runs
   }
   override getViewType() {
     return this.spec.type;

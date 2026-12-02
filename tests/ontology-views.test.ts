@@ -150,6 +150,38 @@ describe("ontology views", () => {
     assert.match(s, /T_capability \.\.> T_role : owned-by unused/);
     assert.match(s, /T_meeting \.\.> T_phase : nested-in 3, not declared/);
   });
+  it("mermaid labels write a prefixed relationship name and quotes as entity codes", () => {
+    const q = JSON.parse(JSON.stringify(p));
+    q.relationships.push({ name: "farm:purchased-from", ontology: "example", from: ["capability"], to: ["role"] });
+    q.pairs.push({ from: "capability", rel: "farm:purchased-from", to: "role", count: 5, kitCount: 5, declared: true });
+    q.types.push({ ...q.types.find((t: { name: string }) => t.name === "role"), name: 'say"what', count: { kit: 1, notes: 0, entities: 0, total: 1 } });
+    const ov = V.mermaidOverview(q, { scope: "all" }).mermaid, one = V.mermaidOntology(q, "example", { scope: "all" });
+    for (const s of [ov, one]) {
+      assert.match(s, / : farm#58;purchased-from 5/);
+      for (const line of s.split("\n").filter((l: string) => / -->| \.\.>/.test(l))) assert.equal(line.split(":").length, 2, line);
+    }
+    assert.match(one, /class T_say_what\["say#quot;what/);
+  });
+  it("counts a prefixed relationship name toward its declaration in the per-ontology diagram, the type card, and the Lens", () => {
+    const q = JSON.parse(JSON.stringify(p));
+    q.pairs.push({ from: "capability", rel: "ex:owned-by", to: "role", count: 3, kitCount: 3, declared: true });
+    assert.match(V.mermaidOntology(q, "example", { scope: "all" }), /T_capability --> T_role : owned-by 3/);
+    assert.doesNotMatch(V.typeCard(q, "capability"), /owned-by<\/b>.*?unused/s);
+    const nb = V.neighborhood(q, "capability").neighbors.find((n: { type: string }) => n.type === "role");
+    assert.deepEqual(nb!.rels.map((r: { rel: string; count: number }) => [r.rel, r.count]), [["owned-by", 3]]);
+  });
+  it("per-ontology diagrams draw only the pairs in use of a relationship in use, and name the rest", () => {
+    const q = JSON.parse(JSON.stringify(p));
+    q.types.push(...["a", "b", "c"].map((name) => ({ ...q.types.find((t: { name: string }) => t.name === "role"), name })));
+    q.relationships.push({ name: "concerns", ontology: "example", from: ["a", "b"], to: ["c", "role"] });
+    let s = V.mermaidOntology(q, "example", { scope: "all" });
+    assert.doesNotMatch(s, /concerns/);
+    assert.match(V.diagramsMarkdown(q, { scope: "all" }), /Declared with no link in use, not drawn: concerns \(4 pairs\)\./);
+    q.pairs.push({ from: "a", rel: "concerns", to: "c", count: 2, kitCount: 2, declared: true });
+    s = V.mermaidOntology(q, "example", { scope: "all" });
+    assert.match(s, /T_a --> T_c : concerns 2/); assert.equal((s.match(/concerns/g) || []).length, 1);
+    assert.match(V.diagramsMarkdown(q, { scope: "all" }), /Declared pairs not in use, not drawn: concerns 3\./);
+  });
   it("diagrams markdown has the overview and a section per ontology with types", () => {
     const s = V.diagramsMarkdown(p, { scope: "kit" });
     assert.match(s, /^### Overview/m); assert.match(s, /^### example 1\.2\.0/m); assert.match(s, /^### base /m);

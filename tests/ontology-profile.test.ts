@@ -159,6 +159,13 @@ describe("the chain", () => {
     expect(declaredLink(s, "unheard-of", "meeting", "phase")).toBeNull();
   });
 
+  it("reads a prefixed relationship name as the declaration after the prefix", () => {
+    const s = chainSchema("example", corpus);
+    expect(declaredLink(s, "ex:binds", "rule", "capability")).toBe(true);
+    expect(declaredLink(s, "ex:binds", "meeting", "capability")).toBe(false);
+    expect(declaredLink(s, "ex:unheard-of", "rule", "capability")).toBeNull();
+  });
+
   it("admits a subtype wherever its supertype is allowed", () => {
     expect(declaredLink(chainSchema("example", corpus), "binds", "law", "capability")).toBe(true);
   });

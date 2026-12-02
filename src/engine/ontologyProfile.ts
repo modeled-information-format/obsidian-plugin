@@ -183,8 +183,20 @@ export function supertypes(schema: ChainSchema, type: string): string[] {
 const admits = (schema: ChainSchema, allowed: string[], type: string) => allowed.includes("*") || supertypes(schema, type).some((t) => allowed.includes(t));
 
 /** Whether the chain allows a relationship of this type from one type to another; null when no ontology declares it. */
+/**
+ * The chain's declaration of a link's relationship type: under its own name, or
+ * under the name after a namespace prefix (a bundle that writes
+ * farm:purchased-from for the ontology's purchased-from).
+ */
+export function relationshipDecl(schema: ChainSchema, rel: string) {
+  const own = schema.rels.get(rel);
+  if (own) return own;
+  const i = rel.indexOf(":");
+  return i > 0 ? schema.rels.get(rel.slice(i + 1)) : undefined;
+}
+
 export function declaredLink(schema: ChainSchema, rel: string, from: string, to: string): boolean | null {
-  const d = schema.rels.get(rel);
+  const d = relationshipDecl(schema, rel);
   if (!d) return null;
   return admits(schema, d.from, from) && admits(schema, d.to, to);
 }
@@ -444,7 +456,7 @@ function profileGaps(
   // may be extended and can name both types, else a fix.
   for (const l of links) {
     if (l.to === UNTYPED || declaredLink(schema, l.rel, l.from, l.to) !== false) continue;
-    const owner = schema.rels.get(l.rel)!.ontology;
+    const owner = relationshipDecl(schema, l.rel)!.ontology;
     const sees = extendable.has(owner) && (() => {
       const v = visibleTypes(owner, input.corpus);
       return v.has(l.from) && v.has(l.to);

@@ -233,7 +233,7 @@
       var out = r.from.indexOf(name) >= 0, inn = r.to.indexOf(name) >= 0 && r.from.indexOf("*") < 0;
       if (!out && !inn) return;
       var n = 0;
-      p.pairs.forEach(function (q) { if (q.rel === r.name && (out ? q.from === name : q.to === name)) n += q.count; });
+      p.pairs.forEach(function (q) { if (declName(p, q.rel) === r.name && (out ? q.from === name : q.to === name)) n += q.count; });
       var others = out ? r.to : r.from;
       rows.push({ dir: out ? "→" : "←", rel: r.name, others: others, n: n });
     });
@@ -331,8 +331,8 @@
     });
     p.pairs.forEach(function (q) {
       if (q.rel === "relates-to" || q.to === "(untyped)") return;
-      if (q.from === center) add(q.to, q.rel, "out", q.count, q.declared !== false);
-      else if (q.to === center) add(q.from, q.rel, "in", q.count, q.declared !== false);
+      if (q.from === center) add(q.to, declName(p, q.rel), "out", q.count, q.declared !== false);
+      else if (q.to === center) add(q.from, declName(p, q.rel), "in", q.count, q.declared !== false);
     });
     var list = Object.keys(nb).map(function (k) {
       var e = nb[k]; e.rels.sort(function (a, b) { return b.count - a.count; }); return e;
@@ -459,6 +459,23 @@
   }
   function mid(name) { return "T_" + String(name).replace(/[^A-Za-z0-9]/g, "_"); }
 
+  /** The declared relationship a link's type resolves to: its own name when the chain declares it, else the name after
+   * a namespace prefix (farm:purchased-from resolves to purchased-from) when that is declared, else the name as written. */
+  var declNames = typeof WeakMap === "function" ? new WeakMap() : null;
+  function declName(p, rel) {
+    var names = declNames && declNames.get(p.relationships);
+    if (!names) { names = {}; p.relationships.forEach(function (r) { names[r.name] = 1; }); if (declNames) declNames.set(p.relationships, names); }
+    if (names[rel]) return rel;
+    var i = rel.indexOf(":"), local = i > 0 ? rel.slice(i + 1) : "";
+    return local && names[local] ? local : rel;
+  }
+
+  /** Text for a Mermaid label, with the characters Mermaid reads as syntax written as its entity codes: a colon in a
+   * prefixed name such as farm:purchased-from would otherwise end the label. */
+  function mlab(s) {
+    return String(s).replace(/[:"<>#;]/g, function (c) { return { ":": "#58;", '"': "#quot;", "<": "#lt;", ">": "#gt;", "#": "#35;", ";": "#59;" }[c]; });
+  }
+
   /** Box colors, written into the diagram so it reads the same in every renderer and theme. A type takes the color
    * of the ontology that defines it, assigned in chain order, most derived first; a type no file uses has a dashed
    * outline. opts.palette replaces the list of [fill, outline] pairs. */
@@ -484,7 +501,7 @@
     Object.keys(colors).forEach(function (id) {
       var ts = p.types.filter(function (t) { return t.ontology === id && ti[t.name] === t; });
       var used = ts.filter(function (t) { return sc.files(t); }).length;
-      out.push("    class " + mid("ontology " + id) + '["' + id + " \u00b7 " + used + " of " + ts.length + ' types in use"]');
+      out.push("    class " + mid("ontology " + id) + '["' + mlab(id + " \u00b7 " + used + " of " + ts.length + " types in use") + '"]');
       st.push(mstyle(mid("ontology " + id), id, 1, colors));
     });
     p.ontologies.forEach(function (o) {
@@ -524,7 +541,7 @@
     ids.forEach(function (g) {
       var ms = members[g].sort(function (a, b) { return sc.files(ti[b]) - sc.files(ti[a]) || (a < b ? -1 : 1); });
       var n = ms.reduce(function (s, t) { return s + sc.files(ti[t]); }, 0);
-      out.push("    class " + mid(g) + '["' + ms.join(", ") + " · " + fmt(n) + '"]');
+      out.push("    class " + mid(g) + '["' + mlab(ms.join(", ") + " · " + fmt(n)) + '"]');
       styles.push(mstyle(mid(g), ti[g] ? ti[g].ontology : "", n, colors));
     });
     var agg = {};
@@ -533,7 +550,7 @@
       agg[k] = agg[k] || { from: of[e.from], rel: e.rel, to: of[e.to], declared: e.declared, n: 0 }; agg[k].n += e.n;
     });
     Object.keys(agg).map(function (k) { return agg[k]; }).sort(function (a, b) { return b.n - a.n || (a.rel < b.rel ? -1 : 1); }).forEach(function (e) {
-      out.push("    " + mid(e.from) + (e.declared ? " --> " : " ..> ") + mid(e.to) + " : " + e.rel + " " + fmt(e.n) + (e.declared ? "" : ", not declared"));
+      out.push("    " + mid(e.from) + (e.declared ? " --> " : " ..> ") + mid(e.to) + " : " + mlab(e.rel + " " + fmt(e.n) + (e.declared ? "" : ", not declared")));
     });
     var alone = p.types.filter(function (t) { return sc.files(t) && !of[t.name] && ti[t.name] === t; })
       .sort(function (a, b) { return sc.files(b) - sc.files(a) || (a.name < b.name ? -1 : 1); })
@@ -541,7 +558,27 @@
     return { mermaid: out.concat(styles).join("\n"), alone: alone };
   }
 
-  /** One ontology: every type it defines, and every relationship it defines between named types, labeled with the
+  /** The declared edges a per-ontology diagram draws. A relationship in use draws only its pairs in use; one with no
+   * pair in use draws its pairs dashed, up to three. What is left out is returned so the caption can name it. */
+  function ontologyEdges(p, id, opts) {
+    var sc = scoped(opts && opts.scope), pc = {}, edges = [], hidden = [];
+    p.pairs.forEach(function (q) { var k = q.from + "\u0000" + declName(p, q.rel) + "\u0000" + q.to; pc[k] = (pc[k] || 0) + sc.link(q); });
+    var rels = p.relationships.filter(function (r) { return r.ontology === id; });
+    rels.forEach(function (r) {
+      var all = [];
+      r.from.forEach(function (f) { r.to.forEach(function (t) {
+        if (f === "*" || t === "*") return;
+        all.push({ from: f, rel: r.name, to: t, n: pc[f + "\u0000" + r.name + "\u0000" + t] || 0 });
+      }); });
+      var used = all.filter(function (e) { return e.n; });
+      if (used.length) { edges = edges.concat(used); if (all.length > used.length) hidden.push({ rel: r.name, pairs: all.length - used.length, inUse: true }); }
+      else if (all.length <= 3) edges = edges.concat(all);
+      else hidden.push({ rel: r.name, pairs: all.length, inUse: false });
+    });
+    return { rels: rels, edges: edges, hidden: hidden };
+  }
+
+  /** One ontology: every type it defines, and the relationships it defines between named types (see ontologyEdges), labeled with the
    * links in use or dashed and marked unused, plus links in use with its relationships that it does not declare. A
    * type from another ontology shows that ontology's name. */
   function mermaidOntology(p, id, opts) {
@@ -556,23 +593,17 @@
       nodes[name] = { label: label, n: t ? (ti[name] === t ? sc.files(t) : 0) : sc.files(ti[name]), ontology: t ? id : (ti[name] ? ti[name].ontology : "") }; return mid(name);
     }
     mine.forEach(function (t) { node(t.name); });
-    var pc = {};
-    p.pairs.forEach(function (q) { pc[q.from + "\u0000" + q.rel + "\u0000" + q.to] = q; });
-    var rels = p.relationships.filter(function (r) { return r.ontology === id; }), relNames = {};
-    rels.forEach(function (r) {
-      relNames[r.name] = 1;
-      r.from.forEach(function (f) { r.to.forEach(function (t) {
-        if (f === "*" || t === "*") return;
-        var q = pc[f + "\u0000" + r.name + "\u0000" + t], n = q ? sc.link(q) : 0;
-        lines.push("    " + node(f) + (n ? " --> " : " ..> ") + node(t) + " : " + r.name + " " + (n ? fmt(n) : "unused"));
-      }); });
+    var plan = ontologyEdges(p, id, opts), relNames = {};
+    plan.rels.forEach(function (r) { relNames[r.name] = 1; });
+    plan.edges.forEach(function (e) {
+      lines.push("    " + node(e.from) + (e.n ? " --> " : " ..> ") + node(e.to) + " : " + mlab(e.rel + " " + (e.n ? fmt(e.n) : "unused")));
     });
     p.pairs.forEach(function (q) {
-      if (!relNames[q.rel] || q.declared !== false || q.to === "(untyped)") return;
+      if (!relNames[declName(p, q.rel)] || q.declared !== false || q.to === "(untyped)") return;
       var n = sc.link(q); if (!n) return;
-      lines.push("    " + node(q.from) + " ..> " + node(q.to) + " : " + q.rel + " " + fmt(n) + ", not declared");
+      lines.push("    " + node(q.from) + " ..> " + node(q.to) + " : " + mlab(q.rel + " " + fmt(n) + ", not declared"));
     });
-    Object.keys(nodes).forEach(function (k) { out.push("    class " + mid(k) + '["' + nodes[k].label + '"]'); });
+    Object.keys(nodes).forEach(function (k) { out.push("    class " + mid(k) + '["' + mlab(nodes[k].label) + '"]'); });
     return out.concat(lines, Object.keys(nodes).map(function (k) { return mstyle(mid(k), nodes[k].ontology, nodes[k].n, colors); })).join("\n");
   }
 
@@ -592,6 +623,10 @@
       if (!nt && !nr) return;
       out.push(h + " " + id + " " + o.version, "", nt + " entity type" + (nt === 1 ? "" : "s") + " and " + nr + " relationship" + (nr === 1 ? "" : "s") + " between named types." +
         (o.extends.length ? " Extends " + o.extends.join(", ") + "." : ""), "", "```mermaid", mermaidOntology(p, id, opts), "```", "");
+      var hid = ontologyEdges(p, id, opts).hidden;
+      var unusedAll = hid.filter(function (x) { return !x.inUse; }), unusedSome = hid.filter(function (x) { return x.inUse; });
+      if (unusedAll.length) out.push("Declared with no link in use, not drawn: " + unusedAll.map(function (x) { return x.rel + " (" + x.pairs + " pairs)"; }).join(", ") + ".", "");
+      if (unusedSome.length) out.push("Declared pairs not in use, not drawn: " + unusedSome.map(function (x) { return x.rel + " " + x.pairs; }).join(", ") + ".", "");
     }); });
     return out.join("\n");
   }
