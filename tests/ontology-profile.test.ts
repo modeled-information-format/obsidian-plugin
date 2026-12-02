@@ -119,7 +119,7 @@ ${type ? `entity:\n  name: ${path}\n  entity_type: ${type}\n` : ""}${extra}${rel
 
 function bundle() {
   const concepts: BundleConcept[] = [
-    note("caps/a.md", "capability", [["nested-in", "/caps/b.md"]], "  level: high\n".replace(/^/, "")),
+    note("caps/a.md", "capability", [["nested-in", "/caps/b.md"]], "  level: high\n"),
     note("caps/b.md", "capability"),
     note("rules/r.md", "rule", [["binds", "/caps/a.md"], ["binds", "/caps/b.md"], ["relates-to", "/Notes/m1.md"]]),
     note("rules/l.md", "law", [["binds", "/caps/a.md"], ["cites-entity", "urn:mif:entity:organization:acme"]]),
