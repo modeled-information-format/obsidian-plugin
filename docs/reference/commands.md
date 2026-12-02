@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T14:16:11Z
+modified: 2026-12-02T22:30:00Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -83,6 +83,23 @@ fails if this list and the source disagree.
 | Open JSON-LD panel | The open note's JSON-LD projection and round trip |
 | Open typed relationship graph | Relationships coloured by type |
 
+## Ontology views
+
+Each view opens as a modal; its **in a tab** command opens it in a tab of
+the main area instead, and the modal's **Open in a tab** button moves it
+there. They read the ontology chain of the active note's bundle.
+
+| Command | Opens |
+|---|---|
+| Open ontology health | The health board: types and relationships in use, the share of untyped `relates-to` links, a matrix of which types link to which against what the ontology declares, the undeclared links with their files (click one to open it), and growth |
+| Open ontology health in a tab | The health board in a tab |
+| Open ontology atlas | Every ontology in the chain as a band, a tile per entity type shaded by use, and a card per type with its attributes, how often they are filled, and its relationships |
+| Open ontology atlas in a tab | The atlas in a tab |
+| Open ontology lens | The schema around one type: its declared and used relationships as a graph, with feedback and actions. It opens on the active note's entity type |
+| Open ontology lens in a tab | The Lens in a tab, where it can follow the active note |
+| Open ontology diagrams | Mermaid diagrams: a legend, an overview of the typed links in use, and one diagram per ontology |
+| Open ontology diagrams in a tab | The diagrams in a tab |
+
 ## Export and checks
 
 | Command | What it does |
@@ -132,6 +149,8 @@ More than twelve pins are all shown.
 - **Create** also lists every entity type of every loaded ontology, grouped
   by ontology, the ones your concepts use most first. Choosing one opens
   **New concept** with its type, ontology, and entity type filled in.
+- **Ontology** holds the ontology panel, the ontology download, and the
+  four ontology views, each as a modal and in a tab.
 - **Search** covers every tab, and concepts by title, path, entity type, or
   base type. Enter chooses the first match that can run.
 - **An action that cannot run now** is dimmed. Its tooltip, or pressing it,

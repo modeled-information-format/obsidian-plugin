@@ -51,6 +51,16 @@ export interface DiscoveryPattern {
   context?: string;
 }
 
+/** A relationship type an ontology declares (`relationships:` in its definition). */
+export interface RelationshipDecl {
+  description?: string;
+  /** Entity types allowed at the source; empty or "*" admits any type (mif-base 2.0.0). */
+  from: string[];
+  /** Entity types allowed at the target; empty or "*" admits any type. */
+  to: string[];
+  symmetric?: boolean;
+}
+
 export interface OntologyDef {
   id: string;
   version: string;
@@ -59,6 +69,8 @@ export interface OntologyDef {
   namespaceTree: Record<string, unknown>;
   entityTypes: EntityTypeDef[];
   traits: Record<string, TraitDef>;
+  /** Relationship types by name, as written; absent on definitions built by hand. */
+  relationships?: Record<string, RelationshipDecl>;
   discovery: { enabled: boolean; threshold: number; patterns: DiscoveryPattern[] };
   /** Where it was loaded from, for messages. */
   source: string;
@@ -76,6 +88,21 @@ function entityTypes(raw: unknown): EntityTypeDef[] {
   if (isObj(raw)) return Object.entries(raw).map(([name, v]) => ({ ...(isObj(v) ? v : {}), name }) as EntityTypeDef);
   if (Array.isArray(raw)) return raw.filter(isObj) as EntityTypeDef[];
   return [];
+}
+
+function relationshipDecls(raw: unknown): Record<string, RelationshipDecl> {
+  const out: Record<string, RelationshipDecl> = {};
+  if (!isObj(raw)) return out;
+  for (const [name, v] of Object.entries(raw)) {
+    const d = isObj(v) ? v : {};
+    out[name] = {
+      ...(typeof d.description === "string" ? { description: d.description } : {}),
+      from: strings(d.from),
+      to: strings(d.to),
+      ...(typeof d.symmetric === "boolean" ? { symmetric: d.symmetric } : {}),
+    };
+  }
+  return out;
 }
 
 function discovery(raw: unknown): OntologyDef["discovery"] {
@@ -137,6 +164,7 @@ export function parseOntology(text: string, source: string): { def?: OntologyDef
       namespaceTree: isObj(data.namespaces) ? data.namespaces : {},
       entityTypes: entityTypes(data.entity_types),
       traits: isObj(data.traits) ? (data.traits as Record<string, TraitDef>) : {},
+      relationships: relationshipDecls(data.relationships),
       discovery: discovery(data.discovery),
       source,
     },

@@ -209,6 +209,8 @@ export const MarkdownRenderer = {
 };
 
 export class Component {
+  load() {}
+  unload() {}
   addChild() {}
   register() {}
   registerEvent() {}
@@ -238,7 +240,10 @@ export class ItemView extends Component {
     super();
     this.app = leaf.app;
     this.contentEl = document.createElement("div");
+    // As Obsidian 1.x: the constructor writes the header title, before a subclass has set its fields.
+    this.headerTitle = (this as unknown as { getDisplayText?(): string }).getDisplayText?.() ?? "";
   }
+  headerTitle: string;
   /** As Obsidian: the leaf calls view.open(), which runs onOpen(). */
   async open(_containerEl?: HTMLElement): Promise<void> {
     await (this as unknown as { onOpen(): Promise<void> }).onOpen();

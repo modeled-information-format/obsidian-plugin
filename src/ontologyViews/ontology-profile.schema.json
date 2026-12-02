@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mif:schema:ontology-profile:1",
+  "title": "Ontology profile",
+  "description": "An ontology chain as a bundle uses it: the schema, how many documents use each type and relationship, the links the ontology does not declare, quality measures, open gaps, and growth. ontology.py profile writes it; the ontology views render it. A producer in any language writes the same shape.",
+  "type": "object",
+  "required": ["profileVersion", "generatedAt", "ontologyId", "ontologyVersion", "ontologies", "types", "relationships", "pairs", "undeclared", "measures", "gaps", "history"],
+  "properties": {
+    "profileVersion": {"const": 1},
+    "generatedAt": {"type": "string", "description": "UTC time the profile was written, ISO 8601"},
+    "ontologyId": {"type": "string", "description": "The ontology the bundle declares; the chain is it and everything it extends"},
+    "ontologyVersion": {"type": "string"},
+    "ontologies": {
+      "type": "array",
+      "description": "Every ontology in the chain, extended ones first",
+      "items": {
+        "type": "object",
+        "required": ["id", "version", "extends", "types", "relationships"],
+        "properties": {
+          "id": {"type": "string"},
+          "version": {"type": "string"},
+          "extends": {"type": "array", "items": {"type": "string"}},
+          "file": {"type": "string"},
+          "extendable": {"type": "boolean", "description": "The bundle may add terms to it; false for verbatim corpus copies"},
+          "namespaces": {"type": "array", "items": {"type": "string"}},
+          "types": {"type": "array", "items": {"type": "string"}},
+          "relationships": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "ontology", "attributes", "count"],
+        "properties": {
+          "name": {"type": "string"},
+          "ontology": {"type": "string"},
+          "base": {"type": ["string", "null"]},
+          "description": {"type": "string"},
+          "definedIn": {"type": "array", "items": {"type": "string"}, "description": "Every ontology that defines a type of this name; more than one is a duplicate"},
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "required", "filled"],
+              "properties": {"name": {"type": "string"}, "required": {"type": "boolean"}, "filled": {"type": "integer", "minimum": 0}}
+            }
+          },
+          "count": {
+            "type": "object",
+            "required": ["total"],
+            "properties": {
+              "kit": {"type": "integer", "minimum": 0},
+              "notes": {"type": "integer", "minimum": 0},
+              "entities": {"type": "integer", "minimum": 0},
+              "total": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "ontology", "from", "to", "count"],
+        "properties": {
+          "name": {"type": "string"},
+          "ontology": {"type": "string"},
+          "from": {"type": "array", "items": {"type": "string"}},
+          "to": {"type": "array", "items": {"type": "string"}},
+          "description": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "pairs": {
+      "type": "array",
+      "description": "Links in use, by source type, relationship, and target type. declared is null when the target has no entity type",
+      "items": {
+        "type": "object",
+        "required": ["from", "rel", "to", "count", "declared"],
+        "properties": {
+          "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1}, "declared": {"type": ["boolean", "null"]},
+          "kitCount": {"type": "integer", "minimum": 0, "description": "Of count, the links that kit documents make; optional, read as 0 when absent"}
+        }
+      }
+    },
+    "undeclared": {
+      "type": "array",
+      "description": "Links in use that the ontology does not declare, with the files that make them",
+      "items": {
+        "type": "object",
+        "required": ["from", "rel", "to", "count", "files"],
+        "properties": {
+          "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1}, "files": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "measures": {
+      "type": "object",
+      "required": ["files", "typesDefined", "typesUsed", "relationshipsDefined", "relationshipsUsed", "links", "relatesTo", "relatesToShare", "undeclaredLinks", "classUtilization", "gapsOpen"],
+      "properties": {
+        "files": {"type": "integer"}, "relatesToTypable": {"type": "integer", "description": "Of relatesTo, the links whose type pair the ontology offers a typed relationship for; optional"}, "typesDefined": {"type": "integer"}, "typesUsed": {"type": "integer"},
+        "relationshipsDefined": {"type": "integer"}, "relationshipsUsed": {"type": "integer"},
+        "links": {"type": "integer"}, "relatesTo": {"type": "integer"}, "relatesToShare": {"type": "number"},
+        "undeclaredLinks": {"type": "integer"}, "classUtilization": {"type": "number"}, "gapsOpen": {"type": "integer"},
+        "ledgerAccepted": {"type": "integer"}, "ledgerReverted": {"type": "integer"}, "ledgerOpen": {"type": "integer"}
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "what", "action", "count"],
+        "properties": {"key": {"type": "string"}, "what": {"type": "string"}, "action": {"enum": ["auto", "propose", "fix"]}, "count": {"type": "integer"}}
+      }
+    },
+    "history": {
+      "type": "array",
+      "description": "Size of the extendable ontologies at each commit that changed them, oldest first",
+      "items": {
+        "type": "object",
+        "required": ["date", "types", "relationships", "attributes"],
+        "properties": {
+          "commit": {"type": "string"}, "date": {"type": "string"},
+          "types": {"type": "integer"}, "relationships": {"type": "integer"}, "attributes": {"type": "integer"}
+        }
+      }
+    }
+  }
+}

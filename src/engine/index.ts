@@ -68,6 +68,7 @@ export {
   type DiscoveryHit,
   type EntityTypeDef,
   type OntologyDef,
+  type RelationshipDecl,
 } from "./ontology";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
 export { semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
@@ -106,3 +107,7 @@ export {
   COSINE_DECIMALS, roundedFor, decided, DECISION_FOR, editRelationships, filterGaps, GAP_BATCH, HISTORY_TYPES, parseDecisions, serializeDecisions, symmetricTypes,
   type Changes, type DecisionEntry, type Decisions, type GapDecision, type GapFacts, type GapFilter, type GapKind, type GapRow, type RelationshipOp,
 } from "./gaps";
+export {
+  anyEnds, buildProfile, chainSchema, declaredLink, ontologySize, profileOntologyId, PROFILE_VERSION, supertypes, typedOptions, UNTYPED,
+  type ChainSchema, type OntologyProfile, type ProfileGap, type ProfileHistoryPoint, type ProfileInput, type ProfileScope,
+} from "./ontologyProfile";

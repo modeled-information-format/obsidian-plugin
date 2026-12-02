@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-11-25T18:26:34Z
+modified: 2026-12-02T22:30:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -98,6 +98,10 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
 - **JSON-LD export:** commands export a note, a folder, or every bundle to
   `dist/jsonld/<bundle>/<path>.jsonld` (spec §3.2, the layout of MIF's `emit-jsonld`); the
   **MIF JSON-LD** panel shows the active note's projection and round trip.
+- **Ontology views:** the health board, atlas, Lens, and Mermaid diagrams
+  show the ontology chain as the bundle uses it, from the action box's
+  **Ontology** tab, as a modal or in a tab
+  ([how-to](docs/how-to/ontologies-and-entities.md#see-how-the-bundle-uses-its-ontology)).
 - **Bases:** choose the **MIF table** view in any base to see level,
   freshness, trust, and issues beside your properties.
 - **Dataview / scripts:** `app.plugins.plugins.mif.api` is read-only:
@@ -125,6 +129,7 @@ Security and release verification: [SECURITY.md](SECURITY.md).
 |---|---|
 | `src/engine/` | Obsidian-free MIF engine: parsing, JSON-LD projection, round trip, validation, relationships, ontologies, temporal, citations, compression, export |
 | `src/*.ts` | The plugin: manager (vault model and writes), panels, Bases view, graph, mif-cli bridge, API |
+| `src/ontologyViews/` | The ontology views: dependency-free renderers (`views.cjs`) and the profile contract they render (`ontology-profile.schema.json`); `src/engine/ontologyProfile.ts` builds the profile and `src/ontologyViewsHost.ts` shows the views |
 | `schemas/` | Vendored canonical schemas; `SOURCE.json` records the MIF commit |
 | `tests/` | Vitest suite: goldens from MIF's reference scripts, headless panel tests, fixtures |
 | `test-vault/` | Copy of `MIF/examples`; `npm run install-vault` stages the fixtures for manual testing |

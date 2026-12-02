@@ -30,6 +30,7 @@ import { McpService, VaultMcpHost, type McpModule } from "./mcpHost";
 import { EMBEDDED_MCP, ensureMcpFile, type UnpackNode } from "./mcpUnpack";
 import { reviewBanners, ReviewNotice } from "./reviewNotice";
 import { confirmReject, PromoteModal, REVIEW_VIEW, ReviewView } from "./reviewView";
+import { ONTOLOGY_ATLAS_VIEW, ONTOLOGY_DIAGRAMS_VIEW, ONTOLOGY_HEALTH_VIEW, ONTOLOGY_LENS_VIEW, ONTOLOGY_VIEWS, OntologyTabView, OntologyViewsControls } from "./ontologyViewsHost";
 
 export default class MifPlugin extends Plugin {
   override settings: MifSettings = DEFAULT_SETTINGS;
@@ -40,6 +41,8 @@ export default class MifPlugin extends Plugin {
   cli!: MifCli;
   mcp!: McpService;
   mcpHost!: VaultMcpHost;
+  /** The ontology views: health board, atlas, Lens, and diagrams. */
+  ontologyViews!: OntologyViewsControls;
   private readonly boxCommands = new Map<string, Command>();
   private statusEl?: HTMLElement;
   private reviewEl?: HTMLElement;
@@ -79,6 +82,17 @@ export default class MifPlugin extends Plugin {
     view(COVERAGE_VIEW, (leaf) => new CoverageView(leaf, this));
     view(GAPS_VIEW, (leaf) => new GapsView(leaf, { manager: this.manager, cli: this.cli, gapActions: this.mcpHost?.gapActions, editRelationship: (f, i, t) => this.editRelationship(f, i, t) }));
     view(REVIEW_VIEW, (leaf) => new ReviewView(leaf, this));
+    const ontologyHost = {
+      app: this.app,
+      manager: this.manager,
+      defaultOntology: () => this.settings.defaultOntology,
+      noteFolders: () => this.settings.ontologyNoteFolders,
+      isCatalogCopy: (def: { id: string; sha256?: string }) => this.manager.ontologyAddress(def) !== undefined,
+      activeRoot: () => this.activeRoot(),
+      revealPanel: (type: string) => this.revealView(type),
+    };
+    this.ontologyViews = new OntologyViewsControls(ontologyHost);
+    for (const spec of ONTOLOGY_VIEWS) view(spec.type, (leaf) => new OntologyTabView(leaf, spec, ontologyHost, this.ontologyViews));
     this.api = new MifApi(this.manager);
     this.cli = new MifCli(this.app, this.manager, () => this.settings);
     this.register(() => this.cli.dispose());
@@ -503,6 +517,14 @@ export default class MifPlugin extends Plugin {
     });
 
     // JSON-LD, round trip, graph, and the mif-cli bridge.
+    this.addCommand({ id: "open-ontology-health", name: "Open ontology health", callback: () => void this.ontologyViews.openModal(ONTOLOGY_HEALTH_VIEW) });
+    this.addCommand({ id: "open-ontology-health-tab", name: "Open ontology health in a tab", callback: () => void this.ontologyViews.openTab(ONTOLOGY_HEALTH_VIEW) });
+    this.addCommand({ id: "open-ontology-atlas", name: "Open ontology atlas", callback: () => void this.ontologyViews.openModal(ONTOLOGY_ATLAS_VIEW) });
+    this.addCommand({ id: "open-ontology-atlas-tab", name: "Open ontology atlas in a tab", callback: () => void this.ontologyViews.openTab(ONTOLOGY_ATLAS_VIEW) });
+    this.addCommand({ id: "open-ontology-lens", name: "Open ontology lens", callback: () => void this.ontologyViews.openModal(ONTOLOGY_LENS_VIEW) });
+    this.addCommand({ id: "open-ontology-lens-tab", name: "Open ontology lens in a tab", callback: () => void this.ontologyViews.openTab(ONTOLOGY_LENS_VIEW) });
+    this.addCommand({ id: "open-ontology-diagrams", name: "Open ontology diagrams", callback: () => void this.ontologyViews.openModal(ONTOLOGY_DIAGRAMS_VIEW) });
+    this.addCommand({ id: "open-ontology-diagrams-tab", name: "Open ontology diagrams in a tab", callback: () => void this.ontologyViews.openTab(ONTOLOGY_DIAGRAMS_VIEW) });
     this.addCommand({ id: "open-jsonld", name: "Open JSON-LD panel", callback: () => void this.revealView(JSONLD_VIEW) });
     this.addCommand({ id: "open-graph", name: "Open typed relationship graph", callback: () => void this.revealView(GRAPH_VIEW) });
     const exportScope = async (scope: string, what: string) => {
