@@ -110,6 +110,14 @@ describe("ontology views", () => {
     assert.match(V.lensGraph(p, "meeting"), /ov-edge ov-edge-undeclared/);
     balanced(s);
   });
+  it("inspector matches gaps on a type name with regular expression characters as plain text", () => {
+    const q = JSON.parse(JSON.stringify(p));
+    q.types.push({ ...q.types.find((t: { name: string }) => t.name === "role"), name: "a.b(c" });
+    q.gaps.push({ key: "fix:type:a.b(c:undefined", action: "fix", what: "a.b(c is used but not defined", count: 1 });
+    q.gaps.push({ key: "fix:type:axb(c:undefined", action: "fix", what: "axb(c is used but not defined", count: 1 });
+    const s = V.lensInspector(q, "a.b(c");
+    assert.match(s, /a\.b\(c is used but not defined/); assert.doesNotMatch(s, /axb\(c is used/);
+  });
   it("inspector gives feedback and the host's actions", () => {
     const s = V.lensInspector(p, "capability", { actions: [{ id: "atlas", label: "Open in <atlas>" }] });
     assert.match(s, /1 declared neighbor never used: role/);

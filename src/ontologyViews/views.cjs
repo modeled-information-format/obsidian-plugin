@@ -381,7 +381,7 @@
       if (q.rel === "relates-to") rt += q.count; else { typed += q.count; if (q.declared === false) und += q.count; }
     });
     var unused = hood.neighbors.filter(function (e) { return !e.count; });
-    var gaps = p.gaps.filter(function (g) { return new RegExp("(^|[^a-z-])" + center.replace(/[-]/g, "\\-") + "([^a-z-]|$)").test(g.what); });
+    var gaps = p.gaps.filter(function (g) { return new RegExp("(^|[^a-z-])" + center.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&") + "([^a-z-]|$)").test(g.what); });
     var rows = [["Ontology", ti.ontology], ["Files", fmt(ti.count.total)], ["Neighbors in use", hood.neighbors.filter(function (e) { return e.count; }).length + " of " + hood.neighbors.length],
       ["Typed links", fmt(typed)], ["Untyped relates-to", fmt(rt)]];
     var fb = [];
