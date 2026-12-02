@@ -194,6 +194,19 @@ export class MifSettingTab extends PluginSettingTab {
             );
           },
         },
+        {
+          name: "Note folders for the ontology views",
+          desc: "One folder per line, relative to the bundle. The ontology health board, atlas, lens, and diagrams count concepts here as notes and every other concept as a document, so the diagrams can show the documents alone.",
+          render: (setting) => {
+            setting.addTextArea((t) => {
+              t.setPlaceholder("Notes").setValue(s.ontologyNoteFolders.join("\n")).onChange(async (value) => {
+                s.ontologyNoteFolders = parseLines(value).filter(Boolean);
+                await this.plugin.saveSettings();
+              });
+              t.inputEl.rows = 2;
+            });
+          },
+        },
       ] },
       { heading: "Freshness", rows: [
         {

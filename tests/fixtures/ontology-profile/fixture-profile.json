@@ -1,0 +1,43 @@
+{
+ "profileVersion": 1,
+ "generatedAt": "2026-01-15T12:00:00Z",
+ "ontologyId": "example",
+ "ontologyVersion": "1.2.0",
+ "ontologies": [
+  {"id": "base", "version": "1.0.0", "extends": [], "file": "base.ontology.yaml", "extendable": false, "namespaces": [], "types": ["document"], "relationships": ["relates-to"]},
+  {"id": "example", "version": "1.2.0", "extends": ["base"], "file": "example.ontology.yaml", "extendable": true, "namespaces": ["example"], "types": ["capability", "rule", "meeting", "phase", "role", "document"], "relationships": ["binds", "nested-in", "owned-by"]}
+ ],
+ "types": [
+  {"name": "document", "ontology": "base", "base": "semantic", "description": "A document", "definedIn": ["base", "example"], "attributes": [], "count": {"kit": 4, "notes": 0, "entities": 0, "total": 4}},
+  {"name": "capability", "ontology": "example", "base": "semantic", "description": "A capability", "definedIn": ["example"], "attributes": [{"name": "name", "required": true, "filled": 10}, {"name": "level", "required": false, "filled": 6}], "count": {"kit": 10, "notes": 0, "entities": 0, "total": 10}},
+  {"name": "rule", "ontology": "example", "base": "semantic", "description": "A rule", "definedIn": ["example"], "attributes": [{"name": "name", "required": true, "filled": 5}], "count": {"kit": 5, "notes": 0, "entities": 0, "total": 5}},
+  {"name": "meeting", "ontology": "example", "base": "episodic", "description": "A meeting", "definedIn": ["example"], "attributes": [], "count": {"kit": 0, "notes": 8, "entities": 0, "total": 8}},
+  {"name": "phase", "ontology": "example", "base": "semantic", "description": "A phase", "definedIn": ["example"], "attributes": [], "count": {"kit": 0, "notes": 2, "entities": 0, "total": 2}},
+  {"name": "role", "ontology": "example", "base": "semantic", "description": "A role", "definedIn": ["example"], "attributes": [], "count": {"kit": 0, "notes": 0, "entities": 0, "total": 0}}
+ ],
+ "relationships": [
+  {"name": "relates-to", "ontology": "base", "from": ["*"], "to": ["*"], "description": "Related", "count": 30},
+  {"name": "binds", "ontology": "example", "from": ["rule"], "to": ["capability"], "description": "A rule binds a capability", "count": 12},
+  {"name": "nested-in", "ontology": "example", "from": ["capability"], "to": ["capability"], "description": "Part of", "count": 9},
+  {"name": "owned-by", "ontology": "example", "from": ["capability"], "to": ["role"], "description": "Owned by", "count": 0}
+ ],
+ "pairs": [
+  {"from": "meeting", "rel": "relates-to", "to": "meeting", "count": 30, "kitCount": 0, "declared": true},
+  {"from": "rule", "rel": "binds", "to": "capability", "count": 12, "kitCount": 12, "declared": true},
+  {"from": "capability", "rel": "nested-in", "to": "capability", "count": 6, "kitCount": 6, "declared": true},
+  {"from": "meeting", "rel": "nested-in", "to": "phase", "count": 3, "kitCount": 0, "declared": false}
+ ],
+ "undeclared": [
+  {"from": "meeting", "rel": "nested-in", "to": "phase", "count": 3, "files": ["Notes/Meetings/2026-01/Example kickoff.md", "Notes/Meetings/2026-01/Example review.md", "Notes/Meetings/2026-01/Example <retro>.md"]}
+ ],
+ "measures": {"files": 29, "typesDefined": 6, "typesUsed": 5, "relationshipsDefined": 4, "relationshipsUsed": 3, "links": 51, "relatesTo": 30, "relatesToShare": 0.5882, "undeclaredLinks": 3, "classUtilization": 0.8333, "gapsOpen": 2, "ledgerAccepted": 4, "ledgerReverted": 1, "ledgerOpen": 0},
+ "gaps": [
+  {"key": "domain:nested-in:meeting->phase", "what": "nested-in from meeting to phase", "action": "propose", "count": 3},
+  {"key": "fix:type:document:duplicate", "what": "entity type document is defined in base and example", "action": "fix", "count": 2}
+ ],
+ "history": [
+  {"commit": "aaa1111", "date": "2026-01-01", "types": 3, "relationships": 2, "attributes": 4},
+  {"commit": "bbb2222", "date": "2026-01-08", "types": 5, "relationships": 3, "attributes": 6},
+  {"commit": "ccc3333", "date": "2026-01-14", "types": 6, "relationships": 4, "attributes": 7}
+ ]
+}

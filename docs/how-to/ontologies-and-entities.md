@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:34:41Z
+modified: 2026-12-02T22:30:00Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -49,6 +49,45 @@ chain does not declare.
 
 **Default ontology** (settings) supplies namespace hints for concepts that
 declare none.
+
+## See how the bundle uses its ontology
+
+The ontology views show the ontology chain as the bundle's concepts use it.
+Open them from the action box's **Ontology** tab, or with the commands
+**MIF: Open ontology health**, **atlas**, **lens**, and **diagrams**. Each
+opens as a modal; the **in a tab** commands, or **Open in a tab** in the
+modal, keep it open beside your notes. **Refresh** reads the vault again.
+
+- **Health board:** how many entity and relationship types are in use, how
+  many links are untyped `relates-to`, and a matrix of which types link to
+  which. A cell outlined in the alert color is a link the ontology does not
+  declare; the list below it names the files, and clicking one opens it.
+- **Atlas:** every ontology in the `extends` chain, most derived first, with
+  a tile per entity type shaded by how many files use it. A dashed tile is
+  declared and unused; a marked one is defined in two ontologies. Click a
+  tile for its card: attributes and how often files fill them, and its
+  relationships with their use.
+- **Lens:** one type and its neighbors, drawn from what is declared and what
+  is in use, with feedback such as declared neighbors never used. In a tab,
+  **Follow the active note** recenters it as you move between notes.
+- **Diagrams:** Mermaid diagrams of the chain, colored by ontology.
+
+What the views count:
+
+- The chain is that of the ontology whose chain covers the most concepts in
+  the bundle; **Default ontology** is used when none is loaded.
+- A concept counts toward its `entity.entity_type`. A link's target type is
+  the target concept's entity type, the type folder of an entity file, or
+  the type in an `urn:mif:entity:<type>:` reference. A relationship whose
+  `from` or `to` list is empty or `*` admits any type, and a subtype is
+  admitted wherever its `subtype_of` parent is.
+- **Note folders for the ontology views** (settings) counts concepts there
+  as notes and every other concept as a document.
+- An ontology in `.mif/ontologies/` that is not a verbatim copy of the
+  catalog's is one the bundle may extend: a link it would need to declare is
+  a gap to propose, and on desktop the growth chart follows its git history.
+- When the bundle keeps `.mif/ontology-ledger.json`, the board counts its
+  accepted, reverted, and open additions, and leaves settled gaps out.
 
 ## Entities
 

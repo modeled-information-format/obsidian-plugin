@@ -5,7 +5,7 @@
 import type { BaseType } from "./concept";
 import type { Corpus } from "./ontology";
 
-export const ACTION_TABS = ["Most used", "Create", "Edit", "Relationships", "Search", "Review", "Export and tools"] as const;
+export const ACTION_TABS = ["Most used", "Create", "Edit", "Relationships", "Search", "Review", "Ontology", "Export and tools"] as const;
 export type ActionTab = (typeof ACTION_TABS)[number];
 
 export interface Action {
@@ -68,13 +68,21 @@ export const COMMAND_ACTIONS: readonly Action[] = [
   command("Export and tools", "export-jsonld-note", "Export note", "file-output", { needs: CONCEPT }),
   command("Export and tools", "export-jsonld-folder", "Export folder", "folder-output", { needs: NOTE }),
   command("Export and tools", "export-jsonld-all", "Export all bundles", "package"),
-  command("Export and tools", "open-ontology", "Ontology", "network"),
-  command("Export and tools", "download-ontologies", "Download ontologies", "download"),
+  command("Ontology", "open-ontology", "Ontology panel", "network"),
+  command("Ontology", "download-ontologies", "Download ontologies", "download"),
   command("Export and tools", "reload-bundles", "Reload configuration", "rotate-cw"),
   command("Export and tools", "rescan", "Rescan bundles", "scan-line"),
   command("Export and tools", "spike-frontmatter-fidelity", "Spike B: frontmatter", "flask-conical", { developer: true }),
   command("Export and tools", "spike-link-resolution", "Spike C: links", "flask-conical", { developer: true }),
   command("Export and tools", "toggle-mobile-emulation", "Mobile emulation", "smartphone", { developer: true, needs: "This Obsidian cannot emulate mobile." }),
+  command("Ontology", "open-ontology-health", "Ontology health", "activity"),
+  command("Ontology", "open-ontology-atlas", "Ontology atlas", "map"),
+  command("Ontology", "open-ontology-lens", "Ontology lens", "focus"),
+  command("Ontology", "open-ontology-diagrams", "Ontology diagrams", "workflow"),
+  command("Ontology", "open-ontology-health-tab", "Ontology health in a tab", "activity"),
+  command("Ontology", "open-ontology-atlas-tab", "Ontology atlas in a tab", "map"),
+  command("Ontology", "open-ontology-lens-tab", "Ontology lens in a tab", "focus"),
+  command("Ontology", "open-ontology-diagrams-tab", "Ontology diagrams in a tab", "workflow"),
 ];
 
 const TYPE_ICON: Record<BaseType, string> = { semantic: "lightbulb", episodic: "calendar-clock", procedural: "list-ordered" };

@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T15:10:00Z
+modified: 2026-12-02T22:30:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -55,6 +55,7 @@ diataxis_type: reference
 | Excluded folders | `excludedFolders` | `_spike`, `templates` | Folders never treated as MIF |
 | Download ontologies from mif-spec.dev | `downloadOntologies` | on | Fetch declared ontologies (and their `extends`), verified by sha256, cached in the plugin folder; the trash button clears the cache |
 | Default ontology | `defaultOntology` | `mif-base` | Namespace hints for concepts that declare no ontology |
+| Note folders for the ontology views | `ontologyNoteFolders` | none | Folders, relative to the bundle, whose concepts the ontology views count as notes; every other concept counts as a document, so the views can show documents alone |
 | Thresholds — fresh | `freshThreshold` | 0.75 | Decay strength at or above which a concept is *fresh* |
 | Thresholds — ageing | `ageingThreshold` | 0.5 | At or above: *ageing*; below: *stale* |
 | Freshness dots in the file explorer | `explorerBadges` | on | Colour concepts in the file explorer by freshness |

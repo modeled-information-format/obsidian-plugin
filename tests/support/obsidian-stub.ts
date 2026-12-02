@@ -209,6 +209,8 @@ export const MarkdownRenderer = {
 };
 
 export class Component {
+  load() {}
+  unload() {}
   addChild() {}
   register() {}
   registerEvent() {}

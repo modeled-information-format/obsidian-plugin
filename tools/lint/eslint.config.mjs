@@ -11,7 +11,7 @@ export default defineConfig([
   { ignores: ["**/generated/**", "main.js", "spikes/**", "tests/**", "scripts/**", "tools/**", "test-vault/**", "node_modules/**"] },
   ...obsidianmd.configs.recommended,
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.ts", "src/**/*.cts"],
     languageOptions: {
       parserOptions: { project: resolve(root, "tsconfig.json"), tsconfigRootDir: root },
     },

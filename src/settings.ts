@@ -58,6 +58,8 @@ export interface MifSettings {
   mcpWriteWindowMinutes: number;
   /** Actions pinned in the action box, by id, in the order pinned. */
   pinnedActions: string[];
+  /** Bundle-relative folders whose concepts the ontology views count as notes rather than documents. */
+  ontologyNoteFolders: string[];
 }
 
 export const DEFAULT_SETTINGS: MifSettings = {
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   reviewFileWritesAsked: false,
   mcpWriteWindowMinutes: 10,
   pinnedActions: [],
+  ontologyNoteFolders: [],
 };
 
 const clean = (p: string) => p.trim().replace(/^\/+|\/+$/g, "");
@@ -104,6 +107,7 @@ export function loadSettings(data: unknown): MifSettings {
   settings.bundleRoots = [...new Set(settings.bundleRoots.map(clean))];
   if (settings.bundleRoots.length === 0) settings.bundleRoots = [""];
   settings.excludedFolders = settings.excludedFolders.map(clean).filter(Boolean);
+  settings.ontologyNoteFolders = Array.isArray(settings.ontologyNoteFolders) ? settings.ontologyNoteFolders.filter((p) => typeof p === "string").map(clean).filter(Boolean) : [];
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   delete (settings as { bundleRoot?: string }).bundleRoot;
   return settings;
