@@ -86,11 +86,18 @@ function setup(opts: { bundle?: boolean } = {}) {
       revealLeaf: async () => {},
     },
   };
+  const reloads: number[] = [];
   const host = {
     app,
     manager: {
       bundleInfo: (root: string) =>
         opts.bundle === false || root !== "vault" ? undefined : { root, index, corpus, localOntologies: [def], entities: new Map() },
+      /** As MifManager does: the .mif files read again, here an ontology edited on disk. */
+      reloadBundleFiles: async () => {
+        reloads.push(1);
+        const next = parseOntology(ONTOLOGY.replace('version: "1.0.0"', 'version: "1.1.0"'), "vault/.mif/ontologies/example.ontology.yaml").def!;
+        corpus.set(next.id, next);
+      },
     },
     defaultOntology: () => "mif-base",
     noteFolders: () => ["Notes"],
@@ -103,6 +110,7 @@ function setup(opts: { bundle?: boolean } = {}) {
     host,
     opened,
     revealed,
+    reloads,
     leaves,
     async controls() {
       const m = await import("../src/ontologyViewsHost");
@@ -176,6 +184,22 @@ describe("ontology views in Obsidian", () => {
     expect(s.leaves.get(m.ONTOLOGY_ATLAS_VIEW)!.view).toBeInstanceOf(m.OntologyTabView);
     expect((s.leaves.get(m.ONTOLOGY_ATLAS_VIEW)!.view as { contentEl: HTMLElement }).contentEl.querySelector(".ov-atlas-map")).not.toBeNull();
     expect(rendered.some((md) => md.includes("```mermaid"))).toBe(true);
+  });
+
+  it("Refresh reads the .mif files again before it draws", async () => {
+    const s = setup();
+    const { m, controls } = await s.controls();
+    const modal = controls.openModal(m.ONTOLOGY_HEALTH_VIEW);
+    await open(modal);
+    expect(modal.contentEl.textContent).toContain("example 1.0.0");
+    expect(s.reloads).toEqual([]);
+    const button = Array.from(modal.contentEl.querySelectorAll("button")).find((b) => b.textContent === "Refresh")!;
+    button.click();
+    expect(button.disabled).toBe(true);
+    for (let i = 0; i < 20 && !modal.contentEl.textContent!.includes("example 1.1.0"); i++) await new Promise((r) => setTimeout(r, 0));
+    expect(s.reloads).toEqual([1]);
+    expect(modal.contentEl.textContent).toContain("example 1.1.0");
+    expect(Array.from(modal.contentEl.querySelectorAll("button")).find((b) => b.textContent === "Refresh")!.disabled).toBe(false);
   });
 
   it("moves a modal into a tab", async () => {

@@ -160,7 +160,7 @@ const describeLegacy = (s: LegacySigns) =>
 
 export class MifManager extends Events {
   private readonly files = new Map<string, FileState>();
-  private readonly bundles = new Map<string, BundleInfo>();
+  private bundles = new Map<string, BundleInfo>();
   /** Bundle-wide diagnostics by vault path. */
   private bundleDiags = new Map<string, Diagnostic[]>();
   /** Values Obsidian rewrote out from under MIF (Spike B), per file. */
@@ -234,7 +234,9 @@ export class MifManager extends Events {
   }
 
   async loadBundles(): Promise<void> {
-    this.bundles.clear();
+    // Built aside and swapped in whole, so a reader never sees a bundle half loaded; each keeps its index until
+    // the next rebuild.
+    const next = new Map<string, BundleInfo>();
     for (const root of this.settings().bundleRoots) {
       const configPath = `${root ? `${root}/` : ""}.mif/config.yaml`;
       const info: BundleInfo = {
@@ -260,8 +262,21 @@ export class MifManager extends Events {
         }
       }
       await this.loadBundleSemantics(info);
-      this.bundles.set(root, info);
+      info.index = this.bundles.get(root)?.index;
+      next.set(root, info);
     }
+    this.bundles = next;
+  }
+
+  /**
+   * Re-read every bundle's .mif files (configuration, ontologies, shared agreements, and entities) and rebuild the
+   * indexes from the notes already read. Obsidian reports no change in a dot-folder, so this is the only way an edit
+   * there reaches the bundle short of a rescan, which also re-reads every note.
+   */
+  async reloadBundleFiles(): Promise<void> {
+    await this.loadBundles();
+    for (const [path, state] of this.files) state.semantic = this.semanticFor(state, path);
+    this.rebuildIndexes();
   }
 
   /** .mif/ontologies, .mif/shared-agreements, and .mif/entities for one bundle. */

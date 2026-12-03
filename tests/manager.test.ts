@@ -9,7 +9,8 @@ vi.mock("obsidian", () => import("./support/obsidian-stub"));
 
 import { MifManager } from "../src/manager";
 import { DEFAULT_SETTINGS } from "../src/settings";
-import { memoryApp, type TFile } from "./support/obsidian-stub";
+import { memoryAdapter, memoryApp, type TFile } from "./support/obsidian-stub";
+import { OntologyStore } from "../src/ontologyStore";
 
 const REL = join(__dirname, "fixtures", "rel");
 const walk = (d: string): string[] =>
@@ -415,5 +416,38 @@ describe("superseding an expired concept", () => {
     expect(v.texts.get("temporal/stale.md")).toMatch(/validUntil: /);
     expect(manager.get("temporal/stale.md")!.diagnostics.map((x) => x.code)).toContain("superseded");
     expect(opened).toEqual(["temporal/incident-follow-up.md"]);
+  });
+});
+
+describe("reloading the .mif files", () => {
+  const ontology = (version: string, extra = "") => `ontology:\n  id: local\n  version: "${version}"\nentity_types:\n  - name: capability\n    base: semantic\n${extra}`;
+  const note = ["---", "id: 11111111-2222-4333-8444-555555555555", "type: semantic", "created: 2026-01-01T00:00:00Z", "ontology:", "  id: local", "entity:", "  name: A", "  entity_type: capability", "---", "", "Body.", ""].join("\n");
+
+  it("takes up ontology and entity files changed since the bundle loaded, keeping the index meanwhile", async () => {
+    const v = memoryApp({ "a.md": note });
+    const dot = new Map<string, string>([[".mif/ontologies/local.ontology.yaml", ontology("1.0.0")]]);
+    (v.app.vault as { adapter: unknown }).adapter = memoryAdapter(dot);
+    const settings = { ...DEFAULT_SETTINGS, downloadOntologies: false };
+    const manager = new MifManager(v.app as never, () => settings, new OntologyStore(v.app as never, ".obsidian/plugins/mif"));
+    await manager.loadBundles();
+    await manager.scanAll();
+    expect(manager.bundleInfo("")!.corpus.get("local")!.version).toBe("1.0.0");
+
+    // Edits Obsidian never reports: they are in a dot-folder.
+    dot.set(".mif/ontologies/local.ontology.yaml", ontology("1.1.0", "  - name: phase\n    base: semantic\n"));
+    dot.set(".mif/entities/organization/acme.yaml", "name: Acme\nentity_type: organization\n");
+    expect(manager.bundleInfo("")!.corpus.get("local")!.version).toBe("1.0.0");
+
+    const changed = vi.fn();
+    manager.on("changed", changed);
+    const reload = manager.reloadBundleFiles();
+    expect(manager.bundleInfo("")!.index).toBeDefined();
+    await reload;
+    const info = manager.bundleInfo("")!;
+    expect(info.corpus.get("local")!.version).toBe("1.1.0");
+    expect(info.corpus.get("local")!.entityTypes.map((t) => t.name)).toEqual(["capability", "phase"]);
+    expect([...info.entities.keys()]).toEqual(["urn:mif:entity:organization:acme"]);
+    expect([...info.index!.concepts.keys()]).toEqual(["a.md"]);
+    expect(changed).toHaveBeenCalled();
   });
 });
