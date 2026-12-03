@@ -164,6 +164,7 @@ describe("ontology views in Obsidian", () => {
     expect(el.querySelector(".mif-ov-title")!.textContent).toBe("Ontology health");
     expect(el.querySelector(".ov-tiles")).not.toBeNull();
     expect(el.textContent).toContain("example 1.0.0");
+    expect(el.querySelector(".mif-ov-bar .mif-muted")!.textContent).toMatch(/^example 1\.0\.0 · vault · Built \d\d:\d\d:\d\d in \d+ ms$/);
     const link = el.querySelector<HTMLElement>(".ov-open")!;
     expect(link.getAttribute("data-path")).toBe("vault/Notes/m.md");
     link.click();
@@ -186,6 +187,16 @@ describe("ontology views in Obsidian", () => {
     expect(rendered.some((md) => md.includes("```mermaid"))).toBe(true);
   });
 
+  it("stamps the time and how long the build took, in ms under a second and s above", async () => {
+    const { stamp } = await import("../src/ontologyViewsHost");
+    const at = new Date(2026, 11, 2, 20, 35, 51);
+    expect(stamp("Built", 0, at, 12.4)).toBe("Built 20:35:51 in 12 ms");
+    expect(stamp("Built", 0, new Date(2026, 11, 2, 0, 5, 0), 3)).toBe("Built 00:05:00 in 3 ms");
+    expect(stamp("Refreshed", 0, at, 0.2)).toBe("Refreshed 20:35:51 in 1 ms");
+    expect(stamp("Refreshed", 0, at, 707)).toBe("Refreshed 20:35:51 in 707 ms");
+    expect(stamp("Refreshed", 0, at, 1449)).toBe("Refreshed 20:35:51 in 1.4 s");
+  });
+
   it("Refresh reads the .mif files again before it draws", async () => {
     const s = setup();
     const { m, controls } = await s.controls();
@@ -199,6 +210,7 @@ describe("ontology views in Obsidian", () => {
     for (let i = 0; i < 20 && !modal.contentEl.textContent!.includes("example 1.1.0"); i++) await new Promise((r) => setTimeout(r, 0));
     expect(s.reloads).toEqual([1]);
     expect(modal.contentEl.textContent).toContain("example 1.1.0");
+    expect(modal.contentEl.querySelector(".mif-ov-bar .mif-muted")!.textContent).toMatch(/^example 1\.1\.0 · vault · Refreshed \d\d:\d\d:\d\d in \d+ ms$/);
     expect(Array.from(modal.contentEl.querySelectorAll("button")).find((b) => b.textContent === "Refresh")!.disabled).toBe(false);
   });
 

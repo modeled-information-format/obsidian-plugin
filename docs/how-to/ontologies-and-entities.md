@@ -59,7 +59,8 @@ opens as a modal; the **in a tab** commands, or **Open in a tab** in the
 modal, keep it open beside your notes. A view in a tab does not redraw on its
 own. **Refresh** reads the bundle's `.mif` folder again (its ontologies,
 entities, and configuration, which Obsidian reports no changes to) and draws
-from the notes' latest state.
+from the notes' latest state. The bar ends with when the view was built or
+refreshed and how long that took.
 
 - **Health board:** how many entity and relationship types are in use, how
   many links are untyped `relates-to`, and a matrix of which types link to
