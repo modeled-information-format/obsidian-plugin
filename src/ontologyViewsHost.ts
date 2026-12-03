@@ -141,6 +141,12 @@ export async function vaultProfile(host: OntologyViewsHost, root: string): Promi
   }
 }
 
+/** "Refreshed 20:35:51 in 0.7 s": the local time and the elapsed time since `started`. */
+export function stamp(verb: string, started: number, now = new Date(), elapsed = performance.now() - started): string {
+  const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  return `${verb} ${time} in ${elapsed < 1000 ? `${Math.max(1, Math.round(elapsed))} ms` : `${(elapsed / 1000).toFixed(1)} s`}`;
+}
+
 // --- rendering -----------------------------------------------------------------
 
 /** What a modal and a tab have in common. */
@@ -164,11 +170,13 @@ abstract class Surface {
     const body = this.el.querySelector<HTMLElement>(".mif-ov-bar ~ div");
     body?.empty();
     body?.createEl("p", { cls: "mif-muted", text: "Reading the ontology chain…" });
+    const started = performance.now();
     await this.host.manager.reloadBundleFiles();
-    await this.render();
+    await this.render({ started, verb: "Refreshed" });
   }
 
-  async render(): Promise<void> {
+  /** Draw the view. The bar ends with when it was built and how long that took, a reload included. */
+  async render(timing: { started: number; verb: string } = { started: performance.now(), verb: "Built" }): Promise<void> {
     this.unbind?.();
     this.unbind = null;
     const el = this.el;
@@ -199,12 +207,14 @@ abstract class Surface {
       body.createEl("p", { cls: "mif-muted", text: p });
       return;
     }
-    note.setText(`${p.ontologyId} ${p.ontologyVersion}${root ? ` · ${root}` : ""}`);
+    const label = `${p.ontologyId} ${p.ontologyVersion}${root ? ` · ${root}` : ""}`;
+    note.setText(label);
     try {
       await this.draw(body, p);
     } catch (err) {
       body.setText((err as Error).message);
     }
+    note.setText(`${label} · ${stamp(timing.verb, timing.started)}`);
   }
 
   private async draw(body: HTMLElement, p: OntologyProfile): Promise<void> {
