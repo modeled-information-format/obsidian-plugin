@@ -56,7 +56,10 @@ The ontology views show the ontology chain as the bundle's concepts use it.
 Open them from the action box's **Ontology** tab, or with the commands
 **MIF: Open ontology health**, **atlas**, **lens**, and **diagrams**. Each
 opens as a modal; the **in a tab** commands, or **Open in a tab** in the
-modal, keep it open beside your notes. **Refresh** reads the vault again.
+modal, keep it open beside your notes. A view in a tab does not redraw on its
+own. **Refresh** reads the bundle's `.mif` folder again (its ontologies,
+entities, and configuration, which Obsidian reports no changes to) and draws
+from the notes' latest state.
 
 - **Health board:** how many entity and relationship types are in use, how
   many links are untyped `relates-to`, and a matrix of which types link to

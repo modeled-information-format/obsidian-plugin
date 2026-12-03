@@ -159,6 +159,15 @@ abstract class Surface {
     return this.isModal ? { follow: false, actions: LENS_ACTIONS } : { follow: true, followOn: this.follow, actions: LENS_ACTIONS };
   }
 
+  /** Re-read the bundle's .mif files and its notes' latest state, then draw again. */
+  async refresh(): Promise<void> {
+    const body = this.el.querySelector<HTMLElement>(".mif-ov-bar ~ div");
+    body?.empty();
+    body?.createEl("p", { cls: "mif-muted", text: "Reading the ontology chain…" });
+    await this.host.manager.reloadBundleFiles();
+    await this.render();
+  }
+
   async render(): Promise<void> {
     this.unbind?.();
     this.unbind = null;
@@ -168,7 +177,11 @@ abstract class Surface {
     const bar = el.createDiv({ cls: "mif-ov-bar" });
     if (this.isModal) bar.createEl("h2", { text: this.spec.title, cls: "mif-ov-title" });
     const refresh = bar.createEl("button", { text: "Refresh" });
-    refresh.addEventListener("click", () => void this.render());
+    refresh.setAttribute("aria-label", "Read the notes and the .mif files again");
+    refresh.addEventListener("click", () => {
+      refresh.disabled = true;
+      void this.refresh();
+    });
     if (this.isModal) {
       const tab = bar.createEl("button", { text: "Open in a tab" });
       tab.addEventListener("click", () => {
