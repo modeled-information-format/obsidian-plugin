@@ -105,6 +105,8 @@ describe("entities", () => {
       urn: "urn:mif:entity:person:jane-doe", name: "Jane Doe", type: "Person", aliases: ["Jane"],
     });
     expect(parseEntityFile(file, "elsewhere/jane.yaml").error).toBeDefined();
+    expect(parseEntityFile("name: A\nrelationships:\n- type: refines\n  target: urn:mif:entity:force:b\n- target: no-type\n", ".mif/entities/force/a.yaml").entity!.relationships).toEqual([{ type: "refines", target: "urn:mif:entity:force:b" }]);
+    expect(parseEntityFile("name: A\n", ".mif/entities/force/a.yaml").entity!.relationships).toEqual([]);
   });
 
   it("flag unresolved and malformed references", () => {

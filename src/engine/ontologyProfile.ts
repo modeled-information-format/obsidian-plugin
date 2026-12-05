@@ -119,8 +119,11 @@ export interface ProfileInput {
   index: BundleIndex;
   /** The bundle root, vault-relative ("" for the vault root): file paths in the profile are vault paths. */
   root?: string;
-  /** Entity files, by their type folder (`.mif/entities/<type>/…`). */
-  entities?: Iterable<{ typeSegment: string }>;
+  /**
+   * Entity files, by their type folder (`.mif/entities/<type>/…`). Their `properties` count toward how often a
+   * type's attributes are filled, and their `relationships` toward the links; `file` is the vault path.
+   */
+  entities?: Iterable<{ typeSegment: string; name?: string; properties?: Record<string, unknown>; relationships?: ReadonlyArray<{ type: string; target: string }>; file?: string }>;
   /** Bundle-relative folders whose concepts count as notes; everything else counts as documents. */
   noteFolders?: readonly string[];
   /** Ontology ids the bundle may extend (local definitions that are not verbatim catalog copies). */
@@ -134,6 +137,10 @@ export interface ProfileInput {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
+
+/** A typed link and the file that makes it: a concept (`path`, bundle-relative) or an entity file (`file`, a vault path; always counted with the documents). */
+interface ProfileLink { path: string; file?: string; kit?: boolean; from: string; rel: string; to: string }
 const RELATES_TO = new Set(["relates-to", "relates_to"]);
 const ENTITY_URN_PREFIX = /^urn:mif:entity:([a-z0-9][a-z0-9-]*):/;
 const ENTITY_FILE = /^\.mif\/entities\/([^/]+)\//;
@@ -286,7 +293,7 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
   const whereOf = new Map(items.map((i) => [i.path, i.where]));
 
   // Every link a typed concept makes, with its target's type.
-  const links: Array<{ path: string; from: string; rel: string; to: string }> = [];
+  const links: ProfileLink[] = [];
   for (const it of items) {
     for (const e of index.outgoing.get(it.path) ?? []) {
       if (!e.type) continue;
@@ -318,11 +325,23 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
     const f = fill.get(it.type) ?? new Map<string, number>();
     fill.set(it.type, f);
     for (const [k, v] of Object.entries(isObj(it.fm.entity) ? it.fm.entity : {})) {
-      const empty = v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
-      if (!empty) bump(f, k);
+      if (!isEmpty(v)) bump(f, k);
     }
   }
-  for (const e of input.entities ?? []) counter(e.typeSegment).entities++;
+  for (const e of input.entities ?? []) {
+    counter(e.typeSegment).entities++;
+    const f = fill.get(e.typeSegment) ?? new Map<string, number>();
+    fill.set(e.typeSegment, f);
+    // An entity file keeps its name beside its properties, not in them.
+    for (const [k, v] of Object.entries({ ...(e.name ? { name: e.name } : {}), ...(e.properties ?? {}) })) if (!isEmpty(v)) bump(f, k);
+    // A link an entity file makes: to an entity by URN or file path, or to a concept by bundle path.
+    for (const r of e.relationships ?? []) {
+      const target = r.target.trim();
+      const bp = target.replace(/^\/+/, "");
+      const to = ENTITY_URN_PREFIX.exec(target)?.[1] ?? ENTITY_FILE.exec(bp)?.[1] ?? typeOfPath.get(bp) ?? (index.files.has(bp) ? UNTYPED : undefined);
+      if (to) links.push({ path: e.file ?? `.mif/entities/${e.typeSegment}`, file: e.file ?? vaultPath(`.mif/entities/${e.typeSegment}`), kit: true, from: e.typeSegment, rel: r.type, to });
+    }
+  }
 
   const relCount = new Map<string, number>();
   const pairs = new Map<string, { from: string; rel: string; to: string; count: number; kitCount: number }>();
@@ -332,11 +351,11 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
     const k = `${l.from}\u0000${l.rel}\u0000${l.to}`;
     const p = pairs.get(k) ?? { from: l.from, rel: l.rel, to: l.to, count: 0, kitCount: 0 };
     p.count++;
-    if (whereOf.get(l.path) === "kit") p.kitCount++;
+    if (l.kit || whereOf.get(l.path) === "kit") p.kitCount++;
     pairs.set(k, p);
     if (l.to !== UNTYPED && declaredLink(schema, l.rel, l.from, l.to) === false) {
       const u = undeclaredFiles.get(k) ?? { from: l.from, rel: l.rel, to: l.to, files: [] };
-      u.files.push(vaultPath(l.path));
+      u.files.push(l.file ?? vaultPath(l.path));
       undeclaredFiles.set(k, u);
     }
   }
@@ -431,7 +450,7 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
 function profileGaps(
   schema: ChainSchema,
   items: Array<{ path: string; fm: Frontmatter; type: string }>,
-  links: Array<{ path: string; from: string; rel: string; to: string }>,
+  links: ProfileLink[],
   input: ProfileInput,
   vaultPath: (p: string) => string,
 ): ProfileGap[] {
@@ -461,7 +480,7 @@ function profileGaps(
       const v = visibleTypes(owner, input.corpus);
       return v.has(l.from) && v.has(l.to);
     })();
-    add(`domain:${l.rel}:${l.from}->${l.to}`, `${l.rel} from ${l.from} to ${l.to}` + (sees || !extendable.has(owner) ? "" : `: ${owner} cannot name these types, so the link needs a relationship of an ontology that can`), vaultPath(l.path), sees ? "propose" : "fix");
+    add(`domain:${l.rel}:${l.from}->${l.to}`, `${l.rel} from ${l.from} to ${l.to}` + (sees || !extendable.has(owner) ? "" : `: ${owner} cannot name these types, so the link needs a relationship of an ontology that can`), l.file ?? vaultPath(l.path), sees ? "propose" : "fix");
   }
   // An entity type defined in more than one ontology of the chain: the last one is the one in use.
   const homes = new Map<string, string[]>();
