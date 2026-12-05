@@ -222,7 +222,7 @@
     check(p);
     var ti = typeIndex(p)[name];
     if (!ti) return '<div class="ov-card"><p class="ov-muted">No type named ' + esc(name) + ".</p></div>";
-    var filesWithAttrs = (ti.count.kit || 0) + (ti.count.notes || 0);
+    var filesWithAttrs = ti.count.total || 0;
     var attrs = ti.attributes.filter(function (a) { return a.name !== "name" && a.name !== "entity_id"; }).map(function (a) {
       var f = filesWithAttrs ? a.filled / filesWithAttrs : 0;
       return '<tr><td class="' + (a.required ? "ov-req" : "") + '">' + esc(a.name) + (a.required ? " *" : "") + '</td><td><span class="ov-bar-track"><span class="ov-bar-fill" style="width:' +

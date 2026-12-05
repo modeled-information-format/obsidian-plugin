@@ -263,6 +263,31 @@ describe("the profile", () => {
     expect(p.undeclared[0]!.files[0]).toBe("Notes/m1.md");
   });
 
+  it("reads entity files: their properties fill attributes, and their relationships are links", () => {
+    const withEntities = buildProfile({
+      ontologyId: "example",
+      corpus,
+      index: bundle(),
+      root: "vault",
+      entities: [
+        { typeSegment: "capability", name: "Lift", properties: { level: "high" }, relationships: [{ type: "nested-in", target: "urn:mif:entity:capability:carry" }, { type: "owned-by", target: "/.mif/entities/role/chair.yaml" }], file: "vault/.mif/entities/capability/lift.yaml" },
+        { typeSegment: "capability", name: "Carry", properties: { level: "" }, relationships: [{ type: "binds", target: "/caps/a.md" }, { type: "relates-to", target: "/nowhere.md" }], file: "vault/.mif/entities/capability/carry.yaml" },
+        { typeSegment: "role" },
+      ],
+      noteFolders: ["Notes"],
+      extendable: new Set(["example"]),
+    });
+    const cap = withEntities.types.find((x) => x.name === "capability" && x.ontology === "example")!;
+    expect(cap.count).toEqual({ kit: 2, notes: 0, entities: 2, total: 4 });
+    expect(cap.attributes).toEqual([{ name: "name", required: true, filled: 4 }, { name: "level", required: false, filled: 2 }]);
+    const pair = (from: string, rel: string, to: string) => withEntities.pairs.find((q) => q.from === from && q.rel === rel && q.to === to);
+    expect(pair("capability", "nested-in", "capability")).toMatchObject({ count: 2, kitCount: 2, declared: true });
+    expect(pair("capability", "owned-by", "role")).toMatchObject({ count: 1, kitCount: 1, declared: true });
+    expect(withEntities.undeclared.find((u) => u.rel === "binds" && u.from === "capability")).toEqual({ from: "capability", rel: "binds", to: "capability", count: 1, files: ["vault/.mif/entities/capability/carry.yaml"] });
+    expect(withEntities.measures.links).toBe(profile.measures.links + 3);
+    expect(V.typeCard(withEntities, "capability")).toContain("50%");
+  });
+
   it("renders in every view", () => {
     for (const s of [V.healthBoard(profile), V.atlas(profile), V.lens(profile, null), V.diagramsMarkdown(profile, { scope: "all" })]) expect(s.length).toBeGreaterThan(100);
     expect(V.undeclaredList(profile)).toContain('data-path="vault/Notes/m1.md"');

@@ -15,6 +15,8 @@ export interface EntityRecord {
   type?: string;
   aliases: string[];
   properties: Record<string, unknown>;
+  /** Typed links the file declares, as `relationships: [{type, target}]`; empty when it declares none. */
+  relationships: Array<{ type: string; target: string }>;
   /** Vault path of the file, when the entity has one. */
   file?: string;
 }
@@ -51,7 +53,11 @@ export function parseEntityFile(text: string, path: string): { entity?: EntityRe
       name: typeof d.name === "string" ? d.name : slug,
       type: typeof d.type === "string" ? d.type : undefined,
       aliases: Array.isArray(d.aliases) ? d.aliases.filter((a): a is string => typeof a === "string") : [],
-      properties: d.properties && typeof d.properties === "object" ? (d.properties as Record<string, unknown>) : {},
+      properties: d.properties && typeof d.properties === "object" && !Array.isArray(d.properties) ? (d.properties as Record<string, unknown>) : {},
+      relationships: (Array.isArray(d.relationships) ? d.relationships : []).flatMap((r) => {
+        const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+        return typeof o.type === "string" && typeof o.target === "string" ? [{ type: o.type, target: o.target }] : [];
+      }),
       file: path,
     },
   };
