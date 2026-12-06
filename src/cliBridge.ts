@@ -17,6 +17,7 @@ import {
 } from "./engine";
 import type { MifManager } from "./manager";
 import type { MifSettings } from "./settings";
+import { clearable } from "./searchBox";
 
 interface Run {
   code: number;
@@ -860,6 +861,7 @@ export class SearchModal extends Modal {
         t.inputEl.addEventListener("keydown", (e) => {
           if (e.key === "Enter") void this.search();
         });
+        clearable(t.inputEl);
         window.setTimeout(() => t.inputEl.focus(), 0);
       }).addButton((b) => b.setButtonText("Search").setCta().onClick(() => void this.search()));
       const f = this.filters;

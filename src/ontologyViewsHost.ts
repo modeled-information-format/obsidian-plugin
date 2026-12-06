@@ -9,6 +9,7 @@ import { buildProfile, ontologySize, profileOntologyId, type OntologyProfile, ty
 import type { MifManager } from "./manager";
 import { ONTOLOGY_VIEW } from "./semanticViews";
 import V from "./ontologyViews/views.cjs";
+import { clearable } from "./searchBox";
 
 export const ONTOLOGY_HEALTH_VIEW = "mif-ontology-health";
 export const ONTOLOGY_ATLAS_VIEW = "mif-ontology-atlas";
@@ -231,6 +232,7 @@ abstract class Surface {
       case ONTOLOGY_ATLAS_VIEW:
         V.setHTML(body, V.atlas(p, this.center ? { type: this.center } : undefined));
         this.unbind = V.bindAtlas(body, p);
+        body.querySelectorAll<HTMLInputElement>(".ov-search").forEach((find) => clearable(find));
         return;
       case ONTOLOGY_LENS_VIEW: {
         V.setHTML(body, V.lens(p, this.center ?? activeType(this.host.app), this.lensOpts()));

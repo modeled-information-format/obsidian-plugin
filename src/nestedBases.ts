@@ -10,6 +10,7 @@ import {
   searchBase, TOP_FIELDS, type BaseScope, type Condition, type EntityAttributes, type NestedField, type Operator,
 } from "./engine";
 import type { MifManager } from "./manager";
+import { clearable } from "./searchBox";
 
 export const CONCEPTS_BASE = "MIF concepts.base";
 export const SEARCH_BASE = "MIF search.base";
@@ -155,6 +156,7 @@ export class FindByPropertyModal extends Modal {
         value.onkeydown = (e) => {
           if (e.key === "Enter" && this.basesOn) void this.openBase();
         };
+        clearable(value);
       }
       if (this.conditions.length > 1) {
         const remove = row.createEl("button", { text: "Remove" });

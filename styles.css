@@ -73,7 +73,12 @@
 .mif-fixes button { font-size: var(--font-ui-smaller); }
 
 .mif-controls { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin-bottom: var(--size-4-2); }
-.mif-controls input[type="search"] { flex: 1; min-width: 8em; }
+.mif-controls .mif-search { flex: 1; min-width: 8em; }
+/* Search and filter boxes with a clear button (src/searchBox.ts): the box fills its wrapper, the wrapper takes the box's place. */
+.mif-search { position: relative; }
+.mif-search > input { width: 100%; }
+.mif-search > .search-input-clear-button { cursor: pointer; }
+.mif-search > input:placeholder-shown ~ .search-input-clear-button { display: none; }
 .mif-report table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
 .mif-report th, .mif-report td { padding: var(--size-4-1) var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); text-align: left; }
 .mif-report td:nth-child(5), .mif-report td:nth-child(6) { text-align: right; }
@@ -208,7 +213,8 @@
 /* Action box. */
 .mif-actions { --dialog-width: 640px; }
 .mif-actions .modal-content { display: flex; flex-direction: column; gap: var(--size-4-2); min-height: 0; }
-.mif-actions-search { width: 100%; flex: none; }
+.mif-actions .mif-search { width: 100%; flex: none; }
+.mif-actions-search { width: 100%; }
 .mif-actions-tabs { display: flex; flex-wrap: wrap; gap: var(--size-2-1); flex: none; }
 .mif-actions-tabs > button { box-shadow: none; background: none; color: var(--text-muted); padding: var(--size-2-2) var(--size-4-2); height: auto; flex: none; }
 .mif-actions-tabs > button[aria-selected="true"] { background: var(--background-modifier-hover); color: var(--text-normal); font-weight: var(--font-semibold); }
@@ -399,5 +405,5 @@ body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([
 
 /* Find concepts by property. */
 .mif-find-row { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-bottom: var(--size-4-2); }
-.mif-find-row > input { flex: 1; min-width: 8em; }
+.mif-find-row > .mif-search { flex: 1; min-width: 8em; }
 .mif-find-actions { display: flex; gap: var(--size-4-2); justify-content: flex-end; }

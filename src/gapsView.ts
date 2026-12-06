@@ -11,6 +11,7 @@ import type { HistoryEntry } from "./gapHistory";
 import type { MifManager } from "./manager";
 import { ConfirmModal, ReportModal } from "./modals";
 import { openAtLine } from "./views";
+import { clearable } from "./searchBox";
 
 export const GAPS_VIEW = "mif-gaps";
 
@@ -342,6 +343,7 @@ export class GapsView extends ItemView {
       state.filter.query = query.value;
       later();
     };
+    clearable(query);
     state.el = box.createDiv();
     this.drawList(kind);
   }
