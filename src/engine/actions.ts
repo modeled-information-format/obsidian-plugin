@@ -39,6 +39,8 @@ export const COMMAND_ACTIONS: readonly Action[] = [
   command("Create", "convert-note", "Convert note", "file-input", { needs: "Open a note in a MIF bundle that is not yet a complete concept." }),
   command("Relationships", "add-relationship", "Add relationship", "link", { needs: CONCEPT }),
   command("Search", "cli-search", "Semantic search", "search", { cli: true }),
+  command("Search", "find-by-property", "Find by property", "filter"),
+  command("Search", "nested-base", "Concepts base", "table"),
   command("Edit", "open-properties", "Properties", "sliders-horizontal"),
   command("Review", "open-diagnostics", "Diagnostics", "stethoscope"),
   command("Relationships", "open-related", "Related", "waypoints"),

@@ -1,4 +1,5 @@
 export type SyncMode = "observe" | "sync";
+export type NestedMode = "fields" | "hide" | "off";
 
 export interface MifSettings {
   /** Both stamp `modified` once you leave a concept you edited. Observe otherwise validates and fixes on request; Sync also keeps the mirrored sections in step. */
@@ -60,6 +61,14 @@ export interface MifSettings {
   pinnedActions: string[];
   /** Bundle-relative folders whose concepts the ontology views count as notes rather than documents. */
   ontologyNoteFolders: string[];
+  /** Nested properties in Obsidian's Properties panel: drawn as fields, hidden, or left as Obsidian shows them. */
+  nestedProperties: NestedMode;
+  /** Let Obsidian's search reach inside nested properties with a dotted name (patches an undocumented part of search). */
+  nestedSearch: boolean;
+  /** Write each relationship's type on the edges of Obsidian's graph (draws into the graph's undocumented renderer). */
+  graphLinkTypes: boolean;
+  /** Vault folder for the bases the plugin writes. */
+  basesFolder: string;
 }
 
 export const DEFAULT_SETTINGS: MifSettings = {
@@ -93,6 +102,10 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mcpWriteWindowMinutes: 10,
   pinnedActions: [],
   ontologyNoteFolders: [],
+  nestedProperties: "fields",
+  nestedSearch: false,
+  graphLinkTypes: false,
+  basesFolder: "MIF",
 };
 
 const clean = (p: string) => p.trim().replace(/^\/+|\/+$/g, "");
@@ -109,6 +122,8 @@ export function loadSettings(data: unknown): MifSettings {
   settings.excludedFolders = settings.excludedFolders.map(clean).filter(Boolean);
   settings.ontologyNoteFolders = Array.isArray(settings.ontologyNoteFolders) ? settings.ontologyNoteFolders.filter((p) => typeof p === "string").map(clean).filter(Boolean) : [];
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
+  if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
+  settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
   delete (settings as { bundleRoot?: string }).bundleRoot;
   return settings;
 }

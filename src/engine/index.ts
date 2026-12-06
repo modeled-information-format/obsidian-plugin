@@ -111,3 +111,9 @@ export {
   anyEnds, buildProfile, chainSchema, declaredLink, ontologySize, profileOntologyId, PROFILE_VERSION, supertypes, typedOptions, UNTYPED,
   type ChainSchema, type OntologyProfile, type ProfileGap, type ProfileHistoryPoint, type ProfileInput, type ProfileScope,
 } from "./ontologyProfile";
+export {
+  conceptsBase, conditionExpression, describeConditions, digest, distinctValues, fieldExpression, isNestedValue, matchConditions, modelFromValue,
+  nestedFields, nestedValues, NESTED_KEYS, OPERATOR_LABELS, operatorsFor, searchBase, TOP_FIELDS,
+  type Condition, type EntityAttributes, type LeafKind, type NestedField, type Operator,
+} from "./nested";
+export type { BaseScope } from "./nested";

@@ -8,7 +8,7 @@ import { slugify } from "./engine";
 import type MifPlugin from "./main";
 import { newToken } from "./mcp/guard";
 import { mcpServing, SwitchMirror } from "./mcpHost";
-import { parseLines, type SyncMode } from "./settings";
+import { parseLines, type NestedMode, type SyncMode } from "./settings";
 
 /** One setting: what a settings search finds it by, and its controls. */
 interface Row {
@@ -244,6 +244,57 @@ export class MifSettingTab extends PluginSettingTab {
                 s.explorerBadges = v;
                 await this.plugin.saveSettings();
                 this.plugin.manager.trigger("changed", null);
+              }),
+            );
+          },
+        },
+        {
+          name: "Nested properties in Obsidian's Properties panel",
+          desc: "Obsidian shows temporal, provenance, entity, citations and the other nested MIF properties as a line of JSON. Fields draws each as the fields it holds, edited in place. Hidden removes those rows and points to the MIF properties panel. Fields uses an undocumented Obsidian API and hides the rows instead if that changes.",
+          render: (setting) => {
+            setting.addDropdown((d) =>
+              d.addOptions({ fields: "Fields", hide: "Hidden", off: "As Obsidian shows them" }).setValue(s.nestedProperties).onChange(async (value) => {
+                s.nestedProperties = value as NestedMode;
+                await this.plugin.saveSettings();
+                this.plugin.applyNested();
+              }),
+            );
+          },
+        },
+        {
+          name: "Search inside nested properties",
+          desc: "Lets Obsidian's search, query blocks and graph groups take a dotted property name, as in [provenance.trustLevel:user_stated] or [entity.family:verification]. Off by default: it patches an undocumented part of search and turns itself off if that changes. Find concepts by property needs no patch.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.nestedSearch).onChange(async (v) => {
+                s.nestedSearch = v;
+                await this.plugin.saveSettings();
+                this.plugin.applyNested();
+              }),
+            );
+          },
+        },
+        {
+          name: "Relationship types on Obsidian's graph",
+          desc: "Writes each relationship's type on its edge in the graph and local graph. Off by default: it draws into the graph's undocumented renderer and stops if that changes. The typed relationship graph needs no patch.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.graphLinkTypes).onChange(async (v) => {
+                s.graphLinkTypes = v;
+                await this.plugin.saveSettings();
+                this.plugin.applyNested();
+              }),
+            );
+          },
+        },
+        {
+          name: "Folder for bases",
+          desc: "Where Create or update the concepts base and Find concepts by property write their base files. Empty means the vault root.",
+          render: (setting) => {
+            setting.addText((t) =>
+              t.setValue(s.basesFolder).onChange(async (v) => {
+                s.basesFolder = v.trim().replace(/^\/+|\/+$/g, "");
+                await this.plugin.saveSettings();
               }),
             );
           },

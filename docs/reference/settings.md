@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-02T22:30:00Z
+modified: 2026-12-06T21:09:08Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -59,6 +59,10 @@ diataxis_type: reference
 | Thresholds — fresh | `freshThreshold` | 0.75 | Decay strength at or above which a concept is *fresh* |
 | Thresholds — ageing | `ageingThreshold` | 0.5 | At or above: *ageing*; below: *stale* |
 | Freshness dots in the file explorer | `explorerBadges` | on | Colour concepts in the file explorer by freshness |
+| Nested properties in Obsidian's Properties panel | `nestedProperties` | Fields | How Obsidian's own Properties panel shows `temporal`, `provenance`, `entity`, `citations` and the other nested MIF properties, which it can otherwise only show as a line of JSON. *Fields*: each row opens into the fields it holds, edited in place through the plugin's writer. *Hidden*: the rows are removed and the note points to the MIF properties panel. *As Obsidian shows them*: nothing changes. Fields uses an undocumented Obsidian API; where that is not as expected, the rows are hidden instead |
+| Search inside nested properties | `nestedSearch` | off | Let Obsidian's search, `query` blocks, and graph groups take a dotted property name: `[provenance.trustLevel:user_stated]`. Patches an undocumented part of search and turns itself off if that changes |
+| Relationship types on Obsidian's graph | `graphLinkTypes` | off | Write each relationship's type on its edge in Obsidian's graph and local graph. Draws into the graph's undocumented renderer and stops if that changes |
+| Folder for bases | `basesFolder` | `MIF` | Where **Create or update the concepts base** and **Find concepts by property** write their base files; empty is the vault root |
 | Ignore expired (bundle report) | `reportIgnoreExpired` | off | Leave the warnings of expired concepts out of the bundle report; their errors still count. Set with the checkbox in the report |
 | Track access | `accessTracking` | off | Update `accessCount` / `lastAccessed` on open, at most hourly per note |
 | JSON-LD export folder | `exportFolder` | `dist/jsonld` | Where JSON-LD exports go |

@@ -69,6 +69,17 @@ export function installDom(): Window {
   proto.addClass = function (this: HTMLElement, ...c: string[]) {
     this.classList.add(...c);
   };
+  proto.removeClass = function (this: HTMLElement, ...c: string[]) {
+    this.classList.remove(...c);
+  };
+  proto.toggleClass = function (this: HTMLElement, c: string, on: boolean) {
+    this.classList.toggle(c, on);
+  };
+  // Obsidian's global: a detached div.
+  g.createDiv = (o?: Opts | string) => {
+    const box = win.document.createElement("div") as unknown as HTMLElement;
+    return createEl.call(box, "div", o);
+  };
   proto.hide = function (this: HTMLElement) {
     this.style.display = "none";
   };
