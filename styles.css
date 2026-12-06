@@ -201,6 +201,7 @@
 .mif-gap-bar { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: center; margin: var(--size-4-1) 0; }
 .mif-gap-bar input[type="number"] { width: 9em; }
 .mif-gap-bar select { max-width: 100%; }
+.mif-gap-bar .mif-search { flex: 1; min-width: 8em; }
 .mif-gap-check { display: inline-flex; gap: var(--size-4-1); align-items: center; }
 .mif-gap-section { margin-top: var(--size-4-3); }
 .mif-row-actions a.mif-suggested { color: var(--mif-human); }

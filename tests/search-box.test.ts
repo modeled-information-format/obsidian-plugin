@@ -29,11 +29,6 @@ describe("clearable search box", () => {
     expect(input.value).toBe("");
     expect(heard.sort()).toEqual(["listener:", "on:"]);
 
-    input.value = "ram";
-    clear.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
-    expect(input.value).toBe("");
-    input.value = "ram";
-    clear.dispatchEvent(Object.assign(new Event("keydown"), { key: "a" }));
-    expect(input.value).toBe("ram");
+    expect(clear.hasAttribute("tabindex")).toBe(false);
   });
 });

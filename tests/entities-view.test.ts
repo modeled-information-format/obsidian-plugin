@@ -34,6 +34,16 @@ async function panel(files: Record<string, string>, roots = [""]) {
 describe("typed concepts", () => {
   beforeEach(() => void installDom());
 
+  it("gives the filter box a clear button that brings every group back", async () => {
+    const p = await panel({ "a.md": typed(1, "animal", "Ewe 10"), "c.md": typed(3, "farm", "North") });
+    const all = p.groups().length;
+    p.filter("ewe");
+    expect(p.groups().length).toBeLessThan(all);
+    p.el.querySelector<HTMLElement>(".mif-search > .search-input-clear-button")!.click();
+    expect(p.el.querySelector("input")!.value).toBe("");
+    expect(p.groups().length).toBe(all);
+  });
+
   const farm = {
     "a.md": typed(1, "animal", "Ewe 10"),
     "b.md": typed(2, "animal", "Ewe 2"),
