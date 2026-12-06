@@ -171,6 +171,8 @@ export default class MifPlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(async () => {
       this.manager.debug("loaded", { build: BUILD_ID, version: this.manifest.version });
+      // Before the scans: a search restored with the workspace should find the patch already there.
+      this.applySearch();
       await this.store.loadCache();
       await this.manager.loadBundles();
       await this.manager.scanAll();
@@ -215,6 +217,7 @@ export default class MifPlugin extends Plugin {
     this.registerEvent(workspace.on("layout-change", () => {
       this.scheduleExplorer();
       this.nestedProperties.decorate();
+      this.graphLabels.wake();
       void this.manager.flushPendingStamps();
     }));
     // Freshness moves with the clock: refresh badges every ten minutes.
@@ -315,10 +318,29 @@ export default class MifPlugin extends Plugin {
   applyNested(): void {
     this.nestedProperties.apply();
     this.graphLabels.set(this.settings.graphLinkTypes);
+    this.applySearch();
+  }
+
+  private applySearch(): void {
+    const was = this.nestedSearch.installed;
     void this.nestedSearch.set(this.settings.nestedSearch).then((ok) => {
       if (ok) this.searchWarned = false;
       else if (!this.searchWarned && (this.searchWarned = true)) new Notice("MIF: nested property search could not be turned on in this version of Obsidian. Find concepts by property still works.", 10_000);
+      if (ok && this.nestedSearch.installed !== was) this.rerunDottedSearches();
     });
+  }
+
+  /** A search already showing a dotted property query ran before the patch changed: run it again. */
+  private rerunDottedSearches(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType("search")) {
+      const view = leaf.view as unknown as { getQuery?: () => unknown; setQuery?: (query: string) => void };
+      try {
+        const query = view.getQuery?.();
+        if (typeof query === "string" && /\[[^\]:]*\.[^\]]*\]/.test(query)) view.setQuery?.(query);
+      } catch {
+        // The search view is not the shape expected: its results stay as they are until the next search.
+      }
+    }
   }
 
   private explorerTimer = 0;

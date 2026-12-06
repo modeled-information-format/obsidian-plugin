@@ -385,17 +385,17 @@ dl.mif-nested-tree > dt { color: var(--text-muted); }
 dl.mif-nested-tree > dd { margin: 0; overflow-wrap: anywhere; }
 .mif-nested-pointer { color: var(--text-muted); font-size: var(--font-ui-small); padding: var(--size-4-1) var(--size-4-2); }
 /* Hidden mode: the nested MIF rows Obsidian can only show as JSON. One selector per key of NESTED_KEYS. */
-body.mif-nested-hide .metadata-property[data-property-key="ontology"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="entity"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="properties"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="temporal"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="provenance"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="embedding"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="entities"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="citations"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="documents"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="extensions"]:has([data-property-type="unknown"]),
-body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([data-property-type="unknown"]) { display: none; }
+body.mif-nested-hide .metadata-property[data-property-key="ontology"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="entity"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="properties"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="temporal"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="provenance"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="embedding"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="entities"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="citations"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="documents"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="extensions"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]),
+body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([data-property-type="unknown"], [data-property-type="mif-nested"]) { display: none; }
 
 /* Find concepts by property. */
 .mif-find-row { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-bottom: var(--size-4-2); }

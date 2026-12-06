@@ -201,12 +201,14 @@ export function conditionExpression(c: Condition): string {
   if (field.kind === "list") {
     return c.op === "contains"
       ? `if(${e}, list(${e}).filter(value.toString().lower().contains(${quote(v.toLowerCase())})).length > 0, false)`
-      : `if(${e}, list(${e}).contains(${quote(v)}), false)`;
+      // As text, so a list of numbers answers the value typed.
+      : `if(${e}, list(${e}).filter(value.toString() == ${quote(v)}).length > 0, false)`;
   }
   if (field.kind === "number") return `${e} ${c.op === "before" ? "<" : c.op === "after" ? ">" : "=="} ${Number(v) || 0}`;
   if (field.kind === "boolean") return `${e} == ${v === "true"}`;
   if (field.kind === "datetime" || field.kind === "date") {
-    if (c.op === "is") return `if(${e}, date(${e}).format("YYYY-MM-DD") == ${quote(v.slice(0, 10))}, false)`;
+    // The day as the note writes it: a date() here would move it to the local day.
+    if (c.op === "is") return `if(${e}, ${e}.toString().slice(0, 10) == ${quote(v.slice(0, 10))}, false)`;
     return `if(${e}, date(${e}) ${c.op === "before" ? "<" : ">"} date(${quote(v)}), false)`;
   }
   return c.op === "contains" ? `if(${e}, ${e}.toString().lower().contains(${quote(v.toLowerCase())}), false)` : `${e} == ${quote(v)}`;
@@ -238,6 +240,15 @@ export function nestedValues(root: unknown, path: string[]): unknown[] {
   return at.flatMap((v): unknown[] => (Array.isArray(v) ? (v as unknown[]) : [v])).filter((v) => v !== undefined && v !== null);
 }
 
+/** A value a Bases `if()` takes as present: false, 0 and empty text read as missing there, so they do here. */
+const present = (v: unknown) => v !== false && v !== 0 && v !== "";
+
+/** The moment a date or timestamp names, as Bases' date() reads it: a bare date is local midnight. */
+function moment(s: string): number {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
+  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime() : Date.parse(s);
+}
+
 const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
 
 /** Whether a note meets every condition: the same reading a base makes of them. */
@@ -246,8 +257,8 @@ export function matchConditions(fm: Record<string, unknown>, conditions: Conditi
     const { field } = c;
     const values = nestedValues(fm, field.path);
     const v = (c.value ?? "").trim();
-    if (c.op === "set") return values.length > 0;
-    if (c.op === "unset") return values.length === 0;
+    if (c.op === "set") return values.some(present);
+    if (c.op === "unset") return !values.some(present);
     if (field.count) {
       const n = values.length;
       return c.op === "before" ? n < (Number(v) || 0) : c.op === "after" ? n > (Number(v) || 0) : n === (Number(v) || 0);
@@ -259,8 +270,8 @@ export function matchConditions(fm: Record<string, unknown>, conditions: Conditi
       }
       if (field.kind === "datetime" || field.kind === "date") {
         if (c.op === "is") return text(x).slice(0, 10) === v.slice(0, 10);
-        const a = Date.parse(text(x));
-        const b = Date.parse(v);
+        const a = moment(text(x));
+        const b = moment(v);
         return !Number.isNaN(a) && !Number.isNaN(b) && (c.op === "before" ? a < b : a > b);
       }
       if (field.kind === "boolean") return x === (v === "true");

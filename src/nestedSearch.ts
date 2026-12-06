@@ -45,24 +45,61 @@ const scalar = (v: unknown): v is string | number | boolean => v !== null && typ
 
 /**
  * A result row prints the whole top-level value, which for an object is
- * "[object Object]". Give the value the text to print instead: the path asked
+ * "[object Object]". Give the value the text to print instead: each path asked
  * about and what it holds. The property is not enumerable, so nothing that
- * lists, copies or saves the value sees it.
+ * lists, copies or saves the value sees it, and while Obsidian's own matcher
+ * runs the value reads as it always did, so a plain `[entity:x]` finds what
+ * it found before.
  */
-function label(target: unknown, text: string): void {
-  if (target === null || typeof target !== "object") return;
-  try {
-    Object.defineProperty(target, "toString", { value: () => text, enumerable: false, configurable: true, writable: true });
-  } catch {
-    // A frozen value keeps Obsidian's own text.
+const parts = new WeakMap<object, Map<string, string>>();
+let plain = false;
+
+/** Add what one path holds to a value's text; returns where that part starts in it. */
+function label(target: unknown, name: string, held: string): number {
+  if (target === null || typeof target !== "object") return 0;
+  let mine = parts.get(target);
+  if (!mine) {
+    mine = new Map();
+    parts.set(target, mine);
+    const shown = mine;
+    try {
+      Object.defineProperty(target, "toString", { value: () => (plain ? "[object Object]" : [...shown.values()].join(" \u00b7 ")), enumerable: false, configurable: true, writable: true });
+    } catch {
+      // A frozen value keeps Obsidian's own text.
+    }
   }
+  // A path keeps its place, so the positions given for an earlier condition on the same value stay right.
+  // Names differing only in case are one path.
+  const id = name.toLowerCase();
+  mine.set(id, `${name}: ${held}`);
+  let start = 0;
+  for (const [k, v] of mine) {
+    if (k === id) break;
+    start += v.length + 3;
+  }
+  return start + name.length + 2;
 }
 
-function describe(top: unknown, rest: string[]): void {
+const heldAt = (from: unknown, rest: string[]) => nestedValues(from, rest).filter(scalar).join(", ") || "\u2014";
+
+/** Label a top-level value (each item of a list) for a path; returns where the path's values start in an object's text. */
+function describe(top: unknown, rest: string[]): number {
   const name = rest.join(".");
-  const text = (from: unknown) => `${name}: ${nestedValues(from, rest).filter(scalar).join(", ") || "\u2014"}`;
-  if (Array.isArray(top)) for (const item of top) label(item, text(item));
-  else label(top, text(top));
+  if (Array.isArray(top)) {
+    for (const item of top) label(item, name, heldAt(item, rest));
+    return 0;
+  }
+  return label(top, name, heldAt(top, rest));
+}
+
+/** Run Obsidian's own matcher with nested values reading as they do without this patch. */
+export function asObsidian<T>(run: () => T): T {
+  plain = true;
+  try {
+    return run();
+  } finally {
+    plain = false;
+  }
 }
 
 /**
@@ -90,8 +127,8 @@ export function matchNested(matcher: Matcher, input: SearchInput): PropertyMatch
   }
   const found: Array<[number, number]> = [];
   let hit = false;
-  // Where each value starts in the text `describe` gives the row.
-  let offset = rest.join(".").length + 2;
+  // Where each value starts among the path's values in the row's text.
+  let offset = 0;
   for (const v of values.filter(scalar)) {
     const got = matcher.value.match(input.cloneForPropertyContent(v)) as { content?: unknown } | null | undefined;
     if (got && got.content) {
@@ -105,13 +142,16 @@ export function matchNested(matcher: Matcher, input: SearchInput): PropertyMatch
     offset += String(v).length + 2;
   }
   if (!hit) return null;
-  describe(held, rest);
-  return { properties: found.length ? found.map((pos) => ({ key, pos })) : [{ key }] };
+  const start = describe(held, rest);
+  return { properties: found.length ? found.map(([a, b]): { key: string; pos: [number, number] } => ({ key, pos: [start + a, start + b] })) : [{ key }] };
 }
 
 export class NestedSearch {
   private proto?: Matcher;
   private original?: Matcher["match"];
+  private wrapper?: Matcher["match"];
+  /** Switched off when the patch is taken off while another plugin's wrapper sits on top of it: then it only passes through. */
+  private gate?: { live: boolean };
 
   constructor(private readonly app: App, private readonly log: (event: string, detail?: Record<string, unknown>) => void) {}
 
@@ -137,9 +177,11 @@ export class NestedSearch {
       this.proto = proto;
       this.original = original;
       const log = this.log;
-      proto.match = function (this: Matcher, input: SearchInput) {
+      const gate = { live: true };
+      const wrapper = function (this: Matcher, input: SearchInput) {
+        if (!gate.live) return original.call(this, input);
         // A top-level property whose own name has a dot in it still matches as before.
-        const usual = original.call(this, input);
+        const usual = asObsidian(() => original.call(this, input));
         if (usual) return usual;
         try {
           const nested = matchNested(this, input);
@@ -149,6 +191,9 @@ export class NestedSearch {
           return usual;
         }
       };
+      proto.match = wrapper;
+      this.wrapper = wrapper;
+      this.gate = gate;
       this.log("nested-search", { installed: true });
       return true;
     } catch (err) {
@@ -159,9 +204,13 @@ export class NestedSearch {
   }
 
   remove(): void {
-    if (this.proto && this.original) this.proto.match = this.original;
+    // Put the original back only where this wrapper is still the one in place: a patch another plugin laid over it stays.
+    if (this.proto && this.original && Reflect.get(this.proto, "match") === this.wrapper) this.proto.match = this.original;
+    if (this.gate) this.gate.live = false;
+    this.gate = undefined;
     this.proto = undefined;
     this.original = undefined;
+    this.wrapper = undefined;
   }
 
   /**

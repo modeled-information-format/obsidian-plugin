@@ -82,6 +82,7 @@ export class GraphLabels {
   private stale = true;
   private readonly labels = new Map<Renderer, Map<GraphLink, PixiText>>();
   private failed = false;
+  private on = false;
 
   constructor(private readonly app: App, private readonly manager: MifManager, private readonly log: (event: string, detail?: Record<string, unknown>) => void) {}
 
@@ -95,7 +96,17 @@ export class GraphLabels {
   }
 
   set(on: boolean): void {
-    if (on && !this.running && !this.failed) {
+    this.on = on;
+    this.wake();
+    if (!on) {
+      this.failed = false;
+      this.stop();
+    }
+  }
+
+  /** Start drawing if the setting is on and a graph is open; the loop rests while none is. Call when the layout changes. */
+  wake(): void {
+    if (this.on && !this.running && !this.failed && this.graphOpen()) {
       const tick = () => {
         this.frame = window.requestAnimationFrame(tick);
         try {
@@ -108,10 +119,10 @@ export class GraphLabels {
       };
       this.frame = window.requestAnimationFrame(tick);
     }
-    if (!on) {
-      this.failed = false;
-      this.stop();
-    }
+  }
+
+  private graphOpen(): boolean {
+    return GRAPH_VIEWS.some((type) => this.app.workspace.getLeavesOfType(type).length > 0);
   }
 
   stop(): void {
@@ -138,7 +149,11 @@ export class GraphLabels {
       for (const text of labels.values()) drop(text);
       this.labels.delete(renderer);
     }
-    if (!renderers.length) return;
+    if (!renderers.length) {
+      // No graph is open: rest until the layout changes.
+      if (!this.graphOpen()) this.stop();
+      return;
+    }
     const pixi = (window as unknown as { PIXI?: Pixi }).PIXI;
     if (!pixi?.Text) return;
     if (this.stale) {

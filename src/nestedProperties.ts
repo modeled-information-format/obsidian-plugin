@@ -66,7 +66,12 @@ export class NestedProperties {
   /** What is in force: "hide" also when fields were asked for and the registry is not usable. */
   private active: NestedMode = "off";
   private original?: TypeManager["getTypeInfo"];
+  private wrapper?: TypeManager["getTypeInfo"];
+  /** Switched off when the patch is taken off while another plugin's wrapper sits on top of it: then it only passes through. */
+  private gate?: { live: boolean };
   private patched?: TypeManager;
+  /** Open rows: the shape of the value each was drawn from, and how to draw it again. */
+  private readonly rows = new WeakMap<HTMLElement, { shape: string; redraw(value: unknown): void }>();
   /** Rows the user opened, by note and key, so a redraw after a save keeps them open. */
   private readonly opened = new Set<string>();
   private reserved = false;
@@ -111,10 +116,14 @@ export class NestedProperties {
       this.patched = manager;
       // Only a value Obsidian itself cannot show changes hands: anything it
       // infers a type for is left exactly as it was.
-      manager.getTypeInfo = function (this: TypeManager, key: string, value: unknown): TypeInfo {
+      const gate = { live: true };
+      const wrapper = function (this: TypeManager, key: string, value: unknown): TypeInfo {
         const info = original.call(this, key, value);
-        return isNestedValue(value) && info?.inferred?.type === "unknown" ? { expected: widget, inferred: widget } : info;
+        return gate.live && isNestedValue(value) && info?.inferred?.type === "unknown" ? { expected: widget, inferred: widget } : info;
       };
+      manager.getTypeInfo = wrapper;
+      this.wrapper = wrapper;
+      this.gate = gate;
       this.reserve();
       return true;
     } catch (err) {
@@ -142,7 +151,11 @@ export class NestedProperties {
 
   private remove(): void {
     const manager = this.patched;
-    if (manager && this.original) manager.getTypeInfo = this.original;
+    // Put the original back only where this wrapper is still the one in place: a patch another plugin laid over it stays.
+    if (manager && this.original && Reflect.get(manager, "getTypeInfo") === this.wrapper) manager.getTypeInfo = this.original;
+    if (this.gate) this.gate.live = false;
+    this.gate = undefined;
+    this.wrapper = undefined;
     if (manager && !this.reserved) delete manager.registeredTypeWidgets[NESTED_WIDGET];
     this.original = undefined;
     this.patched = undefined;
@@ -207,14 +220,18 @@ export class NestedProperties {
     details.createEl("summary", { cls: "mif-nested-summary", text: digest(value) });
     const body = details.createDiv({ cls: "mif-nested-body mif-view" });
     let drawn = false;
+    const put = (current: unknown) => {
+      body.empty();
+      if (concept && ctx.key === "relationships") this.relationships(body, concept.file);
+      else if (concept && NESTED_KEYS.includes(ctx.key)) this.form(body, concept.file, ctx.key, current, this.host.manager.get(concept.file.path)?.diagnostics ?? concept.diagnostics);
+      else tree(body, current);
+      this.rows.set(details, { shape: shape(current), redraw: put });
+    };
     const fill = () => {
       if (drawn) return;
       drawn = true;
       // The plugin's own reading of the note, when it has one: it is what the writer edits.
-      const current = concept && concept.fm[ctx.key] !== undefined ? concept.fm[ctx.key] : value;
-      if (concept && ctx.key === "relationships") this.relationships(body, concept.file);
-      else if (concept && NESTED_KEYS.includes(ctx.key)) this.form(body, concept.file, ctx.key, current, concept.diagnostics);
-      else tree(body, value);
+      put(concept && concept.fm[ctx.key] !== undefined ? concept.fm[ctx.key] : value);
     };
     details.addEventListener("toggle", () => {
       if (details.open) {
@@ -281,6 +298,9 @@ export class NestedProperties {
         if (now !== undefined && summary && view.file?.path === details.dataset.mifPath) {
           const text = digest(now);
           if (summary.textContent !== text) summary.textContent = text;
+          // An item added or removed moves every index after it: the fields are drawn again from the value as it now is.
+          const row = this.rows.get(details);
+          if (row && row.shape !== shape(now)) row.redraw(now);
         }
       }
       const hidden = this.active === "hide" && fm?.isConcept ? Object.entries(fm.frontmatter ?? {}).filter(([k, v]) => NESTED_KEYS.includes(k) && isNestedValue(v)).length : 0;
@@ -301,6 +321,11 @@ export class NestedProperties {
       }
     });
   }
+}
+
+/** What a value is made of, without what its fields hold: it changes when a key or a list item comes or goes. */
+function shape(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) => (v !== null && typeof v === "object" ? v : 0)) ?? "";
 }
 
 /** A value drawn as it is, for notes the plugin does not edit. */
