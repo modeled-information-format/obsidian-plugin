@@ -20,6 +20,7 @@ import {
 import { BUILD_ID } from "./build";
 import type { MifManager } from "./manager";
 import { openAtLine } from "./views";
+import { clearable } from "./searchBox";
 
 export const ONTOLOGY_VIEW = "mif-ontology";
 export const ENTITIES_VIEW = "mif-entities";
@@ -222,6 +223,7 @@ export class EntitiesView extends ItemView {
       this.query = search.value.toLowerCase();
       this.renderList();
     };
+    clearable(search);
     this.contentEl.addClass("mif-view");
     this.listEl = this.contentEl.createDiv();
     this.renderList();

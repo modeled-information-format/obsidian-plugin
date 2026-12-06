@@ -6,6 +6,7 @@ import { TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } fro
 import type { MifCli, StoreStatus } from "./cliBridge";
 import type { FileAnalysis, MifManager } from "./manager";
 import type { MifSettings } from "./settings";
+import { clearable } from "./searchBox";
 
 export const DIAGNOSTICS_VIEW = "mif-diagnostics";
 export const REPORT_VIEW = "mif-report";
@@ -232,6 +233,7 @@ export class ReportView extends ItemView {
       this.query = search.value.toLowerCase();
       this.renderTable();
     };
+    clearable(search);
     const select = controls.createEl("select");
     for (const [value, label] of [["all", "All levels"], ["0", "Invalid"], ["1", "L1"], ["2", "L2"], ["3", "L3"], ["none", "Not concepts"]]) {
       select.createEl("option", { value: value!, text: label });

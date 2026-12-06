@@ -10,6 +10,7 @@ import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
 
 import { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphNode } from "./engine";
 import type { MifManager } from "./manager";
+import { clearable } from "./searchBox";
 
 export const GRAPH_VIEW = "mif-graph";
 const SLOTS = 8; // --mif-graph-1 … --mif-graph-8
@@ -178,6 +179,7 @@ export class GraphView extends ItemView {
       this.query = find.value;
       this.mark();
     };
+    clearable(find);
 
     // Legend: one swatch per relationship type; click to hide / show, Alt-click to show only it.
     const slot = new Map(legend.map((t, i) => [t, (i % SLOTS) + 1]));

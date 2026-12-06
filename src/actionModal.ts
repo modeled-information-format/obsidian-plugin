@@ -3,6 +3,7 @@
 import { Modal, Notice, Platform, setIcon, TFile, type App } from "obsidian";
 
 import { ACTION_TABS, actionsInTab, findActions, findConcepts, pressed, type Action, type ActionTab, type ActionUses, type ConceptRef } from "./engine";
+import { clearable } from "./searchBox";
 
 const USES = "mif-action-uses";
 
@@ -41,6 +42,7 @@ export class ActionModal extends Modal {
       this.query = search.value;
       this.draw();
     });
+    clearable(search);
     search.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing || !this.query.trim()) return;
       e.preventDefault();
