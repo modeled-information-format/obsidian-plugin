@@ -14,13 +14,13 @@
     "moment": "2.31.0",
     "fast-uri": "3.1.9",
     "eslint-plugin-n": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "eslint-plugin-json-schema-validator": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "cross-spawn": "7.1.2"
   }

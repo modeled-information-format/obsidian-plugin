@@ -2,7 +2,7 @@
 id: b0372a3e-d945-577c-a240-8dbd99acee4e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
+modified: 2026-12-06T21:09:08Z
 namespace: _semantic/reference
 title: Plugin API
 tags:
@@ -68,6 +68,7 @@ Everything is computed live from the notes; nothing writes.
 | `id` | string? | Frontmatter `id` |
 | `type` | string? | semantic / episodic / procedural |
 | `namespace` | string? | Frontmatter `namespace` |
+| `entityType` | string? | `entity.entity_type` |
 | `level` | 0–3 | MIF conformance level (0 = fails the schema) |
 | `errors`, `warnings` | number | Diagnostic counts |
 | `freshness` | string? | fresh / ageing / stale / expired / not-yet-valid / timeless |

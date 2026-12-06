@@ -3,7 +3,7 @@
 import { FileSystemAdapter, MarkdownRenderChild, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { COMMAND_ACTIONS, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -21,6 +21,10 @@ import { addEntityReference, ENTITIES_VIEW, EntitiesView, ONTOLOGY_VIEW, Ontolog
 import { DIAGNOSTICS_VIEW, DiagnosticsView, REPORT_VIEW, ReportView } from "./views";
 import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
+import { GraphLabels } from "./graphLabels";
+import { FindByPropertyModal, writeConceptsBase } from "./nestedBases";
+import { NestedProperties } from "./nestedProperties";
+import { NestedSearch } from "./nestedSearch";
 import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
 import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
@@ -43,6 +47,14 @@ export default class MifPlugin extends Plugin {
   mcpHost!: VaultMcpHost;
   /** The ontology views: health board, atlas, Lens, and diagrams. */
   ontologyViews!: OntologyViewsControls;
+  /** Nested frontmatter in Obsidian's own Properties panel, search and graph. */
+  nestedProperties!: NestedProperties;
+  nestedSearch!: NestedSearch;
+  graphLabels!: GraphLabels;
+  /** Whether the Bases core plugin was on when the plugin loaded. */
+  private basesOn = false;
+  /** The notice that nested search is not available has been shown since it last worked. */
+  private searchWarned = false;
   private readonly boxCommands = new Map<string, Command>();
   private statusEl?: HTMLElement;
   private reviewEl?: HTMLElement;
@@ -110,7 +122,14 @@ export default class MifPlugin extends Plugin {
     );
     this.register(() => void this.mcp.dispose());
     // Bases (Obsidian 1.10+): a "MIF table" view with level, freshness, trust.
-    registerMifBasesView(this, this.api, this.manager);
+    this.basesOn = registerMifBasesView(this, this.api, this.manager);
+    const debug = (event: string, detail?: Record<string, unknown>) => this.manager.debug(event, detail);
+    this.nestedProperties = new NestedProperties(this, { app: this.app, manager: this.manager, mode: () => this.settings.nestedProperties, revealView: (type) => this.revealView(type) });
+    this.register(() => this.nestedProperties.dispose());
+    this.nestedSearch = new NestedSearch(this.app, debug);
+    this.register(() => this.nestedSearch.remove());
+    this.graphLabels = new GraphLabels(this.app, this.manager, debug);
+    this.register(() => this.graphLabels.stop());
 
     this.settings = loadSettings(await this.loadData());
     this.addSettingTab(new MifSettingTab(this.app, this));
@@ -152,12 +171,15 @@ export default class MifPlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(async () => {
       this.manager.debug("loaded", { build: BUILD_ID, version: this.manifest.version });
+      // Before the scans: a search restored with the workspace should find the patch already there.
+      this.applySearch();
       await this.store.loadCache();
       await this.manager.loadBundles();
       await this.manager.scanAll();
       void this.manager.ensureOntologies();
       await this.mcpHost.fileReview?.load();
       this.scanned = true;
+      this.applyNested();
       this.registerVaultEvents();
       this.refreshStatus();
       if (this.settings.mcpEnabled) {
@@ -182,6 +204,8 @@ export default class MifPlugin extends Plugin {
       // Clients listening for changes are told which concepts changed.
       this.mcp.changed();
       this.scheduleExplorer();
+      this.graphLabels.invalidate();
+      this.nestedProperties.decorate();
     }));
     this.registerEvent(workspace.on("file-open", (file) => {
       this.refreshStatus();
@@ -192,6 +216,8 @@ export default class MifPlugin extends Plugin {
     this.registerEvent(workspace.on("active-leaf-change", () => void this.manager.flushPendingStamps()));
     this.registerEvent(workspace.on("layout-change", () => {
       this.scheduleExplorer();
+      this.nestedProperties.decorate();
+      this.graphLabels.wake();
       void this.manager.flushPendingStamps();
     }));
     // Freshness moves with the clock: refresh badges every ten minutes.
@@ -281,6 +307,40 @@ export default class MifPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  /** The folders the bases the plugin writes are kept to: the ones it reads concepts from. */
+  private baseScope(): BaseScope {
+    return { roots: this.settings.bundleRoots, excluded: this.settings.excludedFolders, reserved: [...RESERVED_FILENAMES] };
+  }
+
+  /** Put the nested-property settings into force: the Properties rows, the search patch, the graph labels. */
+  applyNested(): void {
+    this.nestedProperties.apply();
+    this.graphLabels.set(this.settings.graphLinkTypes);
+    this.applySearch();
+  }
+
+  private applySearch(): void {
+    const was = this.nestedSearch.installed;
+    void this.nestedSearch.set(this.settings.nestedSearch).then((ok) => {
+      if (ok) this.searchWarned = false;
+      else if (!this.searchWarned && (this.searchWarned = true)) new Notice("MIF: nested property search could not be turned on in this version of Obsidian. Find concepts by property still works.", 10_000);
+      if (ok && this.nestedSearch.installed !== was) this.rerunDottedSearches();
+    });
+  }
+
+  /** A search already showing a dotted property query ran before the patch changed: run it again. */
+  private rerunDottedSearches(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType("search")) {
+      const view = leaf.view as unknown as { getQuery?: () => unknown; setQuery?: (query: string) => void };
+      try {
+        const query = view.getQuery?.();
+        if (typeof query === "string" && /\[[^\]:]*\.[^\]]*\]/.test(query)) view.setQuery?.(query);
+      } catch {
+        // The search view is not the shape expected: its results stay as they are until the next search.
+      }
+    }
   }
 
   private explorerTimer = 0;
@@ -440,6 +500,15 @@ export default class MifPlugin extends Plugin {
     this.addCommand({ id: "open-ontology", name: "Open ontology panel", callback: () => void this.revealView(ONTOLOGY_VIEW) });
     this.addCommand({ id: "open-properties", name: "Open properties panel", callback: () => void this.revealView(PROPERTIES_VIEW) });
     this.addCommand({ id: "open-freshness", name: "Open freshness panel", callback: () => void this.revealView(FRESHNESS_VIEW) });
+    this.addCommand({ id: "find-by-property", name: "Find concepts by property", callback: () => new FindByPropertyModal(this.app, this.manager, this.settings.basesFolder, this.basesOn, this.baseScope()).open() });
+    this.addCommand({
+      id: "nested-base",
+      name: "Create or update the concepts base",
+      callback: () => {
+        if (!this.basesOn) return void new Notice("MIF: turn on the Bases core plugin, then reload the plugin.");
+        void writeConceptsBase(this.app, this.manager, this.settings.basesFolder, this.baseScope());
+      },
+    });
     this.addCommand({ id: "open-review", name: "Open agent review panel", callback: () => void this.revealView(REVIEW_VIEW) });
     // Offered only on a note that is waiting for review.
     const awaiting = () => {

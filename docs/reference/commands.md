@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-02T22:30:00Z
+modified: 2026-12-06T21:09:08Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -76,6 +76,8 @@ fails if this list and the source disagree.
 | Open ontology panel | Ontology chain, namespaces, entity types, suggestions |
 | Open entities panel | Every entity and the notes that reference it, and every concept with an entity type of its own, by type |
 | Open freshness panel | Concepts that are expired, stale, ageing, or not yet valid |
+| Find concepts by property | Ask for conditions on any property, nested ones included (trust level, entity attributes, validity dates, citation titles, relationship types); lists what matches and opens the result as a base |
+| Create or update the concepts base | Write `MIF concepts.base` with a formula for every nested value the vault's concepts hold, so Bases can show, filter, sort, and group by them. Run again after the ontology or the notes gain new keys: your own views, filters, and formulas are kept |
 | Open agent review panel | Concepts an MCP client wrote or edited that are not yet reviewed, and, with **Review notes agents write into files** on, new ones an agent wrote straight into a file: promote one to a trust level, or reject it to the trash |
 | Promote agent-written concept | On a note waiting for review: choose the trust level to give it ("user stated" by default). Who wrote it stays on record |
 | Reject agent-written concept | On a note waiting for review: move it to the trash, after confirming. A concept it superseded becomes valid again |

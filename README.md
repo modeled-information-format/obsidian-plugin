@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-02T22:30:00Z
+modified: 2026-12-06T21:09:08Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -102,8 +102,15 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
   show the ontology chain as the bundle uses it, from the action box's
   **Ontology** tab, as a modal or in a tab
   ([how-to](docs/how-to/ontologies-and-entities.md#see-how-the-bundle-uses-its-ontology)).
-- **Bases:** choose the **MIF table** view in any base to see level,
-  freshness, trust, and issues beside your properties.
+- **Nested properties in Obsidian's own tools:** the Properties panel shows
+  `temporal`, `provenance`, `entity`, and the other nested MIF properties as
+  fields instead of JSON; **Find concepts by property** and a generated base
+  filter on them; optional settings add dotted names to Obsidian's search and
+  relationship types to its graph
+  ([how-to](docs/how-to/export-and-query.md#use-nested-properties-in-obsidians-own-tools)).
+- **Bases:** choose the **MIF table** view in any base to see entity type,
+  validity, relationships, level, freshness, trust, and issues beside your
+  properties.
 - **Dataview / scripts:** `app.plugins.plugins.mif.api` is read-only:
 
   ```js

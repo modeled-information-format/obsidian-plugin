@@ -10,6 +10,8 @@ export interface MifConceptInfo {
   id?: string;
   type?: string;
   namespace?: string;
+  /** The ontology entity type the concept declares (`entity.entity_type`). */
+  entityType?: string;
   level: Level;
   errors: number;
   warnings: number;
@@ -41,6 +43,7 @@ export class MifApi {
       id: typeof fm.id === "string" ? fm.id : undefined,
       type: typeof fm.type === "string" ? fm.type : undefined,
       namespace: typeof fm.namespace === "string" ? fm.namespace : undefined,
+      entityType: fm.entity && typeof fm.entity === "object" && typeof (fm.entity as Record<string, unknown>).entity_type === "string" ? ((fm.entity as Record<string, unknown>).entity_type as string) : undefined,
       level: a.level,
       errors: a.diagnostics.filter((d) => d.severity === "error").length,
       warnings: a.diagnostics.filter((d) => d.severity === "warning").length,
