@@ -17,6 +17,7 @@ import {
   type Registry,
   type TargetKind,
 } from "./relationships";
+import { citationMismatches, ClaimChecker } from "./claims";
 
 export interface BundleConcept {
   /** Bundle-relative path without a leading slash, e.g. "sub/c.md". */
@@ -188,7 +189,16 @@ export function toBundleConcept(path: string, text: string): BundleConcept | nul
   return { path, text, frontmatter: parsed.frontmatter, body: parsed.body, bodyLine };
 }
 
-export function bundleDiagnostics(index: BundleIndex): Map<string, Diagnostic[]> {
+export interface BundleCheckOptions {
+  /**
+   * Also report lines that state a figure or date the concept they link does not state. These read a link as a
+   * citation, which it often is not, so they are asked for; citations the text and frontmatter disagree on are exact
+   * and always reported.
+   */
+  claims?: boolean;
+}
+
+export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions = {}): Map<string, Diagnostic[]> {
   const out = new Map<string, Diagnostic[]>();
   const add = (path: string, d: Diagnostic) => out.set(path, [...(out.get(path) ?? []), d]);
   const { registry } = index;
@@ -327,6 +337,25 @@ export function bundleDiagnostics(index: BundleIndex): Map<string, Diagnostic[]>
         }
       }
     });
+  }
+
+  // Citations the text and the frontmatter disagree on and, when asked for, what a line states against the
+  // concepts it links. Each is a difference to look at, not a fault in the record, so each is information.
+  const checker = new ClaimChecker(index);
+  const names = (paths: string[] | undefined) => (paths ?? []).map((p) => titleOf(index.concepts.get(p)) ?? p).join(", ");
+  for (const c of index.concepts.values()) {
+    for (const p of opts.claims ? checker.concept(c.path).problems : citationMismatches(c.path, c.frontmatter, c.body)) {
+      const line = p.line === undefined ? undefined : c.bodyLine + p.line;
+      if (p.kind === "figure") {
+        add(c.path, { severity: "info", code: "claim-figure-unstated", message: `States ${p.missing!.join(", ")}, which no passage about the same thing in ${names(p.sources)} states.`, path: [], line, fixes: [] });
+      } else if (p.kind === "date") {
+        add(c.path, { severity: "info", code: "claim-date-unstated", message: `States ${p.missing!.join(", ")}, which ${names(p.sources)} does not state.`, path: [], line, fixes: [] });
+      } else if (p.kind === "citation-not-linked") {
+        add(c.path, { severity: "info", code: "citation-not-linked", message: `${p.text} is in \`citations\`, and the text links it nowhere.`, path: ["citations"], fixes: [] });
+      } else {
+        add(c.path, { severity: "info", code: "citation-not-listed", message: `The text links ${p.text}, which \`citations\` does not list.`, path: ["citations"], fixes: [] });
+      }
+    }
   }
   return out;
 }

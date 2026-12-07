@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-11-30T15:10:00Z
+modified: 2026-12-07T04:41:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -79,11 +79,49 @@ Always offered.
 |---|---|---|
 | `mif_vault_search_concepts` | Finds concepts by meaning, or the concepts nearest to one. Needs `mif-cli` and an ingested bundle. | `query`, `similar_to`, `min_cosine`, `mode`, `entity_type`, `folder`, `bundle`, `include_expired`, `limit`, `offset` |
 | `mif_vault_get_concept` | Reads one concept by path, id, title, or a code in its title. | `include_body`, `section`, `max_chars`, `include` (citations, provenance, entities), `include_frontmatter`, `as_of` |
-| `mif_vault_list_relationships` | Lists typed relationships of one or several concepts, in both directions. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
+| `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
 | `mif_vault_list_entities` | Lists the entities concepts refer to. | `type`, `name_contains`, `bundle`, `referenced_by`, `include_references`, `group_by_type` |
-| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review), `store` (vector store coverage), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
+| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review), `store` (vector store coverage), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
+| `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
+| `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
+
+### What the claim check reads
+
+- A line cites a concept when it links it, by wiki link or by markdown link
+  to its path or id. An embed is not a citation. Headings, fenced code,
+  comments, and the `## Relationships` and `## Citations` sections are not
+  checked.
+- A figure is a number with a unit (`45%`, `3x`, `$4.5M`) or a number of two
+  or more digits. Ids (`CON-P-92`), link text, URLs, code, times, version
+  numbers, file names, a list item's leading date, and locators such as
+  `page 12` or `§5.4` are not figures.
+- A figure passes when a passage of a cited concept holds it and shares a
+  content word with the line. A date passes when a cited concept states it,
+  as an ISO date or in words (`3 March`), or when the cited concept is dated
+  within two weeks of it and names a weekday or a relative day.
+- A line that labels its own arithmetic `(computed: …)` is exempt from the
+  figure test.
+- A line that links only URLs is not checked.
+- `citation-not-linked` and `citation-not-listed` compare the URLs in
+  `citations` with the URLs in the text, and are reported only for a concept
+  that has citations.
+
+In Obsidian the citation findings are the info diagnostics
+`citation-not-linked` and `citation-not-listed`. The figure and date
+findings are `claim-figure-unstated` and `claim-date-unstated`, shown only
+while **Check figures and dates against linked concepts** is on.
+
+### What counts as a dependent line
+
+A line in another concept rests on an old line when it cites a concept the
+old line cites, or cites the changed concept or one it supersedes, and
+shares with the old line a figure or date and a content word, or three
+content words. Lines in concepts that have expired, are not yet valid, or
+have been superseded are left out unless `include_expired` is true. The
+concept that the changed concept supersedes is never listed. Each line
+names the typed relationships its concept declares to the changed concept.
 
 ## Write tools
 
@@ -91,8 +129,8 @@ Offered only while **Allow MCP writes** is on.
 
 | Tool | Operations | Asks the user |
 |---|---|---|
-| `mif_vault_write_concept` | `create`: a new concept, with its relationships, citations and entity references in the same call. `supersede`: a new concept that replaces an existing one, which is kept with its validity ended; the new one takes over the relationships the old one declared, and relationships other concepts declared to the old one are pointed at the new one. | Before superseding. When the vault already holds something close: keep both, merge, supersede, or write nothing. |
-| `mif_vault_edit_concept` | `edit`: the whole text, one section, the summary or the tags. `merge`: other concepts into this one; each is kept, superseded, with its validity ended, and relationships other concepts declared to it are pointed at this one. | No. |
+| `mif_vault_write_concept` | `create`: a new concept, with its relationships, citations and entity references in the same call. `supersede`: a new concept that replaces an existing one, which is kept with its validity ended; the new one takes over the relationships the old one declared, and relationships other concepts declared to the old one are pointed at the new one. The result lists the lines in other concepts that rest on text the new concept does not keep. | Before superseding. When the vault already holds something close: keep both, merge, supersede, or write nothing. |
+| `mif_vault_edit_concept` | `edit`: the whole text, one section, the summary or the tags; when it replaces or removes text, the result lists the lines in other concepts that rest on that text, up to 8, and changes none of them. `merge`: other concepts into this one; each is kept, superseded, with its validity ended, and relationships other concepts declared to it are pointed at this one. | No. |
 | `mif_vault_write_relationship` | `add`, `update` (type, strength), `remove`. | Which type, when `add` gives none. Before `update` and `remove`. |
 | `mif_vault_write_reference` | `add_citation`, `create_entity`, `add_entity_reference` (by urn or by name). | Which entity, when a name matches several. |
 | `mif_vault_resolve_gaps` | `preview`: what an action would do to the pairs of the gap report that a threshold and scope keep, at most 100; writes nothing. `apply`: makes that plan once. Actions: `relate` and `decide` for similar pairs with no relationship, `retype`, `remove` and `decide` for relationships between unalike concepts. Each pair counts as a write. `all` with `min_cosine` relates every similar pair at or above the threshold, without the cap, except those decided on; it counts as one write, because you confirm its counts; past the **Bulk add limit** you must type the number of relationships. | Before every `apply`, by elicitation. A client that cannot ask cannot apply. |

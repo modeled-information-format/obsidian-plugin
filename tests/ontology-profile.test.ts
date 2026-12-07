@@ -189,6 +189,53 @@ describe("the chain", () => {
   });
 });
 
+describe("relates-to links a typed relationship is on offer for", () => {
+  // Three rules each hold a capability as relates-to, and the ontology offers `binds` for that pair.
+  // Only the first says so in its own text.
+  const body = (path: string, type: string, rels: Array<[string, string]>, text: string) => {
+    const c = note(path, type, rels);
+    return toBundleConcept(path, `${c.text}\n${text}\n`)!;
+  };
+  const concepts = [
+    note("caps/a.md", "capability"),
+    body("rules/says.md", "rule", [["relates-to", "/caps/a.md"]], "This rule binds [A](/caps/a.md) from March."),
+    body("rules/silent.md", "rule", [["relates-to", "/caps/a.md"]], "See also [A](/caps/a.md)."),
+    body("rules/denies.md", "rule", [["relates-to", "/caps/a.md"]], "This rule no longer binds [A](/caps/a.md)."),
+    body("Notes/m.md", "meeting", [["relates-to", "/caps/a.md"]], "The rule binds [A](/caps/a.md)."),
+  ];
+  const split = buildProfile({ ontologyId: "example", corpus, index: buildIndex(concepts, buildRegistry(null), concepts.map((c) => c.path)), root: "vault" });
+
+  it("splits them into those a document states as typed and those nothing states", () => {
+    const m = split.measures;
+    expect(m.relatesTo).toBe(4);
+    // The meeting's link has no typed relationship on offer, so it is in neither count.
+    expect([m.relatesToTypable, m.relatesToStated, m.relatesToUnstated]).toEqual([3, 1, 2]);
+    expect(split.stated).toEqual([{ file: "vault/rules/says.md", target: "vault/caps/a.md", from: "rule", to: "capability", rel: "binds", evidence: "This rule binds [A](/caps/a.md) from March." }]);
+    expect(validate(split), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it("shows both counts on the health board and lists the stated links with their sentence", () => {
+    const tiles = V.healthTiles(split);
+    expect(tiles).toContain('<div class="ov-big">1</div><div class="ov-small">relates-to links whose document states a typed relationship: safe to type</div>');
+    expect(tiles).toContain('<div class="ov-big">2</div><div class="ov-small">relates-to links where a type is on offer and no document states it: a person must judge</div>');
+    const list = V.statedList(split);
+    expect(list).toContain('data-path="vault/rules/says.md"');
+    expect(list).toContain("<b>binds</b>");
+    expect(list).toContain("This rule binds [A](/caps/a.md) from March.");
+    expect(V.healthBoard(split)).toContain("Relates-to links a document states as typed");
+  });
+
+  it("draws a profile from a producer that does not split the measure as before", () => {
+    const { relatesToStated: _s, relatesToUnstated: _u, ...measures } = split.measures;
+    const { stated: _list, ...rest } = split;
+    const old = { ...rest, measures };
+    expect(validate(old), JSON.stringify(validate.errors)).toBe(true);
+    expect(V.healthTiles(old)).not.toContain("safe to type");
+    expect(V.statedList(old)).toContain("does not say which");
+    expect(V.healthBoard(old)).toContain("Link mix");
+  });
+});
+
 describe("the profile", () => {
   it("meets the contract", () => {
     expect(validate(profile), JSON.stringify(validate.errors)).toBe(true);
@@ -235,6 +282,8 @@ describe("the profile", () => {
     expect(m.relatesTo).toBe(3);
     expect(m.relatesToShare).toBe(0.2727);
     expect(m.relatesToTypable).toBe(0);
+    expect([m.relatesToStated, m.relatesToUnstated]).toEqual([0, 0]);
+    expect(profile.stated).toEqual([]);
     expect(m.undeclaredLinks).toBe(3);
     expect(m.relationshipsDefined).toBe(5);
     expect(m.relationshipsUsed).toBe(5);

@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-02T22:30:00Z
+modified: 2026-12-07T04:41:00Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -66,6 +66,15 @@ refreshed and how long that took.
   many links are untyped `relates-to`, and a matrix of which types link to
   which. A cell outlined in the alert color is a link the ontology does not
   declare; the list below it names the files, and clicking one opens it.
+  Two tiles split the `relates-to` links that the ontology offers a typed
+  relationship for. The first counts those whose own document states the
+  type: the type's name opens a clause, or follows the document as its
+  subject, and the link is its object, as in "Flows to
+  [Billing](billing.md)" or "This rule binds [Billing](billing.md)". These are safe to type, and the list
+  **Relates-to links a document states as typed** shows each with its
+  sentence. The second counts those where a type is on offer and no document
+  states it; a person must judge each of these, because a type that exists
+  for a pair of entity types is not a statement about the two documents.
 - **Atlas:** every ontology in the `extends` chain, most derived first, with
   a tile per entity type shaded by how many files use it. A dashed tile is
   declared and unused; a marked one is defined in two ontologies. Click a

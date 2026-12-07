@@ -68,6 +68,9 @@ something you can already name.
 | "How much do we have on …?" | `list_concepts` with a filter and `group_by` | 1 |
 | "Everything about <person, supplier, standard>" | `list_entities` `name_contains`, `include_references: true` → read what you need | 2 |
 | "What did we hold on <date>?" | the play above for the question, plus `as_of` | same |
+| "Does X's source really say that?" / "Check the numbers in X" | `check_claims` X; `detail: "full"` only when the counts show a problem | 1 |
+| "A fact in X changed; what else repeats it?" | `list_dependents` X with the old line or lines | 1 |
+| "Which plain links could be typed?" | `get_status` `report: "links"`; type only the ones it lists as stated | 1 |
 | "What replaced X?" / "What did X replace?" | `list_relationships` X, `types: ["supersedes"]`, incoming for what replaced it, outgoing for what it replaced | 1 |
 
 Rules that keep the plays accurate:
@@ -96,6 +99,12 @@ Rules that keep the plays accurate:
   a folder, a freshness or a count in it is a `list_concepts` question.
 - **Use `similar_to`** to widen from one good concept, not a reworded
   query.
+
+- **A figure is only as good as its source.** Before you repeat a number
+  or a date from a concept that cites another, run `check_claims` on it.
+  A line it reports states something the cited concept does not; say so
+  instead of repeating it. A clean result means the wording matches, not
+  that the claim is true.
 
 Then answer: name each concept you relied on by title and path. Compact
 results mark freshness problems and leave trust out, so before you call an
@@ -129,9 +138,15 @@ A capture, or a link between concepts you can name:
    citation in the same call: at least one link to what it follows from or
    is part of, and one to what it affects or sits beside, each with the
    most specific type that is true (`relates-to` only when nothing more
-   specific is). Two claims are two concepts, related to each other. To
+   specific is). A type is true when a document says so, never because
+   two concepts are alike or because the ontology offers a type for
+   their entity types. Two claims are two concepts, related to each other. To
    join an existing concept, add relationships; leave its text alone.
-3. Stop. Do not read back what you wrote, edit it, or re-index after a
+3. When you changed or superseded a fact, read the dependent lines the
+   write result lists (or `list_dependents` with the old line) and tell
+   the user which other concepts still state the old fact. Correct one
+   only if the user asked for that.
+4. Stop. Do not read back what you wrote, edit it, or re-index after a
    write or two. Tell the user what was written and that it waits for
    their review.
 

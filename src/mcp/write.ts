@@ -14,6 +14,8 @@ import { acceptedContent, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, in
 import * as z from "zod/v4";
 import type { Author, ConceptRef, ConceptView, GapPlanView, McpHost, Refused, Repointed } from "./host";
 import { clientOf, USER_AGENT_HEADER } from "./guard";
+import { currentDependents, dependentLine, EDIT_DEPENDENTS } from "./claims";
+import { removedLines } from "../engine/claims";
 import { fail, finish, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, typedInFull, unquote, withLinks, type ToolResult } from "./tools";
 
 /** The write tools, in the order `tools/list` returns them after the read tools. */
@@ -39,6 +41,9 @@ const writeOutSchema = () => z.object({
   urn: z.string().optional(),
   created: z.boolean().optional(),
   duplicates: z.array(z.object({ path: z.string(), title: z.string(), cosine: z.number() })).optional(),
+  /** Lines in other concepts that rest on text this write replaced or removed; they were not changed. */
+  dependents: z.array(z.object({ path: z.string(), title: z.string(), line: z.number(), text: z.string(), rests_on: z.string() })).optional(),
+  dependents_total: z.number().optional(),
   warnings: z.array(z.string()),
 });
 
@@ -124,6 +129,27 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
   const writeOut = writeOutSchema();
   const resolve = (ref: string): ConceptView | ToolResult => resolveOrFail(host, ref, new Date());
   const refused = (r: Refused): ToolResult => fail(r.refused);
+  /**
+   * What a successful write says about the lines elsewhere that rest on the text it replaced or removed.
+   * Reported, never acted on, and never a reason for the write to fail: the note is already saved.
+   */
+  const restingOn = (path: string, before: string, after: string, skip: string[] = []): { data: Record<string, unknown>; lines: string[] } => {
+    try {
+      const { kept } = currentDependents(host, host.dependents(path, removedLines(before, after), skip), new Date());
+      if (!kept.length) return { data: {}, lines: [] };
+      const shown = kept.slice(0, EDIT_DEPENDENTS);
+      return {
+        data: { dependents: shown.map((d) => ({ path: d.concept.path, title: d.concept.title, line: d.line, text: d.text, rests_on: d.rests_on })), dependents_total: kept.length },
+        lines: [
+          `${kept.length} line(s) in ${new Set(kept.map((d) => d.concept.path)).size} other concept(s) rest on text this replaced or removed. They were not changed; read each and bring it up to date if the fact changed:`,
+          ...shown.map(dependentLine),
+          kept.length > shown.length ? `  and ${kept.length - shown.length} more: list them with ${TOOL_NAMES[8]}.` : "",
+        ],
+      };
+    } catch {
+      return { data: {}, lines: [] };
+    }
+  };
   const bundleOr = (given: string | undefined): string | ToolResult => {
     const bundles = host.vault().bundles;
     if (given !== undefined) return bundles.includes(given) ? given : fail(`No bundle "${given}". Bundles in this vault: ${bundles.map((b) => `"${b}"`).join(", ")}.`);
@@ -263,14 +289,16 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         author,
       );
       if ("refused" in r) return refused(r);
+      const resting = old ? restingOn(old.path, old.body, args.body, [r.concept.path]) : { data: {}, lines: [] };
       return done(
         old ? "supersede" : "create",
-        { concept: r.concept, changed: old ? [r.concept.path, old.path, ...r.repointed.map((c) => c.path)] : [r.concept.path], ...(old ? { superseded: refOf(old), repointed: r.repointed, not_repointed: r.left } : {}), ...(duplicates.length ? { duplicates } : {}), warnings },
+        { ...resting.data, concept: r.concept, changed: old ? [r.concept.path, old.path, ...r.repointed.map((c) => c.path)] : [r.concept.path], ...(old ? { superseded: refOf(old), repointed: r.repointed, not_repointed: r.left } : {}), ...(duplicates.length ? { duplicates } : {}), warnings },
         [
           old ? `Created ${r.concept.title} [${r.concept.path}], which supersedes ${old.title} [${old.path}]. ${old.title} is kept, with its validity ended now.` : `Created ${r.concept.title} [${r.concept.path}].`,
           `It is saved as written by ${author.agent} and unverified, and waits in the user's review queue in Obsidian. Until they review it, recall states it as trust: uncertain.`,
           r.carried ? `It took over ${r.carried} relationship(s) that ${old?.title ?? "the old concept"} declared${relationships.length ? `, and declares the ${relationships.length} you gave` : ""}.` : relationships.length ? `It declares ${relationships.length} relationship(s).` : `It declares no relationships; add some with ${writeRelationship} so it can be found from related concepts.`,
           ...(old ? repointedLines(r, old.title, r.concept.title) : []),
+          ...resting.lines,
           ...warnings,
         ],
         args.response_format,
@@ -458,6 +486,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
         "\"merge\" combines other concepts into it: it takes the merged text you write as its body, takes over their relationships, citations and entity references, and supersedes each of them, which is kept with its validity ended; relationships other concepts declared to them are pointed at it. " +
         "Edit to correct or extend what a concept says while it stays the same claim; when the claim itself has changed, supersede it with " + writeConcept + ", so the old one stays on record. " +
         "Read the concept first and write the new text whole: what you send replaces what is there. The Relationships and Citations sections are rebuilt from the concept's frontmatter and are not yours to write. " +
+        "When an edit replaces or removes text, the result also lists the lines in other concepts that rest on that text (they cite the same concept and share a figure or wording); they are not changed, so correct them where the fact changed. " +
         "An edited or merged concept goes back to the user's review queue as unverified (trust: uncertain) under your client's name, whatever trust it had, so say that to anyone relying on it as evidence.",
       inputSchema: z.object({
         operation: z.enum(["edit", "merge"]),
@@ -513,7 +542,9 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       );
       if ("refused" in r) return refused(r);
       const what = [args.body !== undefined ? "its text" : "", args.section !== undefined ? `its "${args.section}" section` : "", args.summary !== undefined ? "its summary" : "", args.tags !== undefined ? "its tags" : ""].filter(Boolean).join(", ");
-      return done("edit", { concept: r.concept, changed: [concept.path] }, [`Edited ${r.concept.title} [${r.concept.path}]: ${what}.`, review], args.response_format, [r.concept]);
+      const now = args.body !== undefined || args.section !== undefined ? resolve(r.concept.path) : undefined;
+      const resting = now && !("content" in now) ? restingOn(concept.path, concept.body, now.body) : { data: {}, lines: [] };
+      return done("edit", { ...resting.data, concept: r.concept, changed: [concept.path] }, [`Edited ${r.concept.title} [${r.concept.path}]: ${what}.`, review, ...resting.lines], args.response_format, [r.concept]);
     },
   );
 

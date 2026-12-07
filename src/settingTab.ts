@@ -250,6 +250,19 @@ export class MifSettingTab extends PluginSettingTab {
           },
         },
         {
+          name: "Check figures and dates against linked concepts",
+          desc: "Report, as information, a line that links a concept and states a figure or date that concept does not state. Off by default: where links are cross-references and not sources, most of what it reports is not a fault. An MCP client can run the same check on request either way.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.claimDiagnostics).onChange(async (v) => {
+                s.claimDiagnostics = v;
+                await this.plugin.saveSettings();
+                this.plugin.manager.rebuildIndexes();
+              }),
+            );
+          },
+        },
+        {
           name: "Nested properties in Obsidian's Properties panel",
           desc: "Obsidian shows temporal, provenance, entity, citations and the other nested MIF properties as a line of JSON. Fields draws each as the fields it holds, edited in place. Hidden removes those rows and points to the MIF properties panel. Fields uses an undocumented Obsidian API and hides the rows instead if that changes.",
           render: (setting) => {

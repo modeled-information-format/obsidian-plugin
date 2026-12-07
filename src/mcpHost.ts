@@ -5,11 +5,12 @@
 
 import type { App } from "obsidian";
 import type { MifCli } from "./cliBridge";
-import { CORE_ENTITY_TYPES, decided, entitySlug, filterGaps, GAP_BATCH, trustOf, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
+import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
+import type { ClaimsView, DependentView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -343,6 +344,94 @@ export class VaultMcpHost implements McpHost {
       refused: this.cli.refusals(bundle).map((r) => ({ path: r.path, reason: [r.problem.title, r.problem.detail].filter(Boolean).join(": ") })),
       orphans: status.prunable.length,
     };
+  }
+
+  claims(paths?: string[]): ClaimsView {
+    const out: ClaimsView = { concepts: 0, lines: 0, problems: [] };
+    for (const root of this.manager.bundleRoots()) {
+      const index = this.manager.indexOfRoot(root);
+      if (!index) continue;
+      const mine = paths?.filter((p) => this.manager.rootFor(p) === root).map((p) => this.manager.toBundlePath(root, p));
+      if (mine && !mine.length) continue;
+      const report = checkClaims(index, mine);
+      const at = (bundlePath: string) => this.ref(this.manager.toVaultPath(root, bundlePath));
+      out.concepts += report.concepts;
+      out.lines += report.lines;
+      for (const p of report.problems) {
+        const concept = at(p.path);
+        if (!concept) continue;
+        out.problems.push({
+          concept,
+          kind: p.kind,
+          ...(p.line === undefined ? {} : { line: (index.concepts.get(p.path)?.bodyLine ?? 0) + p.line + 1 }),
+          text: p.text,
+          ...(p.missing ? { missing: p.missing } : {}),
+          ...(p.sources ? { sources: p.sources.flatMap((s) => at(s) ?? []) } : {}),
+        });
+      }
+    }
+    return out;
+  }
+
+  dependents(path: string, oldLines: string[], skip: string[] = []): DependentView[] {
+    const ctx = this.manager.indexFor(path);
+    if (!ctx) return [];
+    const at = (bundlePath: string) => this.ref(this.manager.toVaultPath(ctx.info.root, bundlePath));
+    const left = new Set(skip);
+    return dependentLines(ctx.index, ctx.bundlePath, oldLines).flatMap((d) => {
+      const concept = at(d.path);
+      if (!concept || left.has(concept.path)) return [];
+      const declares = (ctx.index.outgoing.get(d.path) ?? []).filter((e) => e.resolved === ctx.bundlePath).map((e) => e.type);
+      return [{
+        concept,
+        line: (ctx.index.concepts.get(d.path)?.bodyLine ?? 0) + d.line + 1,
+        text: d.text,
+        rests_on: d.rests_on,
+        via: d.via,
+        shared_sources: d.shared_sources.flatMap((s) => at(s) ?? []),
+        shared_figures: d.shared_figures,
+        declares: [...new Set(declares)].sort(),
+      }];
+    });
+  }
+
+  typedLinks(bundle: string): TypedLinksView | Unavailable {
+    const info = this.manager.bundleInfo(bundle);
+    if (!info?.index) return { unavailable: `Bundle "${bundle}" has no index yet.` };
+    const declared = new Map<string, number>();
+    for (const c of info.index.concepts.values()) {
+      const o = c.frontmatter.ontology;
+      const id = o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>).id : undefined;
+      if (typeof id === "string") declared.set(id, (declared.get(id) ?? 0) + 1);
+    }
+    const ontology = profileOntologyId(declared, info.corpus, this.settings().defaultOntology);
+    if (!ontology) return { unavailable: declared.size ? "None of the ontologies this bundle's concepts declare is loaded, so there are no typed relationships to offer." : "No concept in this bundle declares an ontology, so there are no typed relationships to offer." };
+    try {
+      const profile = buildProfile({ ontologyId: ontology, corpus: info.corpus, index: info.index, root: bundle, entities: info.entities.values(), noteFolders: this.settings().ontologyNoteFolders });
+      const schema = chainSchema(ontology, info.corpus);
+      const said = new Map<string, number>();
+      for (const s of profile.stated ?? []) said.set(`${s.from}\u0000${s.to}`, (said.get(`${s.from}\u0000${s.to}`) ?? 0) + 1);
+      const pairs = profile.pairs.flatMap((p) => {
+        const options = p.rel === "relates-to" ? typedOptions(schema, p.from, p.to) : [];
+        const count = p.count - (said.get(`${p.from}\u0000${p.to}`) ?? 0);
+        return options.length && count > 0 ? [{ from: p.from, to: p.to, count, options }] : [];
+      });
+      return {
+        bundle,
+        ontology,
+        relates_to: profile.measures.relatesTo,
+        typable: profile.measures.relatesToTypable ?? 0,
+        stated: (profile.stated ?? []).flatMap((s) => {
+          const from = this.ref(s.file);
+          const to = this.ref(s.target);
+          return from && to ? [{ from, to, type: s.rel, evidence: s.evidence }] : [];
+        }),
+        unstated: profile.measures.relatesToUnstated ?? 0,
+        unstated_pairs: pairs.sort((a, b) => b.count - a.count),
+      };
+    } catch (err) {
+      return { unavailable: `The ontology chain of ${ontology} cannot be read: ${(err as Error).message}` };
+    }
   }
 
   duplicateIds(): Array<{ id: string; paths: string[] }> {

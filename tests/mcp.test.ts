@@ -427,7 +427,8 @@ describe("the endpoint", () => {
     expect(text).toContain("declares derived-from → (1)\n  - Rate Spike Incident 2026-01\n");
     expect(text).not.toContain("[episodic/incident-2026-01-rate-spike.md]");
     expect(text).toContain("relates-to declared to it by ← (2)");
-    expect(text).toContain("  - Old Rate Limit — EXPIRED");
+    // A related concept's entity type follows its title, where it declares one.
+    expect(text).toContain("  - Old Rate Limit (how-to-guide) — EXPIRED");
     expect(text).not.toContain("urn:mif:a1d2c3b4");
     expect(text).not.toContain("trust:");
     const rows = compact.structuredContent!.relationships as Array<{ id?: string; weighing?: { freshness: string } }>;
@@ -2058,5 +2059,206 @@ describe("the shape of a result", () => {
     });
     await client.close();
     await endpoint.close();
+  });
+});
+
+describe("claims held to their sources", () => {
+  const CLAIMS_ONTOLOGY = `ontology:
+  id: claims-ops
+  version: 1.0.0
+entity_types:
+  - name: policy
+    base: semantic
+  - name: report
+    base: semantic
+  - name: test-run
+    base: episodic
+relationships:
+  relates-to:
+    from: []
+    to: []
+  measured-by:
+    description: A policy's figure is measured by a test run
+    from: [policy]
+    to: [test-run]
+`;
+  const concept = (n: number, title: string, entityType: string, body: string, extra = "") => `---
+id: ${noteId(n).replace("urn:mif:", "")}
+type: semantic
+created: 2026-01-01T00:00:00Z
+namespace: _semantic/${entityType}
+title: ${title}
+ontology:
+  "@type": OntologyReference
+  id: claims-ops
+  version: 1.0.0
+entity:
+  name: ${title}
+  entity_type: ${entityType}
+${extra}---
+# ${title}
+
+${body}
+`;
+  const notes = {
+    "sources/load-test.md": concept(1, "Load Test", "test-run", "Throughput reached 45 requests per second."),
+    "policy/limit.md": concept(
+      2,
+      "Limit",
+      "policy",
+      "The limit is 45 requests per second, measured by [[load-test]].\n\nMeasured by [[load-test]].\n\nSee [the manual](https://example.test/manual).",
+      'citations:\n  - "@type": Citation\n    citationType: specification\n    citationRole: source\n    title: Gateway manual\n    url: https://example.test/manual\n  - "@type": Citation\n    citationType: article\n    citationRole: background\n    title: Unused\n    url: https://example.test/unused\nrelationships:\n  - type: relates-to\n    target: /sources/load-test.md\n  - type: supersedes\n    target: /policy/limit-v1.md\n',
+    ),
+    "policy/limit-v1.md": concept(3, "Limit v1", "policy", "Peak plan was 45 requests per second ([[load-test]]).", 'temporal:\n  "@type": TemporalMetadata\n  validFrom: 2025-01-01T00:00:00Z\n  validUntil: 2026-01-01T00:00:00Z\n'),
+    // History that no concept supersedes: its validity has simply ended.
+    "reports/2025.md": concept(6, "2025 Report", "report", "Peak plan was 45 requests per second ([[load-test]]).", 'temporal:\n  "@type": TemporalMetadata\n  validFrom: 2025-01-01T00:00:00Z\n  validUntil: 2026-01-01T00:00:00Z\n'),
+    "policy/burst.md": concept(4, "Burst", "policy", "See [[load-test]].", "relationships:\n  - type: relates-to\n    target: /sources/load-test.md\n"),
+    "reports/q1.md": concept(
+      5,
+      "Q1 Report",
+      "report",
+      "Plan for 45 requests per second at peak ([[load-test]]).\nThroughput is 60 requests per second ([[load-test]]).",
+      "relationships:\n  - type: derived-from\n    target: /policy/limit.md\n  - type: relates-to\n    target: /sources/load-test.md\n",
+    ),
+  };
+  const open = async (settings: Partial<MifSettings> = {}) => {
+    const v = await vault({ notes, dot: { ".mif/ontologies/claims-ops.ontology.yaml": CLAIMS_ONTOLOGY }, settings });
+    return { v, c: await connect(v) };
+  };
+  const OLD_LINE = "The limit is 45 requests per second, measured by [[load-test]].";
+  /** The 1-based line of a note's file that reads `text`. */
+  const lineOf = (path: keyof typeof notes, text: string) => notes[path].split("\n").indexOf(text) + 1;
+
+  it("reports compactly by default: counts by kind and by concept, and no lines", async () => {
+    const { c } = await open();
+    const r = await c.call("mif_vault_check_claims", {});
+    expect(r.structuredContent).toMatchObject({
+      checked_concepts: 6,
+      checked_lines: 7,
+      total_count: 2,
+      concepts_with_problems: 2,
+      by_kind: { figure: 1, "citation-not-linked": 1 },
+      by_concept: [{ path: "policy/limit.md", title: "Limit", count: 1 }, { path: "reports/q1.md", title: "Q1 Report", count: 1 }],
+    });
+    expect(r.structuredContent).not.toHaveProperty("problems");
+    const text = textOf(r);
+    expect(text).toContain("Checked 7 line(s) that cite a concept, in 6 concept(s): 2 problem(s) in 2 concept(s).");
+    expect(text).toContain("states a figure no cited passage states (figure) 1; a URL in citations that the text links nowhere (citation-not-linked) 1.");
+    expect(text).not.toContain("Throughput is 60");
+    expect(text.length).toBeLessThan(700);
+    await c.close();
+  });
+
+  it("lists each line on request, with what is not stated and the concepts cited", async () => {
+    const { c } = await open();
+    const r = await c.call("mif_vault_check_claims", { concept: "Q1 Report", detail: "full" });
+    expect(r.structuredContent).toMatchObject({ checked_concepts: 1, checked_lines: 2, total_count: 1 });
+    expect(r.structuredContent!.problems).toEqual([{ path: "reports/q1.md", title: "Q1 Report", kind: "figure", line: lineOf("reports/q1.md", "Throughput is 60 requests per second ([[load-test]])."), text: "Throughput is 60 requests per second ([[load-test]]).", missing: ["60"], sources: ["sources/load-test.md"] }]);
+    expect(r.structuredContent!.problems).toMatchObject([{ line: 23 }]);
+    expect(textOf(r)).toContain('1. Q1 Report [reports/q1.md], line 23: states 60, which no passage about the same thing in Load Test [sources/load-test.md] states.\n   "Throughput is 60 requests per second ([[load-test]])."');
+    // By kind of problem, by namespace, and by folder.
+    const cited = await c.call("mif_vault_check_claims", { kinds: ["citation-not-linked", "citation-not-listed"], detail: "full" });
+    expect((cited.structuredContent!.problems as Array<{ kind: string; text: string }>).map((p) => [p.kind, p.text])).toEqual([["citation-not-linked", "https://example.test/unused"]]);
+    expect((await c.call("mif_vault_check_claims", { namespace: "_semantic/report" })).structuredContent).toMatchObject({ checked_concepts: 2, total_count: 1 });
+    expect((await c.call("mif_vault_check_claims", { folder: "sources" })).structuredContent).toMatchObject({ checked_concepts: 1, checked_lines: 0, total_count: 0 });
+    const none = await c.call("mif_vault_check_claims", { namespace: "_semantic/nowhere" });
+    expect(none.isError).toBe(true);
+    expect(textOf(none)).toContain("nothing was checked");
+    expect((await c.call("mif_vault_check_claims", { concept: "No Such Concept" })).isError).toBe(true);
+    await c.close();
+  });
+
+  it("lists the lines in other concepts that rest on a changed statement, leaving history out", async () => {
+    const { c } = await open();
+    const r = await c.call("mif_vault_list_dependents", { concept: "Limit", old_lines: [OLD_LINE] });
+    expect(r.structuredContent).toMatchObject({ total_count: 1, concepts: 1, excluded_expired: 1 });
+    expect(r.structuredContent!.dependents).toEqual([
+      { path: "reports/q1.md", title: "Q1 Report", line: lineOf("reports/q1.md", "Plan for 45 requests per second at peak ([[load-test]])."), text: "Plan for 45 requests per second at peak ([[load-test]]).", rests_on: OLD_LINE, via: "cites-same-source", shared_sources: ["sources/load-test.md"], shared_figures: ["45"], declares: ["derived-from"] },
+    ]);
+    const text = textOf(r);
+    expect(text).toContain("1 line(s) in 1 other concept(s) rest on the 1 old line(s) of Limit [policy/limit.md]:");
+    expect(text).toContain("both cite Load Test, and its concept declares derived-from to the changed concept.");
+    expect(text).toContain("1 line(s) in expired or superseded concepts left out");
+    // An expired concept's line is returned when history is asked for. The record the changed concept supersedes is never
+    // listed: it is the same line of record, already set aside.
+    const all = await c.call("mif_vault_list_dependents", { concept: "Limit", old_lines: [OLD_LINE], include_expired: true });
+    expect((all.structuredContent!.dependents as Array<{ path: string; freshness?: string }>).map((d) => [d.path, d.freshness])).toEqual([["reports/2025.md", "expired"], ["reports/q1.md", undefined]]);
+    const none = await c.call("mif_vault_list_dependents", { concept: "Burst", old_lines: ["Nothing anyone repeats."] });
+    expect(none.structuredContent).toMatchObject({ total_count: 0, dependents: [] });
+    expect(textOf(none)).toContain("No line in another concept rests on");
+    await c.close();
+  });
+
+  it("reports which relates-to links a document states as typed, apart from those a type is only on offer for", async () => {
+    const { c } = await open();
+    const r = await c.call("mif_vault_get_status", { report: "links" });
+    expect(r.structuredContent!.links).toEqual([
+      {
+        bundle: "",
+        ontology: "claims-ops",
+        relates_to: 3,
+        typable: 2,
+        stated_count: 1,
+        unstated: 1,
+        // The line that opens with the relationship states it; "The limit is 45 …, measured by" has the limit as its subject.
+        stated: [{ from: "policy/limit.md", to: "sources/load-test.md", type: "measured-by", evidence: "Measured by [[load-test]]." }],
+        unstated_pairs: [{ from: "policy", to: "test-run", count: 1, options: ["measured-by"] }],
+      },
+    ]);
+    const text = textOf(r);
+    expect(text).toContain("1 of those are stated as typed by the linking document itself, and are safe to type:");
+    expect(text).toContain("Limit [policy/limit.md] measured-by Load Test [sources/load-test.md]");
+    expect(text).toContain("1 have a type on offer that no document states.");
+    expect(text).toContain("policy → test-run: 1 link(s); on offer: measured-by");
+    await c.close();
+  });
+
+  it("shows the figure and date findings as diagnostics only while the setting is on; the citation findings always", async () => {
+    const codes = (v: Awaited<ReturnType<typeof vault>>, path: string) => v.manager.get(path)!.diagnostics.map((d) => d.code).filter((c) => /^claim-|^citation-not-li/.test(c));
+    const off = await open();
+    expect(codes(off.v, "reports/q1.md")).toEqual([]);
+    expect(codes(off.v, "policy/limit.md")).toEqual(["citation-not-linked"]);
+    await off.c.close();
+    const on = await open({ claimDiagnostics: true });
+    expect(codes(on.v, "reports/q1.md")).toEqual(["claim-figure-unstated"]);
+    await on.c.close();
+  });
+
+  it("returns what a concept declares and what is declared to it in one call, each with its entity type", async () => {
+    const { c } = await open();
+    const r = await c.call("mif_vault_list_relationships", { concept: "Limit" });
+    expect(r.structuredContent!.concepts).toMatchObject([{ concept: { path: "policy/limit.md" }, entity_type: "policy", relationship_counts: { outgoing: { "relates-to": 1 }, incoming: { "derived-from": 1 } } }]);
+    expect((r.structuredContent!.relationships as Array<Record<string, unknown>>).map((e) => [e.direction, e.type, e.path, e.entity_type])).toEqual([
+      ["outgoing", "relates-to", "sources/load-test.md", "test-run"],
+      ["incoming", "derived-from", "reports/q1.md", "report"],
+    ]);
+    const text = textOf(r);
+    expect(text).toContain("Limit [policy/limit.md] (policy): 2 relationship(s).");
+    expect(text).toContain("declares relates-to → (1)\n  - Load Test (test-run)");
+    expect(text).toContain("derived-from declared to it by ← (1)\n  - Q1 Report (report)");
+    await c.close();
+  });
+
+  it("an edit that replaces a statement also lists the lines that rest on it, and still writes", async () => {
+    const { v, c } = await open({ mcpAllowWrites: true });
+    const r = await c.call("mif_vault_edit_concept", { operation: "edit", concept: "Limit", body: "The limit is 60 requests per second, measured by [[load-test]].\n\nSee [the manual](https://example.test/manual)." });
+    expect(r.isError).toBeFalsy();
+    expect(v.mem.texts.get("policy/limit.md")).toContain("The limit is 60 requests per second");
+    expect(r.structuredContent).toMatchObject({ operation: "edit", changed: ["policy/limit.md"], dependents_total: 1, dependents: [{ path: "reports/q1.md", title: "Q1 Report", rests_on: OLD_LINE }] });
+    expect(textOf(r)).toContain("1 line(s) in 1 other concept(s) rest on text this replaced or removed. They were not changed");
+    expect(v.mem.texts.get("reports/q1.md")).toBe(notes["reports/q1.md"]);
+    // An edit that removes nothing anyone rests on says nothing of dependents.
+    const tags = await c.call("mif_vault_edit_concept", { operation: "edit", concept: "Burst", tags: ["burst"] });
+    expect(tags.structuredContent).not.toHaveProperty("dependents");
+    await c.close();
+  });
+
+  it("superseding a concept lists the lines that rested on the record it replaces", async () => {
+    const { c } = await open({ mcpAllowWrites: true });
+    const r = await c.call("mif_vault_write_concept", { operation: "supersede", supersedes: "policy/limit.md", title: "Limit 2027", body: "The limit is 60 requests per second, measured by [[load-test]].", confirm: true });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toMatchObject({ operation: "supersede", dependents_total: 1, dependents: [{ path: "reports/q1.md", rests_on: OLD_LINE }] });
+    expect(textOf(r)).toContain("rest on text this replaced or removed");
+    await c.close();
   });
 });

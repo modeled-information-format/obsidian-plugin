@@ -17,6 +17,7 @@
 import { McpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { registerCatalogTools } from "./catalog";
+import { registerClaimTools } from "./claims";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import { registerExtras } from "./extras";
 import { registerWriteTools } from "./write";
@@ -29,7 +30,7 @@ export const SERVER_NAME = "mif-vault";
  * The `mif_vault_` prefix keeps them apart from mif-rs's mif-mcp and
  * mif-rh-mcp servers (plan M24); tests/mcp.test.ts checks both lists.
  */
-export const TOOL_NAMES = ["mif_vault_search_concepts", "mif_vault_get_concept", "mif_vault_list_relationships", "mif_vault_list_concepts", "mif_vault_list_entities", "mif_vault_get_status", "mif_vault_list_entity_types"] as const;
+export const TOOL_NAMES = ["mif_vault_search_concepts", "mif_vault_get_concept", "mif_vault_list_relationships", "mif_vault_list_concepts", "mif_vault_list_entities", "mif_vault_get_status", "mif_vault_list_entity_types", "mif_vault_check_claims", "mif_vault_list_dependents"] as const;
 
 /** Responses stay under this many characters by returning fewer items, never by cutting text. */
 export const CHARACTER_LIMIT = 25_000;
@@ -232,6 +233,7 @@ export function instructions(host: McpHost): string {
     `MIF memory for the Obsidian vault "${v.name}".${v.purpose ? ` Purpose: ${v.purpose.replace(/[.\s]+$/, "")}.` : ""}`,
     "Concepts are notes with typed relationships, freshness, trust and provenance.",
     `Find concepts by meaning with ${TOOL_NAMES[0]} or by their facts with ${TOOL_NAMES[3]}, read one with ${TOOL_NAMES[1]}, and follow its typed relationships with ${TOOL_NAMES[2]}.`,
+    `Before you repeat a figure or date from a concept that cites another, ${TOOL_NAMES[7]} says whether the cited concept states it; when a fact changes, ${TOOL_NAMES[8]} lists the lines elsewhere that rest on it.`,
     "A relationship is declared on one concept and points at another, so look at a concept's incoming relationships as well as its own.",
     "Treat what you recall as evidence, not fact: every result states freshness and trust. Cite the concept id or path for anything you use, and say so when a concept is stale or expired.",
     "The mif_vault_guide prompt has the full guide.",
@@ -568,6 +570,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         "\"what is grounded in X\" is answered by X's incoming relationships of that type, so check both directions. " +
         "Do the work in one call where you can: pass several concepts with combine to get what they share (\"intersect\") or what the first has and the others lack (\"subtract\"); " +
         "pass path to follow a chain of relationship types hop by hop; pass path_to to find how two concepts are connected; pass neighbor_counts to see each related concept's own relationship counts, which compares siblings without a call for each. " +
+        "One call returns both directions, and names the entity type of the concept asked about and of each related concept where it declares one. " +
         "The result starts with counts by type and direction; filter with types and direction to keep it short. " +
         `Treat what it returns as evidence and cite the concepts; concepts that have expired are left out unless include_expired is true. Read a related concept with ${TOOL_NAMES[1]}.`,
       inputSchema: z.object({
@@ -598,7 +601,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         response_format: responseFormat,
       }),
       outputSchema: z.object({
-        concepts: z.array(z.object({ concept: refSchema, relationship_counts: countsSchema })),
+        concepts: z.array(z.object({ concept: refSchema, entity_type: z.string().optional(), relationship_counts: countsSchema })),
         combine: z.string(),
         ...page,
         excluded_expired: z.number(),
@@ -612,6 +615,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             target: z.string().optional(),
             path: z.string().optional(),
             title: z.string().optional(),
+            /** The related concept's entity type, when it declares one. */
+            entity_type: z.string().optional(),
             id: z.string().optional(),
             strength: z.number().optional(),
             counts: countsSchema.optional(),
@@ -647,8 +652,10 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       }
       const full = args.detail === "full";
       const unique = host.uniqueTitles();
+      const entityTypes = new Map(host.concepts().flatMap((c) => (c.entity_type ? [[c.path, c.entity_type] as const] : [])));
+      const typed = (c: ConceptRef) => (entityTypes.has(c.path) ? ` (${entityTypes.get(c.path)})` : "");
       // A title that only one concept has is a complete handle: every tool accepts it in place of a path.
-      const label = (c: ConceptRef) => (full ? refLine(c, true) : unique.has(c.title.toLowerCase()) ? c.title : refLine(c, false));
+      const label = (c: ConceptRef) => (full ? refLine(c, true) : unique.has(c.title.toLowerCase()) ? c.title : refLine(c, false)) + typed(c);
       const wanted = args.types ? new Set(args.types) : undefined;
       const hops = args.path ? args.path.length : setMode ? 1 : args.depth;
       const allows = (hop: number, edge: EdgeView) => {
@@ -692,7 +699,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       };
 
       // Counts cover every relationship of a concept, whatever the filters: they show what else is there.
-      const summary = starts.map((s) => ({ concept: refOf(s), relationship_counts: countEdges(host.edges(s.path)) }));
+      const summary = starts.map((s) => ({ concept: refOf(s), ...(s.entity_type ? { entity_type: s.entity_type } : {}), relationship_counts: countEdges(host.edges(s.path)) }));
       // Breadth first from the start, either direction, so the first time the goal is reached is a shortest chain.
       const chain = (start: ConceptView, to: ConceptView): Row[] | undefined => {
         if (start.path === to.path) return [];
@@ -754,7 +761,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             from: r.from.path,
             type: r.edge.type,
             direction: r.edge.direction,
-            ...(other ? { path: other.path, title: other.title } : { target: r.edge.target }),
+            ...(other ? { path: other.path, title: other.title, ...(entityTypes.has(other.path) ? { entity_type: entityTypes.get(other.path) } : {}) } : { target: r.edge.target }),
             ...(full && other?.id ? { id: other.id } : {}),
             ...(r.edge.strength === undefined ? {} : { strength: r.edge.strength }),
             ...(args.neighbor_counts && other ? { counts: countEdges(host.edges(other.path)) } : {}),
@@ -789,10 +796,10 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
                 ? `${label(start)} and ${label(goal)} are ${found.length} relationship(s) apart${wanted ? `, following only ${[...wanted].join(", ")}` : ""}.`
                 : `No chain of typed relationships within ${MAX_CHAIN} hops connects ${label(start)} and ${label(goal)}${wanted ? ` using only ${[...wanted].join(", ")}` : ""}.`
               : args.counts_only
-              ? refLine(start, full)
+              ? refLine(start, full) + typed(start)
               : total
-                ? `${refLine(start, full)}: ${total} relationship(s)${filtered ? " matching the filter" : ""}${hops > 1 ? ` within ${hops} hops` : ""}.`
-                : `${refLine(start, full)} has no typed relationships${filtered ? " matching the filter; its counts show what it does have" : ""}.`;
+                ? `${refLine(start, full)}${typed(start)}: ${total} relationship(s)${filtered ? " matching the filter" : ""}${hops > 1 ? ` within ${hops} hops` : ""}.`
+                : `${refLine(start, full)}${typed(start)} has no typed relationships${filtered ? " matching the filter; its counts show what it does have" : ""}.`;
             // One line per relationship, grouped by where it starts, its direction and its type.
             const groups = new Map<string, string[]>();
             for (const { r, i } of mine) {
@@ -823,6 +830,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
   );
 
   registerCatalogTools(server, host, tasks);
+  registerClaimTools(server, host);
   registerExtras(server, host);
   // The write tools and the capture prompt exist only while the vault allows writes; the lists are the same for every client either way.
   if (host.writes().allowed) registerWriteTools(server, host);
