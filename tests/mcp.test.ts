@@ -428,7 +428,7 @@ describe("the endpoint", () => {
     expect(text).not.toContain("[episodic/incident-2026-01-rate-spike.md]");
     expect(text).toContain("relates-to declared to it by ← (2)");
     // A related concept's entity type follows its title, where it declares one.
-    expect(text).toContain("  - Old Rate Limit (how-to-guide) — EXPIRED");
+    expect(text).toContain("  - Old Rate Limit · how-to-guide — EXPIRED");
     expect(text).not.toContain("urn:mif:a1d2c3b4");
     expect(text).not.toContain("trust:");
     const rows = compact.structuredContent!.relationships as Array<{ id?: string; weighing?: { freshness: string } }>;
@@ -2233,9 +2233,9 @@ ${body}
       ["incoming", "derived-from", "reports/q1.md", "report"],
     ]);
     const text = textOf(r);
-    expect(text).toContain("Limit [policy/limit.md] (policy): 2 relationship(s).");
-    expect(text).toContain("declares relates-to → (1)\n  - Load Test (test-run)");
-    expect(text).toContain("derived-from declared to it by ← (1)\n  - Q1 Report (report)");
+    expect(text).toContain("Limit [policy/limit.md] · policy: 2 relationship(s).");
+    expect(text).toContain("declares relates-to → (1)\n  - Load Test · test-run");
+    expect(text).toContain("derived-from declared to it by ← (1)\n  - Q1 Report · report");
     await c.close();
   });
 

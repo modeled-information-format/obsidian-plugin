@@ -39,6 +39,10 @@ describe("the figures and dates a line asserts", () => {
     expect(lineFigures("It costs $4.5M and serves 9 teams.")).toEqual({ figures: ["4.5"], dates: [] });
   });
 
+  it("keeps a figure that only follows a locator", () => {
+    expect(lineFigures("After step 3 and 45 widgets failed").figures).toEqual(["45"]);
+    expect(lineFigures("See lines 12 and 14, pages 30 to 32 of the report, and rows 10-20").figures).toEqual([]);
+  });
   it("leaves out ids, link text, URLs, code, timestamps, versions, file names and locators", () => {
     const none = [
       "See CON-P-92 and EXP-2026-03 in [[Report 2025]].",
@@ -98,6 +102,12 @@ describe("the claim check", () => {
     expect(r.problems[0]!.sources).toEqual(["sources/load-test.md"]);
   });
 
+  it("does not read a figure out of a decimal, a clock time or a date in the source", () => {
+    const src = note("sources/bench.md", "# Bench\n\nThroughput measured 45.7 requests per second at 09:12 on 2026-10-30.\nThe throughput target for 2027 holds.\n");
+    const rep = note("reports/run.md", "Throughput is 45 requests per second ([[bench]]).\nThroughput took 12 ms ([[bench]]).\nThroughput was 30 ([[bench]]).\nThroughput in 2026 and 2027 ([[bench]]).\n");
+    expect(checkClaims(indexOf(src, rep), ["reports/run.md"]).problems.map((p) => p.missing)).toEqual([["45"], ["12"], ["30"]]);
+  });
+
   it("accepts a date written in words, and one worked out from a weekday in a dated source", () => {
     const r = checkClaims(index, ["reports/q1.md"]);
     expect(r.problems.some((p) => p.missing?.includes("2026-03-03"))).toBe(false);
@@ -142,6 +152,12 @@ describe("citation mismatches", () => {
       ["info", "citation-not-linked", "https://example.test/a is in `citations`, and the text links it nowhere."],
       ["info", "citation-not-listed", "The text links https://example.test/c, which `citations` does not list."],
     ]);
+  });
+  it("reads a URL with a parenthesis whole, and not a URL in code, a comment, or a citation that is no web address", () => {
+    const cites = { citations: [{ url: "https://en.wikipedia.org/wiki/Foo_(bar)" }, { url: "doi:10.1000/xyz" }] };
+    const body = "See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)).\n\n```\ncurl https://y.test\n```\n\nRun `curl https://z.test` %%https://w.test%% and doi:10.1000/xyz.\n";
+    expect(citationMismatches("x.md", cites, body)).toEqual([]);
+    expect(citationMismatches("x.md", cites, "Bare (https://en.wikipedia.org/wiki/Foo_(bar)), done.")).toEqual([]);
   });
   it("asks nothing of a concept with no citations", () => {
     expect(citationMismatches("x.md", {}, "See https://example.test/c.")).toEqual([]);
@@ -220,6 +236,8 @@ describe("the relationship a text states", () => {
     expect(stated("| Flows to the warehouse | [[billing]] |")).toBeUndefined();
     expect(stated("It is bounded by the same rules as [[billing]].")).toBeUndefined();
     expect(stated("Related to [[billing]].")).toBeUndefined();
+    expect(stated("Not true: supersedes [[billing]].")).toBeUndefined();
+    expect(stated("Never mind. Supersedes [[billing]]?")).toBeUndefined();
     expect(stated("```\nflows to [[billing]]\n```")).toBeUndefined();
     expect(stated("## Relationships\n\n- flows-to [Billing](billing.md)")).toBeUndefined();
   });

@@ -72,11 +72,33 @@ const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const FILE_NAME = /[\w/&'-]+(?:\.[\w&'-]+)*\.(?:md|markdown|pdf|json|ya?ml|csv|tsv|txt|png|jpe?g|gif|svg|html?|docx?|xlsx?|pptx?)\b/gi;
 const WIKI = /(!?)\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
 const MD_LINK = /(!?)\[(?:[^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
-const URL = /https?:\/\/[^\s)>\]"']+/g;
+const URL = /https?:\/\/[^\s<>\]"'`]+/g;
 const MIRROR_HEADING = /^#{1,6}\s+(Relationships|Citations)\s*$/;
 
 const thousands = (s: string) => s.replace(/(\d),(?=\d{3})/g, "$1");
-const trimUrl = (u: string) => u.replace(/[/.,]+$/, "");
+/** A URL without what the sentence around it added: closing punctuation, and a ")" that no "(" inside the URL opens. */
+function trimUrl(u: string): string {
+  for (;;) {
+    const cut = u.replace(/[/.,;:!?*_]+$/, "");
+    const open = cut.split("(").length;
+    const closed = cut.split(")").length;
+    const next = cut.endsWith(")") && closed > open ? cut.slice(0, -1) : cut;
+    if (next === u) return u;
+    u = next;
+  }
+}
+
+/** The URLs a text links. Code, fenced or inline, and comments are not the text. */
+function textUrls(text: string): Set<string> {
+  let fence = false;
+  const lines = text.split("\n").filter((l) => {
+    const mark = /^\s*(?:```|~~~)/.test(l);
+    if (mark) fence = !fence;
+    return !mark && !fence;
+  });
+  const prose = lines.join("\n").replace(/`[^`\n]*`/g, " ").replace(/%%[\s\S]*?%%/g, " ");
+  return new Set((prose.match(URL) ?? []).map(trimUrl));
+}
 
 /** A line with what stands for a link, an address or a comment taken out: what is left is the claim's own words. */
 const proseOf = (line: string) =>
@@ -107,7 +129,7 @@ export function lineFigures(line: string): { figures: string[]; dates: string[] 
   s = s.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
   s = s.replace(FILE_NAME, " ");
   s = s.replace(/§\s?\d+(?:\.\d+)*/g, " ");
-  s = s.replace(/\b(?:lines?|L|rows?|slides?|pages?|p\.|pp\.|sections?|chapters?|steps?|figures?|fig\.|tables?|appendix|phases?|versions?|levels?|v)\s?\d+(?:\.\d+)*(?:\s*(?:[-–/]|to|and|,)\s*\d+(?:\.\d+)*)*/gi, " ");
+  s = s.replace(/\b(?:lines?|L|rows?|slides?|pages?|p\.|pp\.|sections?|chapters?|steps?|figures?|fig\.|tables?|appendix|phases?|versions?|levels?|v)\s?\d+(?:\.\d+)*(?:\s*[-–/]\s*\d+(?:\.\d+)*|\s*(?:to|and|or|,)\s*\d+(?:\.\d+)*(?!\d)(?!\s+(?!(?:of|in|on|and|or|to)\b)\p{L}))*/giu, " ");
   s = s.replace(/\bv?\d+\.\d+\.\d+[\w.+-]*/g, " ");
   // An identifier: capital-led parts joined by hyphens, ending in or holding a number ("CON-P-92", "EXP-2026-03").
   s = s.replace(/\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b/g, (m) => (/\d/.test(m) ? " " : m));
@@ -232,7 +254,10 @@ function dateStated(iso: string, ev: Evidence): boolean {
   return false;
 }
 
-const figureIn = (f: string) => new RegExp(`(?:^|[^\\d.])${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`);
+/** A figure as a passage states it: the number itself, not the tail of a decimal, a clock time or a date. */
+const figureIn = (f: string) => new RegExp(`(?:^|[^\\d.:])${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d:]|\\.\\d)`);
+/** A passage with its dates and clock times taken out, so that "30" is not read out of "2026-10-30". */
+const withoutDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?/g, " ").replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
 
 /** Reads a bundle once and answers for any of its concepts. */
 export class ClaimChecker {
@@ -262,7 +287,9 @@ export class ClaimChecker {
     const claim = contentStems(proseOf(text));
     const stated = (f: string) => {
       const pat = figureIn(f);
-      const hits = ev.flatMap((e) => e.passages.filter((p) => pat.test(p)));
+      // A year is stated by a date that holds it; any other figure is not.
+      const year = /^(?:19|20)\d{2}$/.test(f);
+      const hits = ev.flatMap((e) => e.passages.filter((p) => pat.test(year ? p : withoutDates(p))));
       return hits.length > 0 && (!claim.size || hits.some((p) => [...contentStems(p)].some((w) => claim.has(w))));
     };
     return {
@@ -298,7 +325,8 @@ export function citationMismatches(path: string, fm: Frontmatter, body: string):
   const cited = new Set<string>();
   for (const c of Array.isArray(fm.citations) ? fm.citations : []) {
     const url = obj(c).url;
-    if (typeof url === "string" && url) cited.add(trimUrl(url));
+    // Only a web address can be linked; a DOI or a shelf mark in `url` is not held to the text.
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) cited.add(trimUrl(url));
   }
   if (!cited.size) return [];
   // The Relationships section is the frontmatter's mirror; the rest of the body, a Citations section included, is the text.
@@ -311,7 +339,7 @@ export function citationMismatches(path: string, fm: Frontmatter, body: string):
       return !mirror;
     })
     .join("\n");
-  const linked = new Set((text.match(URL) ?? []).map(trimUrl));
+  const linked = textUrls(text);
   return [
     ...[...cited].filter((u) => !linked.has(u)).sort().map((u): ClaimProblem => ({ path, kind: "citation-not-linked", text: u })),
     ...[...linked].filter((u) => !cited.has(u)).sort().map((u): ClaimProblem => ({ path, kind: "citation-not-listed", text: u })),
@@ -414,6 +442,20 @@ function phrasePattern(name: string): RegExp | undefined {
   return new RegExp(`\\b${[head, ...rest].join("[\\s-]+")}\\b${rest.at(-1) === "by" ? "" : "(?!\\s+by\\b)"}`, "gi");
 }
 
+/** A concept's prose lines that link a concept, read once: a hub is asked about each of its links in turn. */
+const LINKED_LINES = new WeakMap<BundleConcept, { text: string; all: ReturnType<LinkResolver["links"]> }[]>();
+function linkedLines(links: LinkResolver, concept: BundleConcept) {
+  let lines = LINKED_LINES.get(concept);
+  if (!lines) {
+    lines = proseLines(concept.body).flatMap(({ text }) => {
+      const all = links.links(text, concept.path);
+      return all.length ? [{ text, all }] : [];
+    });
+    LINKED_LINES.set(concept, lines);
+  }
+  return lines;
+}
+
 export interface StatedRelationship {
   type: string;
   /** The sentence or line that states it. */
@@ -441,8 +483,7 @@ export function statedRelationship(links: LinkResolver, concept: BundleConcept, 
   const title = typeof concept.frontmatter.title === "string" ? concept.frontmatter.title.trim().toLowerCase() : "";
   const subject = new RegExp(`^(?:(?:it|this\\s+[\\p{L}\\p{N}-]+${title ? `|${escapeRe(title).replace(/\s+/g, "\\s+")}` : ""})\\s+)?${AUXILIARY}$`, "u");
   const found = new Map<string, string>();
-  for (const { text } of proseLines(concept.body)) {
-    const all = links.links(text, concept.path);
+  for (const { text, all } of linkedLines(links, concept)) {
     if (!all.some((l) => l.path === target)) continue;
     // Punctuation inside a link is part of the link, not of the sentence.
     let plain = text;
@@ -457,7 +498,9 @@ export function statedRelationship(links: LinkResolver, concept: BundleConcept, 
         const from = Math.max(0, ...ends.filter((e) => e.end <= start).map((e) => e.end), ...[...plain.slice(0, start).matchAll(/:\s/g)].map((c) => c.index + c[0].length));
         const to = Math.min(plain.length, ...ends.filter((e) => e.at >= end).map((e) => e.at));
         const lead = plain.slice(from, start).replace(/[*_>#()]|^\s*(?:[-+]|\d+[.)])\s/g, " ").replace(/\s+/g, " ").trimStart().toLowerCase();
-        if (NEGATION.test(lead) || !subject.test(lead)) continue;
+        // A denial before a colon still governs what follows it ("Not true: supersedes X"), and a question states nothing.
+        const sentence = plain.slice(Math.max(0, ...ends.filter((e) => e.end <= start).map((e) => e.end)), start);
+        if (plain[to] === "?" || NEGATION.test(sentence) || !subject.test(lead)) continue;
         // The link is the name's object: only other links, joining words and asides stand between them, so
         // "bound by the same rules as [X]" says nothing of X.
         const object = (l: { at: number }) => OBJECT_GAP.test(plain.slice(end, l.at).replace(/\uFFFC+/g, " ").replace(/\([^)]*\)/g, " "));

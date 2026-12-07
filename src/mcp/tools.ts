@@ -653,7 +653,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       const full = args.detail === "full";
       const unique = host.uniqueTitles();
       const entityTypes = new Map(host.concepts().flatMap((c) => (c.entity_type ? [[c.path, c.entity_type] as const] : [])));
-      const typed = (c: ConceptRef) => (entityTypes.has(c.path) ? ` (${entityTypes.get(c.path)})` : "");
+      // Set apart from the title, which is a handle: "Title (type)" would read as a longer title.
+      const typed = (c: ConceptRef) => (entityTypes.has(c.path) ? ` · ${entityTypes.get(c.path)}` : "");
       // A title that only one concept has is a complete handle: every tool accepts it in place of a path.
       const label = (c: ConceptRef) => (full ? refLine(c, true) : unique.has(c.title.toLowerCase()) ? c.title : refLine(c, false)) + typed(c);
       const wanted = args.types ? new Set(args.types) : undefined;
@@ -813,7 +814,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
           }
         }
         const notes = [
-          full || !rows.length ? "" : 'Related concepts are fresh or timeless unless marked. A title alone names a concept; pass detail: "full" for trust, paths and ids.',
+          full || !rows.length ? "" : 'Related concepts are fresh or timeless unless marked. A title alone names a concept; what follows " · " is its entity type, not part of the title. Pass detail: "full" for trust, paths and ids.',
           excluded ? `${excluded} relationship(s) to expired or not-yet-valid concepts left out; pass include_expired: true to see them.` : "",
           p.has_more ? `More: call again with offset ${p.next_offset}.` : "",
         ].filter(Boolean);

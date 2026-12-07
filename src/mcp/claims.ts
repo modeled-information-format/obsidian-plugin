@@ -6,17 +6,11 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import { CLAIM_PROBLEM_TEXT } from "../engine/claims";
 import type { ClaimProblemView, ConceptRef, DependentView, McpHost } from "./host";
 import { asOf, cautious, conceptArg, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, withLinks, type ToolResult } from "./tools";
 
 export const CLAIM_KINDS = ["figure", "date", "citation-not-linked", "citation-not-listed"] as const;
-
-const KIND_TEXT: Record<(typeof CLAIM_KINDS)[number], string> = {
-  figure: "states a figure no cited passage states",
-  date: "states a date no cited concept states",
-  "citation-not-linked": "a URL in citations that the text links nowhere",
-  "citation-not-listed": "a URL the text links that citations lacks",
-};
 
 /** A line is shown up to this many characters. */
 const LINE = 240;
@@ -113,7 +107,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
       const window = full ? problems.slice(args.offset, args.offset + Math.min(args.limit, 100)) : [];
       const head = [
         `Checked ${report.lines} line(s) that cite a concept, in ${report.concepts} concept(s): ${problems.length} problem(s) in ${ranked.length} concept(s)${wanted ? `, of the kinds asked for` : ""}.`,
-        problems.length ? `By kind: ${CLAIM_KINDS.filter((k) => byKind[k]).map((k) => `${KIND_TEXT[k]} (${k}) ${byKind[k]}`).join("; ")}.` : "",
+        problems.length ? `By kind: ${CLAIM_KINDS.filter((k) => byKind[k]).map((k) => `${CLAIM_PROBLEM_TEXT[k]} (${k}) ${byKind[k]}`).join("; ")}.` : "",
         problems.length ? `${ranked.length > TOP ? `The ${TOP} concepts with the most` : "By concept"}: ${ranked.slice(0, TOP).map((c) => `${c.title} [${c.path}] ${c.count}`).join("; ")}.` : "",
       ];
       const out = fit(window, full ? problems.length : 0, args.offset, false, (items: ClaimProblemView[], p) => {
@@ -128,7 +122,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
         }));
         const lines = items.map((x, i) =>
           x.line === undefined
-            ? `${p.offset + i + 1}. ${x.concept.title} [${x.concept.path}]: ${KIND_TEXT[x.kind]}: ${x.text}`
+            ? `${p.offset + i + 1}. ${x.concept.title} [${x.concept.path}]: ${CLAIM_PROBLEM_TEXT[x.kind]}: ${x.text}`
             : `${p.offset + i + 1}. ${x.concept.title} [${x.concept.path}], line ${x.line}: states ${x.missing!.join(", ")}, which ${x.kind === "figure" ? "no passage about the same thing in" : "is not stated in"} ${x.sources!.map((s) => `${s.title} [${s.path}]`).join(", ")}${x.kind === "figure" ? " states" : ""}.\n   "${cut(x.text)}"`,
         );
         const notes = [
