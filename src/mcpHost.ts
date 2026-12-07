@@ -347,7 +347,7 @@ export class VaultMcpHost implements McpHost {
   }
 
   claims(paths?: string[]): ClaimsView {
-    const out: ClaimsView = { concepts: 0, lines: 0, problems: [] };
+    const out: ClaimsView = { concepts: 0, lines: 0, problems: [], unverifiable: 0 };
     for (const root of this.manager.bundleRoots()) {
       const index = this.manager.indexOfRoot(root);
       if (!index) continue;
@@ -357,6 +357,7 @@ export class VaultMcpHost implements McpHost {
       const at = (bundlePath: string) => this.ref(this.manager.toVaultPath(root, bundlePath));
       out.concepts += report.concepts;
       out.lines += report.lines;
+      out.unverifiable += report.unverifiable.filter((u) => at(u.path)).length;
       for (const p of report.problems) {
         const concept = at(p.path);
         if (!concept) continue;

@@ -119,5 +119,5 @@ export {
 export type { BaseScope } from "./nested";
 export {
   checkClaims, citationMismatches, ClaimChecker, CLAIM_PROBLEM_TEXT, contentStems, dependentLines, lineFigures, LinkResolver, proseLines, removedLines, statedRelationship,
-  type ClaimProblem, type ClaimProblemKind, type ClaimReport, type DependentLine, type StatedRelationship,
+  type ClaimProblem, type ClaimProblemKind, type ClaimReport, type DependentLine, type StatedRelationship, type UnverifiableLine,
 } from "./claims";

@@ -45,7 +45,8 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
         "Every figure (a number with or without a unit, a percentage) and every date such a line states must stand in a passage of a cited concept that shares a content word with the claim; " +
         "ids, link text, URLs, timestamps and file names are not figures, and a line that labels its own arithmetic \"(computed: ...)\" is exempt from the figure test. " +
         "It also reports where a concept's citations and its text disagree: a URL in citations that the text links nowhere, and a URL the text links that citations lacks. " +
-        "A line that cites only outside URLs cannot be checked and passes. Check one concept, several, a namespace, a folder, or the whole vault. " +
+        "A line that cites only outside URLs cannot be checked and passes. " +
+        "A line whose figures the concepts it links do not state, but which names an outside source by a tag the concept lists with a web address (\"(S3)\" on the line or in a heading over it, with an entry \"S3. Pricing page, https://…\"), cannot be checked either: it is counted as unverifiable, not reported as a problem. Check one concept, several, a namespace, a folder, or the whole vault. " +
         "The result is compact: counts by kind of problem and by concept; pass detail: \"full\" for the lines themselves. " +
         `A reported line is evidence that the wording and its source differ, not proof that the claim is false: read the line and the cited concept with ${getConcept} before changing either. ` +
         "The check reads words and numbers, not meaning, so a claim it passes may still misstate its source.",
@@ -66,6 +67,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
         by_kind: z.record(z.string(), z.number()),
         by_concept: z.array(z.object({ path: z.string(), title: z.string(), count: z.number() })),
         concepts_with_problems: z.number(),
+        unverifiable_lines: z.number(),
         ...page,
         problems: z.array(z.object({ path: z.string(), title: z.string(), kind: z.enum(CLAIM_KINDS), line: z.number().optional(), text: z.string(), missing: z.array(z.string()).optional(), sources: z.array(z.string()).optional() })).optional(),
       }),
@@ -108,6 +110,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
       const head = [
         `Checked ${report.lines} line(s) that cite a concept, in ${report.concepts} concept(s): ${problems.length} problem(s) in ${ranked.length} concept(s)${wanted ? `, of the kinds asked for` : ""}.`,
         problems.length ? `By kind: ${CLAIM_KINDS.filter((k) => byKind[k]).map((k) => `${CLAIM_PROBLEM_TEXT[k]} (${k}) ${byKind[k]}`).join("; ")}.` : "",
+        report.unverifiable ? `${report.unverifiable} line(s) rest on an outside source named by tag, which the check cannot read; they are not counted as problems.` : "",
         problems.length ? `${ranked.length > TOP ? `The ${TOP} concepts with the most` : "By concept"}: ${ranked.slice(0, TOP).map((c) => `${c.title} [${c.path}] ${c.count}`).join("; ")}.` : "",
       ];
       const out = fit(window, full ? problems.length : 0, args.offset, false, (items: ClaimProblemView[], p) => {
@@ -131,7 +134,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
           problems.length ? `Each is evidence that a line and its source differ, not proof the claim is false. Read the cited concept with ${getConcept} before changing either.` : "",
         ];
         return {
-          data: { checked_concepts: report.concepts, checked_lines: report.lines, by_kind: byKind, by_concept: ranked.slice(0, full ? 50 : TOP), concepts_with_problems: ranked.length, ...p, total_count: problems.length, ...(full ? { problems: listed } : {}) },
+          data: { checked_concepts: report.concepts, checked_lines: report.lines, by_kind: byKind, by_concept: ranked.slice(0, full ? 50 : TOP), concepts_with_problems: ranked.length, unverifiable_lines: report.unverifiable, ...p, total_count: problems.length, ...(full ? { problems: listed } : {}) },
           text: [...head, ...lines, ...notes].filter(Boolean).join("\n"),
         };
       });
