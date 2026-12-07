@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-07T04:41:00Z
+modified: 2026-12-07T13:20:17Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -104,6 +104,19 @@ Always offered.
 - A line that labels its own arithmetic `(computed: …)` is exempt from the
   figure test.
 - A line that links only URLs is not checked.
+- A line may name an outside source by tag, in parentheses on the line or
+  in a heading over it: `(S3)`, `(S3, S13)`, `## Live console (C-S1)`. A
+  tag counts when the concept defines it: an entry of its text opens with
+  the tag and gives a web address (`3. S3. Pricing page, https://…`), and,
+  when the concept lists `citations`, that address is one of them. When such
+  a line states a figure or date that the concepts it links do not, the
+  check cannot read the source it rests on, so the line is counted as
+  unverifiable rather than reported as a problem. A linked person or living
+  note on such a line is the contact for the fact, not its source. Whatever
+  the linked concepts state still passes as before; a tag the concept does
+  not define, or defines without an address, changes nothing.
+- A leading reference label in a numbered source list (`- [23] Kit: …`) is
+  not a figure.
 - `citation-not-linked` and `citation-not-listed` compare the URLs in
   `citations` with the URLs in the text, and are reported only for a concept
   that has citations.

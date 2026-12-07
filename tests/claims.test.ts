@@ -55,6 +55,13 @@ describe("the figures and dates a line asserts", () => {
     ];
     for (const line of none) expect(lineFigures(line), line).toEqual({ figures: [], dates: [] });
   });
+
+  it("does not read a source list's leading reference label as a figure", () => {
+    expect(lineFigures("- [23] Kit: [Routing model](routing.md) and the records linked above.")).toEqual({ figures: [], dates: [] });
+    expect(lineFigures("[7] Pricing page, read 2026-11-03.")).toEqual({ figures: [], dates: ["2026-11-03"] });
+    // Only the label: a bracketed number further on, and a figure after the label, are still read.
+    expect(lineFigures("- [23] Costs rose 40% ([12] in the appendix).").figures).toEqual(["40", "12"]);
+  });
 });
 
 describe("prose lines", () => {
@@ -133,6 +140,83 @@ describe("the claim check", () => {
     expect(ds.map((d) => [d.severity, d.code])).toEqual([["info", "claim-figure-unstated"], ["info", "claim-figure-unstated"], ["info", "claim-date-unstated"]]);
     expect(ds[0]!.message).toBe("States 60, which no passage about the same thing in load-test states.");
     expect(ds[0]!.line).toBe(report.bodyLine + 3);
+  });
+});
+
+describe("lines that rest on an outside source named by tag", () => {
+  const person = note("people/Singh, Rakesh.md", "# Singh, Rakesh\n\nAccount manager on the AWS account team.\n");
+  const sources = [
+    "## Sources",
+    "",
+    "1. S1. Meeting note. [[Singh, Rakesh]]",
+    "2. S3. Pricing, AWS. https://aws.example.test/quick/pricing",
+    "3. C-S1. Admin console, read 2026-11-03. https://console.example.test/admin",
+  ];
+  const map = note(
+    "assessments/map.md",
+    [
+      "# Map",
+      "",
+      "- Enterprise is $40 a user a month plus $250 an account, with 18 agent hours (S3, S13). The account team, through [[Singh, Rakesh]].",
+      "- Enterprise is $40 a user a month. The account team, through [[Singh, Rakesh]].",
+      "- Enterprise is $40 a user a month (S1). The account team, through [[Singh, Rakesh]].",
+      "- Enterprise is $40 a user a month (S9). The account team, through [[Singh, Rakesh]].",
+      "",
+      "## Live console, 2026-11-03 (C-S1)",
+      "",
+      "| Plugins | Inventory of 3,496 items; skills by [[Singh, Rakesh]] |",
+      "",
+      "### Members",
+      "",
+      "- 64 members, among them [[Singh, Rakesh]].",
+      "",
+      "## Bottom line",
+      "",
+      "- 64 members, among them [[Singh, Rakesh]].",
+      "",
+      ...sources,
+    ].join("\n"),
+  );
+  const index = indexOf(person, map);
+
+  it("reports as unverifiable, not as a problem, a line whose tag the concept defines with a web address", () => {
+    const r = checkClaims(index, ["assessments/map.md"]);
+    expect(r.unverifiable.map((u) => [u.line, u.missing, u.outside.map((o) => o.tag)])).toEqual([
+      [2, ["18", "250", "40"], ["S3"]],
+      // A heading's tag names the source for its section, and for the sections under it.
+      [9, ["3496"], ["C-S1"]],
+      [13, ["64"], ["C-S1"]],
+    ]);
+    expect(r.unverifiable[0]!.outside[0]!.url).toBe("https://aws.example.test/quick/pricing");
+    expect(r.unverifiable[0]!.sources).toEqual(["people/Singh, Rakesh.md"]);
+  });
+
+  it("still reports a line with no tag, a tag whose entry gives no address, an undefined tag, and a line past the tagged section", () => {
+    const r = checkClaims(index, ["assessments/map.md"]);
+    expect(r.problems.map((p) => [p.kind, p.line, p.missing])).toEqual([
+      ["figure", 3, ["40"]],
+      ["figure", 4, ["40"]],
+      ["figure", 5, ["40"]],
+      ["figure", 17, ["64"]],
+    ]);
+  });
+
+  it("passes what the linked concepts state, and reports nothing for a tagged line they bear out", () => {
+    const src = note("sources/price.md", "# Price\n\nEnterprise costs $40 a user a month.\n");
+    const rep = note("reports/r.md", "Enterprise costs $40 a user a month (S3) ([[price]]).\n\n1. S3. Pricing. https://aws.example.test/quick/pricing\n");
+    const r = checkClaims(indexOf(src, rep), ["reports/r.md"]);
+    expect(r.problems).toEqual([]);
+    expect(r.unverifiable).toEqual([]);
+  });
+
+  it("holds a tag to the concept's citations when it lists them", () => {
+    const listed = (url: string) => `citations:\n  - "@type": Citation\n    citationType: documentation\n    citationRole: source\n    title: Pricing\n    url: ${url}\n`;
+    const body = "Enterprise is $40 a user a month (S3), through [[Singh, Rakesh]].\n\n1. S3. Pricing. https://aws.example.test/quick/pricing\n";
+    const kept = checkClaims(indexOf(person, note("a/kept.md", body, listed("https://aws.example.test/quick/pricing"))), ["a/kept.md"]);
+    expect([kept.unverifiable.length, kept.problems.length]).toEqual([1, 0]);
+    const other = checkClaims(indexOf(person, note("a/other.md", body, listed("https://other.example.test/"))), ["a/other.md"]);
+    expect(other.unverifiable).toEqual([]);
+    expect(other.problems.filter((p) => p.kind === "figure").map((p) => p.missing)).toEqual([["40"]]);
   });
 });
 

@@ -32,12 +32,33 @@ export interface ClaimProblem {
   sources?: string[];
 }
 
+/**
+ * A line whose figures or dates the concepts it links do not state, and which names, by a source tag, an outside
+ * source the concept itself lists with a web address. The check cannot read that source, so the line is neither
+ * borne out nor wrong: it is reported apart from the problems, for a reader to hold to the page it names.
+ */
+export interface UnverifiableLine {
+  /** Bundle path of the concept the line is in. */
+  path: string;
+  /** 0-based line in the concept's body. */
+  line: number;
+  text: string;
+  /** The figures and dates the linked concepts do not state. */
+  missing: string[];
+  /** The source tags the line, or the heading over it, names, each with the address the concept lists for it. */
+  outside: Array<{ tag: string; url: string }>;
+  /** Bundle paths of the concepts the line links. */
+  sources: string[];
+}
+
 export interface ClaimReport {
   /** Concepts read. */
   concepts: number;
   /** Lines that cite a concept, and so were checked. */
   lines: number;
   problems: ClaimProblem[];
+  /** Lines that rest on an outside source the check cannot read. */
+  unverifiable: UnverifiableLine[];
 }
 
 export interface DependentLine {
@@ -124,6 +145,8 @@ export function contentStems(text: string): Set<string> {
 export function lineFigures(line: string): { figures: string[]; dates: string[] } {
   let s = proseOf(line).replace(/\[[a-z_-]+::[^\]]*\]/gi, " ");
   s = s.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?:\d{4}-\d{2}-\d{2}\s)?/, " ");
+  // A reference label that opens an entry of a numbered source list ("[23] Kit: …") numbers the entry; it is not a figure.
+  s = s.replace(/^\s*\[\d+\]\s+/, " ");
   s = s.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ");
   s = s.replace(/\b\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?/g, (m) => m.slice(0, 10));
   s = s.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
@@ -259,6 +282,62 @@ const figureIn = (f: string) => new RegExp(`(?:^|[^\\d.:])${f.replace(/[.*+?^${}
 /** A passage with its dates and clock times taken out, so that "30" is not read out of "2026-10-30". */
 const withoutDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?/g, " ").replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
 
+// --- outside sources a line names by tag ---------------------------------------------
+
+/** A source tag: capital letters and digits, hyphen-joined, ending in a digit ("S3", "C-S1", "P-S23"). */
+const TAG = /\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\d\b/g;
+/** A list entry that defines a tag: the entry opens with it ("3. S3. Amazon Quick pricing …", "- [S3] …", "P-S23 …"). */
+const TAG_ENTRY = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?\[?([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\d)\]?[.:)]?\s/;
+
+/** The tags a text names in parentheses: "(S3, S13)", "(console C-S1)", "(S41 and S32; S3 and S32)". */
+function tagsIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\(([^()]*)\)/g)) out.push(...(m[1]!.match(TAG) ?? []));
+  return out;
+}
+
+/**
+ * The outside sources a concept defines by tag: each entry of its body that opens with a tag and gives a web address.
+ * When the concept lists `citations`, the address must be one of them as well, so a tag stands only for a source the
+ * concept declares. An entry that gives no address, such as one that links notes, defines no outside source: a line
+ * that names it is held to the concepts it links, as any other.
+ */
+function outsideSources(c: BundleConcept): Map<string, string> {
+  const cited = new Set<string>();
+  for (const x of Array.isArray(c.frontmatter.citations) ? c.frontmatter.citations : []) {
+    const url = obj(x).url;
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) cited.add(trimUrl(url));
+  }
+  const out = new Map<string, string>();
+  for (const text of c.body.split("\n")) {
+    const tag = TAG_ENTRY.exec(text)?.[1];
+    if (!tag || out.has(tag)) continue;
+    const url = [...textUrls(text)].find((u) => !cited.size || cited.has(u));
+    if (url) out.set(tag, url);
+  }
+  return out;
+}
+
+/** Each prose line's tags from the headings over it: a heading that names a source tag names it for its section. */
+function headingTags(body: string): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const open: Array<{ level: number; tags: string[] }> = [];
+  let fence = false;
+  body.split("\n").forEach((text, line) => {
+    if (/^\s*(```|~~~)/.test(text)) fence = !fence;
+    const h = fence ? null : /^(#{1,6})\s+(.*)$/.exec(text);
+    if (h) {
+      const level = h[1]!.length;
+      while (open.length && open.at(-1)!.level >= level) open.pop();
+      open.push({ level, tags: tagsIn(h[2]!) });
+      return;
+    }
+    const tags = open.flatMap((o) => o.tags);
+    if (tags.length) out.set(line, tags);
+  });
+  return out;
+}
+
 /** Reads a bundle once and answers for any of its concepts. */
 export class ClaimChecker {
   readonly links: LinkResolver;
@@ -299,21 +378,45 @@ export class ClaimChecker {
     };
   }
 
-  /** One concept's problems, and how many of its lines cite a concept. */
-  concept(path: string): { lines: number; problems: ClaimProblem[] } {
+  /**
+   * One concept's problems, the lines that rest on an outside source, and how many of its lines cite a concept.
+   *
+   * A line that links a person or a living note as the contact for a fact, and takes the fact itself from a pricing
+   * page or an administration console, is not wrong for the linked note's silence; nor can the check read the page.
+   * So when a line names, in parentheses on the line or in a heading over it, a source tag that the concept defines
+   * with a web address, what the linked concepts do not state is reported as unverifiable, not as a problem. The rule
+   * stays strict: the linked concepts are still read, and whatever they do state passes as before; a tag the concept
+   * does not define, or defines without an address, changes nothing; a line with no tag is held to what it links;
+   * and the unverifiable lines are listed, each with the address it rests on, for a reader to check by hand.
+   */
+  concept(path: string): { lines: number; problems: ClaimProblem[]; unverifiable: UnverifiableLine[] } {
     const c = this.index.concepts.get(path);
-    if (!c) return { lines: 0, problems: [] };
+    if (!c) return { lines: 0, problems: [], unverifiable: [] };
     const problems: ClaimProblem[] = [];
+    const unverifiable: UnverifiableLine[] = [];
+    let defined: Map<string, string> | undefined;
+    let headed: Map<number, string[]> | undefined;
     let lines = 0;
     for (const { line, text } of proseLines(c.body)) {
       const r = this.line(text, path);
       if (!r.sources.length) continue;
       lines++;
+      if (!r.figures.length && !r.dates.length) continue;
+      defined ??= outsideSources(c);
+      headed ??= headingTags(c.body);
+      const outside = [...new Set([...tagsIn(text), ...(headed.get(line) ?? [])])].flatMap((tag) => {
+        const url = defined!.get(tag);
+        return url ? [{ tag, url }] : [];
+      });
+      if (outside.length) {
+        unverifiable.push({ path, line, text: text.trim(), missing: [...r.figures, ...r.dates], outside, sources: r.sources });
+        continue;
+      }
       if (r.figures.length) problems.push({ path, kind: "figure", line, text: text.trim(), missing: r.figures, sources: r.sources });
       if (r.dates.length) problems.push({ path, kind: "date", line, text: text.trim(), missing: r.dates, sources: r.sources });
     }
     problems.push(...citationMismatches(path, c.frontmatter, c.body));
-    return { lines, problems };
+    return { lines, problems, unverifiable };
   }
 }
 
@@ -349,13 +452,14 @@ export function citationMismatches(path: string, fm: Frontmatter, body: string):
 /** Check every concept of a bundle, or the ones named. */
 export function checkClaims(index: BundleIndex, paths?: Iterable<string>): ClaimReport {
   const checker = new ClaimChecker(index);
-  const out: ClaimReport = { concepts: 0, lines: 0, problems: [] };
+  const out: ClaimReport = { concepts: 0, lines: 0, problems: [], unverifiable: [] };
   for (const path of paths ?? [...index.concepts.keys()].sort()) {
     if (!index.concepts.has(path)) continue;
     const r = checker.concept(path);
     out.concepts++;
     out.lines += r.lines;
     out.problems.push(...r.problems);
+    out.unverifiable.push(...r.unverifiable);
   }
   return out;
 }

@@ -229,6 +229,8 @@ export interface ClaimsView {
   /** Lines that cite a concept, and so were checked. */
   lines: number;
   problems: ClaimProblemView[];
+  /** Lines whose unstated figures or dates rest on an outside source the concept names by tag, which the check cannot read. */
+  unverifiable: number;
 }
 
 /** A line in another concept that rests on a statement that changed. */
