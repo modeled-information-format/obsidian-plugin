@@ -23,7 +23,7 @@ import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
 import { GraphLabels } from "./graphLabels";
 import { FindByPropertyModal, writeConceptsBase } from "./nestedBases";
-import { FOLD_MODES, FrontmatterFold, SETTLE_MS, type FoldView } from "./frontmatterFold";
+import { FOLD_MODES, FrontmatterFold, keepNativeFold, SETTLE_MS, type FoldView } from "./frontmatterFold";
 import { NestedProperties } from "./nestedProperties";
 import { NestedSearch } from "./nestedSearch";
 import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
@@ -138,18 +138,27 @@ export default class MifPlugin extends Plugin {
     });
     // A click on the Properties heading raises no workspace event. Note what the user chose as the click ends,
     // not on a timer: a window in the background runs its timers late, and the view may have changed by then.
-    const watchHeading = (doc: Document) =>
+    const watched = new WeakSet<Document>();
+    const watchHeading = (doc: Document) => {
+      if (watched.has(doc)) return;
+      watched.add(doc);
       this.registerDomEvent(doc, "click", (evt) => {
         if ((evt.target as Element | null)?.closest?.(".metadata-properties-heading")) {
           this.frontmatterFold.sync(Date.now(), true);
         }
       });
+    };
     watchHeading(document);
     this.registerEvent(this.app.workspace.on("window-open", (_win, win) => watchHeading(win.document)));
+    // Pop-out windows that were open before the plugin loaded.
+    this.app.workspace.onLayoutReady(() => this.app.workspace.iterateAllLeaves((leaf) => watchHeading(leaf.view.containerEl.ownerDocument)));
+    const undoFoldStore = keepNativeFold(this.app, (path) => this.frontmatterFold.nativeFor(path));
+    debug("fold-store", { kept: !!undoFoldStore });
     // Unloading gives every note back the fold Obsidian had for it.
     this.register(() => {
       window.clearTimeout(this.foldSettleTimer);
       this.frontmatterFold.reset();
+      undoFoldStore?.();
     });
     this.nestedSearch = new NestedSearch(this.app, debug);
     this.register(() => this.nestedSearch.remove());

@@ -5,11 +5,16 @@
 // folds it in Live Preview too, and folds it again whenever the view
 // changes mode or the user comes back to the tab. Source mode shows the
 // frontmatter as text and is never touched, nor is a note that is not a
-// concept. Nothing is written to a note, and the fold is not saved as the
-// note's own fold state.
+// concept. Nothing is written to a note.
 //
-// A view's Properties editor (`metadataEditor`) is not part of Obsidian's
-// public API. A view without one of the expected shape is left alone.
+// Obsidian keeps each note's folds, the Properties block among them, and
+// saves them whenever any fold in the note changes. `keepNativeFold` keeps
+// this fold out of what it saves, so a note has its own fold again once
+// this lets go of it.
+//
+// A view's Properties editor (`metadataEditor`) and the fold store are not
+// part of Obsidian's public API. A view or store without the expected shape
+// is left alone.
 
 /** Where concepts open with their Properties block folded. */
 export type FoldMode = "off" | "reading" | "always";
@@ -120,6 +125,7 @@ export class FrontmatterFold {
         this.seen.set(view, st);
       }
       const isCurrent = current === view;
+      let clicked = false;
       if (st.showing !== showing) {
         // Entered, or moved between Reading view and Live Preview: Obsidian has just applied the note's own fold.
         st.showing = showing;
@@ -137,10 +143,12 @@ export class FrontmatterFold {
         } else {
           // The user opened or closed it.
           st.peek = me.collapsed;
+          clicked = byUser;
           this.host.debug?.("fold-peek", { path: st.path, collapsed: st.peek });
         }
       }
-      st.current = isCurrent;
+      // A click on the heading is the user being there, whether or not the pane has become the active one yet.
+      st.current = isCurrent || clicked;
       const want = st.peek ?? (fold ? true : st.native);
       st.set = want;
       if (me.collapsed !== want) me.setCollapse(want, false);
@@ -165,6 +173,15 @@ export class FrontmatterFold {
     return st.peek;
   }
 
+  /** Obsidian's own fold for a note this is holding folded or open, for the fold store to save in place of what the view shows. */
+  nativeFor(path: string): boolean | undefined {
+    for (const view of this.host.views()) {
+      const st = this.seen.get(view);
+      if (st?.showing && st.path === path && view.file?.path === path) return st.native;
+    }
+    return undefined;
+  }
+
   /** Forget what the user opened and closed (in one note, or everywhere) and give back Obsidian's own fold; `sync` then applies the settings afresh. */
   reset(path?: string): void {
     for (const view of this.host.views()) {
@@ -175,4 +192,40 @@ export class FrontmatterFold {
       if (me && st.showing && view.file?.path === st.path) me.setCollapse(st.native, false);
     }
   }
+}
+
+/** What Obsidian saves of a note's folds; the fold that starts on line 0 is the Properties block. */
+export interface FoldInfo {
+  folds: Array<{ from: number; to: number }>;
+  lines: number;
+}
+interface FoldStore {
+  savePath(path: string, info: FoldInfo | null): unknown;
+}
+
+/** The saved folds with the Properties block as Obsidian had it, not as this holds it. */
+export function withNativeFold(info: FoldInfo | null, native: boolean): FoldInfo | null {
+  if (!info || !Array.isArray(info.folds)) return info;
+  const held = info.folds.find((f) => f.from === 0);
+  if (!!held === native) return info;
+  return { ...info, folds: native ? [{ from: 0, to: 0 }, ...info.folds] : info.folds.filter((f) => f.from !== 0) };
+}
+
+/**
+ * Wrap the fold store's save so the folds this makes are not saved as the note's own.
+ * Returns the undo, or undefined when the store is not the shape this was written against.
+ */
+export function keepNativeFold(app: unknown, nativeFor: (path: string) => boolean | undefined): (() => void) | undefined {
+  const store = (app as { foldManager?: Partial<FoldStore> }).foldManager;
+  if (!store || typeof store.savePath !== "function" || store.savePath.length !== 2) return undefined;
+  const original = store.savePath;
+  const wrapper: FoldStore["savePath"] = function (this: unknown, path, info) {
+    const native = typeof path === "string" ? nativeFor(path) : undefined;
+    return original.call(this, path, native === undefined ? info : withNativeFold(info, native));
+  };
+  store.savePath = wrapper;
+  // Put the original back only where this wrapper is still the one in place: a patch another plugin laid over it stays.
+  return () => {
+    if (store.savePath === wrapper) store.savePath = original;
+  };
 }

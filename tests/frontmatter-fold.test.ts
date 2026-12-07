@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { FrontmatterFold, SETTLE_MS, type FoldMode, type FoldView } from "../src/frontmatterFold";
+import { FrontmatterFold, keepNativeFold, SETTLE_MS, withNativeFold, type FoldInfo, type FoldMode, type FoldView } from "../src/frontmatterFold";
 import { DEFAULT_SETTINGS, loadSettings } from "../src/settings";
 
 /** `mode` is "preview" (Reading view), "live" (Live Preview) or "source" (Source mode). */
@@ -245,6 +245,61 @@ describe("frontmatter always folded", () => {
     const v = view("a.md", "live");
     setup([v], { mode: "always", kept: ["a.md"] }).fold.sync(0);
     expect(v.metadataEditor.collapsed).toBe(false);
+  });
+
+  it("keeps a peek made in a pane that only then becomes the current one", () => {
+    const a = view("a.md", "live");
+    const b = view("b.md", "live");
+    const { fold, state } = setup([a, b], { mode: "always" });
+    fold.sync(0);
+    b.metadataEditor.setCollapse(false); // a click in the other pane
+    fold.sync(LATER, true);
+    state.current = b; // the click made it the active pane
+    fold.sync(LATER + 1);
+    expect(b.metadataEditor.collapsed).toBe(false);
+  });
+});
+
+describe("the note's own saved fold", () => {
+  const info = (...from: number[]): FoldInfo => ({ folds: from.map((f) => ({ from: f, to: f + 2 })), lines: 40 });
+
+  it("is saved as Obsidian had it, not as the plugin holds it", () => {
+    expect(withNativeFold(info(0, 12), false)).toEqual(info(12));
+    expect(withNativeFold(info(12), true)?.folds.map((f) => f.from)).toEqual([0, 12]);
+    const same = info(0, 12);
+    expect(withNativeFold(same, true)).toBe(same);
+    expect(withNativeFold(null, true)).toBeNull();
+  });
+
+  it("names the native fold only for a note it is holding", () => {
+    const v = view("a.md");
+    const editing = view("b.md", "live", true);
+    const { fold } = setup([v, editing]);
+    fold.sync(0);
+    expect(fold.nativeFor("a.md")).toBe(false);
+    expect(fold.nativeFor("b.md")).toBeUndefined();
+    v.mode = "live";
+    fold.sync(1);
+    expect(fold.nativeFor("a.md")).toBeUndefined();
+  });
+
+  it("wraps the fold store's save and puts it back", () => {
+    const saved: Array<[string, FoldInfo | null]> = [];
+    const savePath = function (path: string, i: FoldInfo | null) {
+      saved.push([path, i]);
+    };
+    const app = { foldManager: { savePath } };
+    const undo = keepNativeFold(app, (p) => (p === "a.md" ? false : undefined));
+    app.foldManager.savePath("a.md", info(0, 12));
+    app.foldManager.savePath("b.md", info(0, 12));
+    expect(saved.map(([, i]) => i!.folds.map((f) => f.from))).toEqual([[12], [0, 12]]);
+    undo!();
+    expect(app.foldManager.savePath).toBe(savePath);
+  });
+
+  it("leaves a fold store of another shape alone", () => {
+    expect(keepNativeFold({}, () => true)).toBeUndefined();
+    expect(keepNativeFold({ foldManager: { savePath: (a: unknown) => a } }, () => true)).toBeUndefined();
   });
 });
 
