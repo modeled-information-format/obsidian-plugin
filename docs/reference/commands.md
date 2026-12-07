@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-06T21:09:08Z
+modified: 2026-12-07T03:49:59Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -73,6 +73,9 @@ fails if this list and the source disagree.
 | Open diagnostics | Diagnostics and quick fixes for the open note |
 | Open related panel | Outgoing and incoming relationships, timeline, banners |
 | Open properties panel | Form editor for every MIF field |
+| Open or fold this note's frontmatter | *Concept in Reading view, or in Live Preview when frontmatter is always folded.* Open or fold the Properties block; the same as clicking its heading |
+| Keep this note's frontmatter open | *Concept.* Never fold this note's Properties block, whatever the setting says; run again to follow the setting |
+| Change where frontmatter is folded | Move **Fold frontmatter** to its next choice: Off, In Reading view, Always |
 | Open ontology panel | Ontology chain, namespaces, entity types, suggestions |
 | Open entities panel | Every entity and the notes that reference it, and every concept with an entity type of its own, by type |
 | Open freshness panel | Concepts that are expired, stale, ageing, or not yet valid |

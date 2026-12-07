@@ -8,6 +8,7 @@ import { slugify } from "./engine";
 import type MifPlugin from "./main";
 import { newToken } from "./mcp/guard";
 import { mcpServing, SwitchMirror } from "./mcpHost";
+import type { FoldMode } from "./frontmatterFold";
 import { parseLines, type NestedMode, type SyncMode } from "./settings";
 
 /** One setting: what a settings search finds it by, and its controls. */
@@ -257,6 +258,19 @@ export class MifSettingTab extends PluginSettingTab {
                 s.nestedProperties = value as NestedMode;
                 await this.plugin.saveSettings();
                 this.plugin.applyNested();
+              }),
+            );
+          },
+        },
+        {
+          name: "Fold frontmatter",
+          desc: "Concepts open with their Properties block folded to its one-line heading; click the heading to open it. In Reading view folds it there only, and what you open stays open while the tab shows the note. Always folds it in Live Preview too, and folds it again when you change view or come back to the tab. Source mode and notes that are not concepts are left alone, and no note is changed. Uses an undocumented Obsidian API and does nothing if that changes.",
+          render: (setting) => {
+            setting.addDropdown((d) =>
+              d.addOptions({ off: "Off", reading: "In Reading view", always: "Always" }).setValue(s.foldFrontmatter).onChange(async (value) => {
+                s.foldFrontmatter = value as FoldMode;
+                await this.plugin.saveSettings();
+                this.plugin.applyFold();
               }),
             );
           },

@@ -1,4 +1,7 @@
+import { FOLD_MODES, type FoldMode } from "./frontmatterFold";
+
 export type SyncMode = "observe" | "sync";
+
 export type NestedMode = "fields" | "hide" | "off";
 
 export interface MifSettings {
@@ -69,6 +72,10 @@ export interface MifSettings {
   graphLinkTypes: boolean;
   /** Vault folder for the bases the plugin writes. */
   basesFolder: string;
+  /** Where concepts open with their Properties block folded (Obsidian's own fold; a click opens it): nowhere, in Reading view, or in Reading view and Live Preview. "reading" for a new install; a vault that already had settings starts at "off". */
+  foldFrontmatter: FoldMode;
+  /** Vault paths of concepts whose Properties block is never folded, whatever the setting above says. */
+  frontmatterKeptOpen: string[];
 }
 
 export const DEFAULT_SETTINGS: MifSettings = {
@@ -106,6 +113,8 @@ export const DEFAULT_SETTINGS: MifSettings = {
   nestedSearch: false,
   graphLinkTypes: false,
   basesFolder: "MIF",
+  foldFrontmatter: "reading",
+  frontmatterKeptOpen: [],
 };
 
 const clean = (p: string) => p.trim().replace(/^\/+|\/+$/g, "");
@@ -124,6 +133,12 @@ export function loadSettings(data: unknown): MifSettings {
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
   settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
+  // A vault that used the plugin before the fold existed keeps its frontmatter as it was; only a new install folds.
+  const savedFold: unknown = saved.foldFrontmatter;
+  // Earlier builds kept this as on or off.
+  if (typeof savedFold === "boolean") settings.foldFrontmatter = savedFold ? "reading" : "off";
+  else if (!FOLD_MODES.includes(savedFold as FoldMode)) settings.foldFrontmatter = data === null || data === undefined ? DEFAULT_SETTINGS.foldFrontmatter : "off";
+  settings.frontmatterKeptOpen = Array.isArray(settings.frontmatterKeptOpen) ? [...new Set(settings.frontmatterKeptOpen.filter((p) => typeof p === "string"))] : [];
   delete (settings as { bundleRoot?: string }).bundleRoot;
   return settings;
 }
