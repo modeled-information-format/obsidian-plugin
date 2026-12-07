@@ -1,6 +1,6 @@
 // MIF for Obsidian — authoring and Level 1 validation.
 
-import { FileSystemAdapter, MarkdownRenderChild, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
+import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
 import { COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
@@ -23,6 +23,7 @@ import { MifApi } from "./api";
 import { registerMifBasesView } from "./basesView";
 import { GraphLabels } from "./graphLabels";
 import { FindByPropertyModal, writeConceptsBase } from "./nestedBases";
+import { FOLD_MODES, FrontmatterFold, keepNativeFold, SETTLE_MS, type FoldView } from "./frontmatterFold";
 import { NestedProperties } from "./nestedProperties";
 import { NestedSearch } from "./nestedSearch";
 import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
@@ -49,6 +50,7 @@ export default class MifPlugin extends Plugin {
   ontologyViews!: OntologyViewsControls;
   /** Nested frontmatter in Obsidian's own Properties panel, search and graph. */
   nestedProperties!: NestedProperties;
+  frontmatterFold!: FrontmatterFold;
   nestedSearch!: NestedSearch;
   graphLabels!: GraphLabels;
   /** Whether the Bases core plugin was on when the plugin loaded. */
@@ -126,6 +128,38 @@ export default class MifPlugin extends Plugin {
     const debug = (event: string, detail?: Record<string, unknown>) => this.manager.debug(event, detail);
     this.nestedProperties = new NestedProperties(this, { app: this.app, manager: this.manager, mode: () => this.settings.nestedProperties, revealView: (type) => this.revealView(type) });
     this.register(() => this.nestedProperties.dispose());
+    this.frontmatterFold = new FrontmatterFold({
+      views: () => this.app.workspace.getLeavesOfType("markdown").map((leaf) => leaf.view).filter((v) => v instanceof MarkdownView),
+      isConcept: (path) => !!this.manager.get(path)?.isConcept,
+      current: () => this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view,
+      mode: () => this.settings.foldFrontmatter,
+      keptOpen: (path) => this.settings.frontmatterKeptOpen.includes(path),
+      debug,
+    });
+    // A click on the Properties heading raises no workspace event. Note what the user chose as the click ends,
+    // not on a timer: a window in the background runs its timers late, and the view may have changed by then.
+    const watched = new WeakSet<Document>();
+    const watchHeading = (doc: Document) => {
+      if (watched.has(doc)) return;
+      watched.add(doc);
+      this.registerDomEvent(doc, "click", (evt) => {
+        if ((evt.target as Element | null)?.closest?.(".metadata-properties-heading")) {
+          this.frontmatterFold.sync(Date.now(), true);
+        }
+      });
+    };
+    watchHeading(document);
+    this.registerEvent(this.app.workspace.on("window-open", (_win, win) => watchHeading(win.document)));
+    // Pop-out windows that were open before the plugin loaded.
+    this.app.workspace.onLayoutReady(() => this.app.workspace.iterateAllLeaves((leaf) => watchHeading(leaf.view.containerEl.ownerDocument)));
+    const undoFoldStore = keepNativeFold(this.app, (path) => this.frontmatterFold.nativeFor(path));
+    debug("fold-store", { kept: !!undoFoldStore });
+    // Unloading gives every note back the fold Obsidian had for it.
+    this.register(() => {
+      window.clearTimeout(this.foldSettleTimer);
+      this.frontmatterFold.reset();
+      undoFoldStore?.();
+    });
     this.nestedSearch = new NestedSearch(this.app, debug);
     this.register(() => this.nestedSearch.remove());
     this.graphLabels = new GraphLabels(this.app, this.manager, debug);
@@ -206,17 +240,23 @@ export default class MifPlugin extends Plugin {
       this.scheduleExplorer();
       this.graphLabels.invalidate();
       this.nestedProperties.decorate();
+      this.scheduleFold();
     }));
     this.registerEvent(workspace.on("file-open", (file) => {
       this.refreshStatus();
+      this.scheduleFold();
       if (file) void this.manager.trackAccess(file);
       void this.manager.flushPendingStamps();
     }));
     // An edited note is stamped once you have left it (see MifManager.scheduleStamp).
-    this.registerEvent(workspace.on("active-leaf-change", () => void this.manager.flushPendingStamps()));
+    this.registerEvent(workspace.on("active-leaf-change", () => {
+      void this.manager.flushPendingStamps();
+      this.scheduleFold();
+    }));
     this.registerEvent(workspace.on("layout-change", () => {
       this.scheduleExplorer();
       this.nestedProperties.decorate();
+      this.scheduleFold();
       this.graphLabels.wake();
       void this.manager.flushPendingStamps();
     }));
@@ -253,8 +293,14 @@ export default class MifPlugin extends Plugin {
         if (this.settings.backgroundIngest && a?.isConcept) this.cli.scheduleIngest(file);
       }),
     );
-    this.registerEvent(vault.on("delete", (file) => this.manager.forget(file.path)));
-    this.registerEvent(vault.on("rename", (file, oldPath) => this.manager.handleRename(file, oldPath)));
+    this.registerEvent(vault.on("delete", (file) => {
+      this.manager.forget(file.path);
+      void this.moveKeptOpen(file.path, undefined);
+    }));
+    this.registerEvent(vault.on("rename", (file, oldPath) => {
+      this.manager.handleRename(file, oldPath);
+      void this.moveKeptOpen(oldPath, file.path);
+    }));
   }
 
   async reloadBundles(): Promise<void> {
@@ -312,6 +358,36 @@ export default class MifPlugin extends Plugin {
   /** The folders the bases the plugin writes are kept to: the ones it reads concepts from. */
   private baseScope(): BaseScope {
     return { roots: this.settings.bundleRoots, excluded: this.settings.excludedFolders, reserved: [...RESERVED_FILENAMES] };
+  }
+
+  private foldSettleTimer = 0;
+
+  /** Fold concepts' frontmatter in Reading view: now, and once more after Obsidian has applied a loading note's saved folds. */
+  private scheduleFold(): void {
+    window.clearTimeout(this.foldSettleTimer);
+    this.frontmatterFold.sync();
+    this.foldSettleTimer = window.setTimeout(() => this.frontmatterFold.sync(), SETTLE_MS / 2);
+  }
+
+  /** Put the fold setting into force, dropping what was opened and closed by hand. */
+  applyFold(): void {
+    this.frontmatterFold.reset();
+    this.frontmatterFold.sync();
+  }
+
+  /** The open note's view, when it is a concept shown where the fold applies. */
+  private foldTarget(): FoldView | undefined {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView) as unknown as FoldView | null;
+    return this.frontmatterFold.applies(view) ? view : undefined;
+  }
+
+  /** A kept-open note keeps that when it is renamed, and loses it when it is deleted. */
+  private async moveKeptOpen(from: string, to: string | undefined): Promise<void> {
+    const kept = this.settings.frontmatterKeptOpen;
+    const moved = kept.flatMap((p) => (p === from ? (to ? [to] : []) : p.startsWith(`${from}/`) ? (to ? [`${to}${p.slice(from.length)}`] : []) : [p]));
+    if (moved.length === kept.length && moved.every((p, i) => p === kept[i])) return;
+    this.settings.frontmatterKeptOpen = moved;
+    await this.saveSettings();
   }
 
   /** Put the nested-property settings into force: the Properties rows, the search patch, the graph labels. */
@@ -499,6 +575,44 @@ export default class MifPlugin extends Plugin {
     });
     this.addCommand({ id: "open-ontology", name: "Open ontology panel", callback: () => void this.revealView(ONTOLOGY_VIEW) });
     this.addCommand({ id: "open-properties", name: "Open properties panel", callback: () => void this.revealView(PROPERTIES_VIEW) });
+    this.addCommand({
+      id: "fold-frontmatter-note",
+      name: "Open or fold this note's frontmatter",
+      checkCallback: (checking) => {
+        const view = this.foldTarget();
+        if (!view) return false;
+        if (!checking) this.frontmatterFold.toggle(view);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "fold-frontmatter-keep-open",
+      name: "Keep this note's frontmatter open",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || !this.manager.get(file.path)?.isConcept) return false;
+        if (!checking) {
+          const kept = this.settings.frontmatterKeptOpen;
+          const on = !kept.includes(file.path);
+          this.settings.frontmatterKeptOpen = on ? [...kept, file.path] : kept.filter((p) => p !== file.path);
+          void this.saveSettings();
+          this.frontmatterFold.reset(file.path);
+          this.frontmatterFold.sync();
+          new Notice(on ? `MIF: frontmatter stays open in ${file.basename}.` : `MIF: ${file.basename} follows the fold setting again.`);
+        }
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "fold-frontmatter-all",
+      name: "Change where frontmatter is folded",
+      callback: () => {
+        this.settings.foldFrontmatter = FOLD_MODES[(FOLD_MODES.indexOf(this.settings.foldFrontmatter) + 1) % FOLD_MODES.length]!;
+        void this.saveSettings();
+        this.applyFold();
+        new Notice({ off: "MIF: frontmatter is not folded.", reading: "MIF: concepts open with their frontmatter folded in Reading view.", always: "MIF: concepts' frontmatter is always folded, in Reading view and Live Preview." }[this.settings.foldFrontmatter]);
+      },
+    });
     this.addCommand({ id: "open-freshness", name: "Open freshness panel", callback: () => void this.revealView(FRESHNESS_VIEW) });
     this.addCommand({ id: "find-by-property", name: "Find concepts by property", callback: () => new FindByPropertyModal(this.app, this.manager, this.settings.basesFolder, this.basesOn, this.baseScope()).open() });
     this.addCommand({
