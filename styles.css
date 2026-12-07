@@ -319,6 +319,7 @@
 .ov-cell.ov-used{fill:var(--ov-c1);fill-opacity:var(--ov-level,1);}
 .ov-cell.ov-undeclared{stroke:var(--ov-alert);stroke-width:3;cursor:pointer;}
 .ov-cell-n{fill:var(--ov-text);font:600 10.5px var(--ov-font,system-ui,sans-serif);pointer-events:none;}.ov-cell-n.ov-on-strong{fill:var(--ov-on-strong);}
+.ov-stated-list{padding-left:18px;}.ov-stated-list li{margin:0 0 6px;}
 .ov-undeclared-list{padding-left:18px;}.ov-undeclared-list ul{margin:2px 0 6px;}.ov-flash{background:var(--ov-declared);}
 .ov-open{color:var(--ov-link);}
 .ov-line-a{stroke:var(--ov-c1);stroke-width:3;}.ov-line-t{stroke:var(--ov-alert);stroke-width:3;}.ov-line-r{stroke:var(--ov-c4);stroke-width:3;}

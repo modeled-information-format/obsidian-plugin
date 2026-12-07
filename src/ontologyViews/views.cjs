@@ -45,9 +45,15 @@
       [m.relationshipsUsed + " of " + m.relationshipsDefined, "relationship types used at least once", ""],
       [pct(m.relatesToShare), "of " + fmt(m.links) + " links are untyped relates-to", m.relatesToShare > 0.5 ? "ov-warn" : ""],
       [fmt(m.undeclaredLinks), "links the ontology does not declare", m.undeclaredLinks ? "ov-alert" : ""],
-      [fmt(m.gapsOpen), "ontology gaps open", m.gapsOpen ? "ov-warn" : ""],
-      [fmt(m.ledgerAccepted || 0), "ledger additions accepted, " + fmt(m.ledgerReverted || 0) + " reverted, " + fmt(m.ledgerOpen || 0) + " open", ""],
     ];
+    // A producer that does not split the measure writes neither field, and the tiles are left out.
+    if (typeof m.relatesToStated === "number") tiles.push(
+      [fmt(m.relatesToStated), "relates-to links whose document states a typed relationship: safe to type", m.relatesToStated ? "ov-warn" : ""],
+      [fmt(typeof m.relatesToUnstated === "number" ? m.relatesToUnstated : Math.max(0, (m.relatesToTypable || 0) - m.relatesToStated)),
+        "relates-to links where a type is on offer and no document states it: a person must judge", ""]);
+    tiles.push(
+      [fmt(m.gapsOpen), "ontology gaps open", m.gapsOpen ? "ov-warn" : ""],
+      [fmt(m.ledgerAccepted || 0), "ledger additions accepted, " + fmt(m.ledgerReverted || 0) + " reverted, " + fmt(m.ledgerOpen || 0) + " open", ""]);
     return '<div class="ov-tiles">' + tiles.map(function (t) {
       return '<div class="ov-tile ' + t[2] + '"><div class="ov-big">' + esc(t[0]) + '</div><div class="ov-small">' + esc(t[1]) + "</div></div>";
     }).join("") + "</div>";
@@ -127,6 +133,19 @@
     }).join("") + "</ul>";
   }
 
+  /** The relates-to links whose own document states a typed relationship, each with the sentence that states it. */
+  function statedList(p, opts) {
+    check(p);
+    var max = (opts && opts.stated) || 25, list = p.stated || [];
+    if (typeof p.measures.relatesToStated !== "number") return '<p class="ov-muted">This profile does not say which relates-to links a document states as typed.</p>';
+    if (!list.length) return '<p class="ov-muted">No document states a typed relationship for a link it holds as relates-to.</p>';
+    var name = function (f) { return f.split("/").pop().replace(/\.md$/, ""); };
+    return '<ul class="ov-stated-list">' + list.slice(0, max).map(function (s) {
+      return '<li><a class="ov-open" data-path="' + esc(s.file) + '" href="#">' + esc(name(s.file)) + "</a> <b>" + esc(s.rel) + "</b> " +
+        '<a class="ov-open" data-path="' + esc(s.target) + '" href="#">' + esc(name(s.target)) + '</a><br><span class="ov-muted">' + esc(s.evidence) + "</span></li>";
+    }).join("") + (list.length > max ? '<li class="ov-muted">and ' + (list.length - max) + " more</li>" : "") + "</ul>";
+  }
+
   /** Types, relationship types, and attributes of the extendable ontologies over their commits. */
   function growth(p, opts) {
     check(p);
@@ -163,6 +182,9 @@
       '<p class="ov-muted">Row links to column, typed links only. Shade: links in use. Tinted: declared, unused. Outlined: in use, not declared.</p>' +
       '<div class="ov-scroll">' + usageMatrix(p, opts) + "</div>" +
       "<h3>Links the ontology does not declare</h3>" + undeclaredList(p, opts) +
+      "<h3>Relates-to links a document states as typed</h3>" +
+      '<p class="ov-muted">Each is a relates-to link whose own document names a typed relationship toward the same target, so typing it adds nothing the document does not say. ' +
+      "The other relates-to links with a type on offer are not listed: a type existing for a pair of entity types is not a statement.</p>" + statedList(p, opts) +
       "<h3>Growth</h3>" + growth(p, opts) +
       '<p class="ov-muted">Types and relationship types drawn at four times the attribute scale, at each commit that changed ' +
       esc(p.ontologies.filter(function (o) { return o.extendable; }).map(function (o) { return o.id; }).join(" or ") || "the ontologies") + ".</p>" +
@@ -664,6 +686,7 @@
     ".ov-cell.ov-used{fill:var(--ov-c1);fill-opacity:var(--ov-level,1);}",
     ".ov-cell.ov-undeclared{stroke:var(--ov-alert);stroke-width:3;cursor:pointer;}",
     ".ov-cell-n{fill:var(--ov-text);font:600 10.5px var(--ov-font,system-ui,sans-serif);pointer-events:none;}.ov-cell-n.ov-on-strong{fill:var(--ov-on-strong);}",
+    ".ov-stated-list{padding-left:18px;}.ov-stated-list li{margin:0 0 6px;}",
     ".ov-undeclared-list{padding-left:18px;}.ov-undeclared-list ul{margin:2px 0 6px;}.ov-flash{background:var(--ov-declared);}",
     ".ov-open{color:var(--ov-link);}",
     ".ov-line-a{stroke:var(--ov-c1);stroke-width:3;}.ov-line-t{stroke:var(--ov-alert);stroke-width:3;}.ov-line-r{stroke:var(--ov-c4);stroke-width:3;}",
@@ -726,7 +749,7 @@
 
   api.PROFILE_VERSION = PROFILE_VERSION;
   return Object.assign(api, { PROFILE_VERSION: PROFILE_VERSION, healthTiles: healthTiles, linkMix: linkMix, usageMatrix: usageMatrix,
-    undeclaredList: undeclaredList, growth: growth, healthBoard: healthBoard, bind: bind,
+    undeclaredList: undeclaredList, statedList: statedList, growth: growth, healthBoard: healthBoard, bind: bind,
     layers: layers, atlasMap: atlasMap, typeCard: typeCard, atlas: atlas, bindAtlas: bindAtlas,
     neighborhood: neighborhood, lensGraph: lensGraph, lensInspector: lensInspector, lens: lens, bindLens: bindLens,
     mermaidOverview: mermaidOverview, mermaidLegend: mermaidLegend, mermaidOntology: mermaidOntology, diagramsMarkdown: diagramsMarkdown, CSS: CSS, esc: esc });

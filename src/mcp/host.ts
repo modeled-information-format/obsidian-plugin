@@ -209,6 +209,57 @@ export interface SearchRequest {
   folder?: string;
 }
 
+/** A line, or a citation, that says something its source does not. */
+export interface ClaimProblemView {
+  concept: ConceptRef;
+  /** figure, date: the line states one that no concept it cites states. citation-not-linked, citation-not-listed: `citations` and the text disagree on a URL. */
+  kind: "figure" | "date" | "citation-not-linked" | "citation-not-listed";
+  /** 1-based line in the note's file; absent for a citation problem. */
+  line?: number;
+  /** The line, or the URL. */
+  text: string;
+  /** The figures or dates not stated. */
+  missing?: string[];
+  /** The concepts the line cites. */
+  sources?: ConceptRef[];
+}
+
+export interface ClaimsView {
+  concepts: number;
+  /** Lines that cite a concept, and so were checked. */
+  lines: number;
+  problems: ClaimProblemView[];
+}
+
+/** A line in another concept that rests on a statement that changed. */
+export interface DependentView {
+  concept: ConceptRef;
+  /** 1-based line in the note's file. */
+  line: number;
+  text: string;
+  rests_on: string;
+  via: "cites-changed-concept" | "cites-same-source";
+  shared_sources: ConceptRef[];
+  shared_figures: string[];
+  /** Typed relationships the line's concept declares to the changed concept. */
+  declares: string[];
+}
+
+/** A bundle's generic relates-to links against the typed relationships its ontology offers for them. */
+export interface TypedLinksView {
+  bundle: string;
+  ontology: string;
+  relates_to: number;
+  /** Links whose pair of entity types the ontology offers a typed relationship for. */
+  typable: number;
+  /** Of those, the links whose own document states the type: safe to type. */
+  stated: Array<{ from: ConceptRef; to: ConceptRef; type: string; evidence: string }>;
+  /** Of those, how many no document states a type for. */
+  unstated: number;
+  /** The unstated links by pair of entity types, most links first, with the types on offer. */
+  unstated_pairs: Array<{ from: string; to: string; count: number; options: string[] }>;
+}
+
 /** Why a request could not be served, in words an agent can act on. */
 export interface Unavailable {
   unavailable: string;
@@ -337,6 +388,12 @@ export interface McpHost {
   vocabulary(): Vocabulary;
   /** The entity types entities may be recorded as: the core types, and those the loaded ontologies define. */
   entityTypes(): EntityTypeView[];
+  /** Check what the concepts at these vault paths state against the concepts they cite; every concept when none are named. */
+  claims(paths?: string[]): ClaimsView;
+  /** Lines in other concepts that rest on these lines of the concept at a vault path, which were replaced or removed. `skip`: vault paths not to look in. */
+  dependents(path: string, oldLines: string[], skip?: string[]): DependentView[];
+  /** A bundle's relates-to links: those a document states a typed relationship for, and those a type is merely on offer for. */
+  typedLinks(bundle: string): TypedLinksView | Unavailable;
   /** Ids carried by more than one note, with the vault paths of each. */
   duplicateIds(): Array<{ id: string; paths: string[] }>;
 

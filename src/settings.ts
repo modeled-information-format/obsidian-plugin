@@ -26,6 +26,8 @@ export interface MifSettings {
   explorerBadges: boolean;
   /** The bundle report leaves out the warnings of expired concepts (never their errors). */
   reportIgnoreExpired: boolean;
+  /** Report, as info diagnostics, lines that state a figure or date the concept they link does not state. */
+  claimDiagnostics: boolean;
   /** Vault folder for JSON-LD exports: <folder>/<bundle>/<path>.jsonld (spec §3.2: dist/jsonld). */
   exportFolder: string;
   /** Desktop only: absolute path to mif-rs's `mif-cli`; empty turns the bridge off. */
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   accessTracking: false,
   explorerBadges: true,
   reportIgnoreExpired: false,
+  claimDiagnostics: false,
   exportFolder: "dist/jsonld",
   mifCliPath: "",
   backgroundIngest: false,

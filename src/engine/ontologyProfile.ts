@@ -6,6 +6,7 @@
 
 import type { Frontmatter } from "./convert";
 import type { BundleIndex } from "./bundle";
+import { LinkResolver, statedRelationship } from "./claims";
 import { resolveTarget } from "./relationships";
 import { loadYaml } from "./yaml11";
 import { flattenNamespaces, resolveChain, visibleTypes, type Corpus, type EntityTypeDef, type OntologyDef, type RelationshipDecl } from "./ontology";
@@ -65,6 +66,20 @@ export interface ProfileUndeclared {
   files: string[];
 }
 
+/** A generic link whose document states a typed relationship toward the same target. */
+export interface ProfileStated {
+  /** Vault path of the document that makes the link. */
+  file: string;
+  /** Vault path of the document it links. */
+  target: string;
+  from: string;
+  to: string;
+  /** The typed relationship the document states. */
+  rel: string;
+  /** The sentence or line that states it. */
+  evidence: string;
+}
+
 export interface ProfileGap {
   key: string;
   what: string;
@@ -90,6 +105,8 @@ export interface OntologyProfile {
   relationships: ProfileRelationship[];
   pairs: ProfilePair[];
   undeclared: ProfileUndeclared[];
+  /** The generic links counted in measures.relatesToStated, each with the sentence that states its type. */
+  stated?: ProfileStated[];
   measures: {
     files: number;
     typesDefined: number;
@@ -99,7 +116,12 @@ export interface OntologyProfile {
     links: number;
     relatesTo: number;
     relatesToShare: number;
+    /** Generic links whose pair of entity types the ontology offers a typed relationship for: relatesToStated + relatesToUnstated. */
     relatesToTypable?: number;
+    /** Of relatesToTypable, the links whose own document states one of those types toward the target: safe to type. */
+    relatesToStated?: number;
+    /** Of relatesToTypable, the links no document states a type for: a type is on offer, and a person must judge. */
+    relatesToUnstated?: number;
     undeclaredLinks: number;
     classUtilization: number;
     gapsOpen: number;
@@ -140,7 +162,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) || (isObj(v) && !Object.keys(v).length);
 
 /** A typed link and the file that makes it: a concept (`path`, bundle-relative) or an entity file (`file`, a vault path; always counted with the documents). */
-interface ProfileLink { path: string; file?: string; kit?: boolean; from: string; rel: string; to: string }
+interface ProfileLink { path: string; file?: string; kit?: boolean; from: string; rel: string; to: string; /** Bundle path of the concept linked, when it is one. */ target?: string }
 const RELATES_TO = new Set(["relates-to", "relates_to"]);
 const ENTITY_URN_PREFIX = /^urn:mif:entity:([a-z0-9][a-z0-9-]*):/;
 const ENTITY_FILE = /^\.mif\/entities\/([^/]+)\//;
@@ -308,7 +330,7 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
           to = m ? m[1] : bp && index.files.has(bp) ? UNTYPED : undefined;
         }
       }
-      if (to) links.push({ path: it.path, from: it.type, rel: e.type, to });
+      if (to) links.push({ path: it.path, from: it.type, rel: e.type, to, ...(e.resolved ? { target: e.resolved } : {}) });
     }
   }
 
@@ -399,6 +421,21 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
     }
   }
 
+  // Generic links a typed relationship is on offer for, and those of them whose own document states which.
+  const resolver = new LinkResolver(index);
+  const stated: ProfileStated[] = [];
+  let typable = 0;
+  for (const l of links) {
+    if (l.rel !== "relates-to") continue;
+    const options = typedOptions(schema, l.from, l.to);
+    if (!options.length) continue;
+    typable++;
+    const concept = l.file === undefined && l.target ? index.concepts.get(l.path) : undefined;
+    const s = concept ? statedRelationship(resolver, concept, l.target!, options) : undefined;
+    if (s) stated.push({ file: vaultPath(l.path), target: vaultPath(l.target!), from: l.from, to: l.to, rel: s.type, evidence: s.evidence });
+  }
+  stated.sort((a, b) => a.file.localeCompare(b.file) || a.target.localeCompare(b.target));
+
   const gaps = profileGaps(schema, items, links, input, vaultPath);
   const ledger = isObj(input.ledger) && Array.isArray(input.ledger.items) ? input.ledger.items.filter(isObj) : undefined;
   const status = (s: string[]) => ledger?.filter((i) => typeof i.status === "string" && s.includes(i.status)).length ?? 0;
@@ -421,6 +458,7 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
     relationships,
     pairs: sortedPairs.map((p) => ({ from: p.from, rel: p.rel, to: p.to, count: p.count, kitCount: p.kitCount, declared: p.to === UNTYPED ? null : declaredLink(schema, p.rel, p.from, p.to) })),
     undeclared,
+    stated,
     measures: {
       files: items.length,
       typesDefined: defined.size,
@@ -430,7 +468,9 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
       links: total,
       relatesTo,
       relatesToShare: total ? round4(relatesTo / total) : 0,
-      relatesToTypable: sortedPairs.filter((p) => p.rel === "relates-to" && typedOptions(schema, p.from, p.to).length).reduce((n, p) => n + p.count, 0),
+      relatesToTypable: typable,
+      relatesToStated: stated.length,
+      relatesToUnstated: typable - stated.length,
       undeclaredLinks: undeclared.reduce((n, u) => n + u.count, 0),
       classUtilization: defined.size ? round4(used.size / defined.size) : 0,
       gapsOpen: gaps.length,

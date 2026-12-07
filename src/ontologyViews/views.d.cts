@@ -37,8 +37,9 @@ declare const views: {
   linkMix(p: Profile, opts?: { width?: number }): string;
   usageMatrix(p: Profile, opts?: { limit?: number }): string;
   undeclaredList(p: Profile, opts?: { files?: number }): string;
+  statedList(p: Profile, opts?: { stated?: number }): string;
   growth(p: Profile, opts?: { width?: number }): string;
-  healthBoard(p: Profile, opts?: { width?: number; limit?: number; files?: number }): string;
+  healthBoard(p: Profile, opts?: { width?: number; limit?: number; files?: number; stated?: number }): string;
   bind(el: HTMLElement, p: Profile, host: { open?: (path: string) => void }): () => void;
   layers(p: Profile): string[][];
   atlasMap(p: Profile): string;

@@ -100,11 +100,26 @@
         }
       }
     },
+    "stated": {
+      "type": "array",
+      "description": "The links counted in measures.relatesToStated; optional",
+      "items": {
+        "type": "object",
+        "required": ["file", "target", "from", "to", "rel", "evidence"],
+        "properties": {
+          "file": {"type": "string"}, "target": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+          "rel": {"type": "string", "description": "The typed relationship the document states"},
+          "evidence": {"type": "string", "description": "The sentence or line that states it"}
+        }
+      }
+    },
     "measures": {
       "type": "object",
       "required": ["files", "typesDefined", "typesUsed", "relationshipsDefined", "relationshipsUsed", "links", "relatesTo", "relatesToShare", "undeclaredLinks", "classUtilization", "gapsOpen"],
       "properties": {
-        "files": {"type": "integer"}, "relatesToTypable": {"type": "integer", "description": "Of relatesTo, the links whose type pair the ontology offers a typed relationship for; optional"}, "typesDefined": {"type": "integer"}, "typesUsed": {"type": "integer"},
+        "files": {"type": "integer"}, "relatesToTypable": {"type": "integer", "description": "Of relatesTo, the links whose type pair the ontology offers a typed relationship for; optional. Equals relatesToStated + relatesToUnstated when those are present"},
+        "relatesToStated": {"type": "integer", "description": "Of relatesToTypable, the links whose own document states one of the offered types toward the target; safe to type. Optional"},
+        "relatesToUnstated": {"type": "integer", "description": "Of relatesToTypable, the links no document states a type for; a person must judge. Optional"}, "typesDefined": {"type": "integer"}, "typesUsed": {"type": "integer"},
         "relationshipsDefined": {"type": "integer"}, "relationshipsUsed": {"type": "integer"},
         "links": {"type": "integer"}, "relatesTo": {"type": "integer"}, "relatesToShare": {"type": "number"},
         "undeclaredLinks": {"type": "integer"}, "classUtilization": {"type": "number"}, "gapsOpen": {"type": "integer"},

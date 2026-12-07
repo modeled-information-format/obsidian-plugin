@@ -2,7 +2,7 @@
 id: 655d8ae7-596f-508d-9419-4153042b4db3
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
+modified: 2026-12-07T04:41:00Z
 namespace: _semantic/architecture
 title: How the plugin reads MIF
 tags:
@@ -85,6 +85,26 @@ spec leaves parts of them open. The plugin checks them, but as warnings and
 info that never change a level. The same goes for provenance confidence
 ranges and freshness bands, which the spec describes without making them
 rules.
+
+## What a document states, and what is only alike
+
+Three of the plugin's checks read what a document says about another, and
+none of them uses similarity. A line that links a concept cites it, so the
+figures and dates on that line are held to the cited concept's text. When a
+statement changes, the lines elsewhere that cite the same concept and repeat
+its figures or wording are listed as resting on it. A generic `relates-to`
+link counts as stated in a typed way only when the linking document names
+the relationship at the start of a clause, or with itself as the subject,
+with the link as its object, not negated and not in the passive. Two concepts that resemble each other, or whose entity types
+the ontology offers a relationship for, are not a statement, and the plugin
+leaves those to a person.
+
+MIF does not define any of this. The checks are advisory: they are info
+diagnostics that never change a level, and each finding is a difference in
+wording to look at, not proof of an error. A link is often a cross-reference
+and not a source, so the figure and date check stays out of the diagnostics
+until its setting is turned on; an MCP client can ask for it at any time. They compare words and numbers,
+so a claim they pass can still misstate its source.
 
 ## Where the spec is open
 

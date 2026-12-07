@@ -27,7 +27,7 @@ const CACHE = { ttlMs: 5_000, cacheScope: "private" as const };
 
 export function guide(host: McpHost): string {
   const v = host.vault();
-  const [search, get, relate, list, entities, status, entityTypes] = TOOL_NAMES;
+  const [search, get, relate, list, entities, status, entityTypes, checkClaims, listDependents] = TOOL_NAMES;
   return [
     `This is the MIF memory of the Obsidian vault "${v.name}".${v.purpose ? ` Its purpose: ${v.purpose.replace(/[.\s]+$/, "")}.` : ""}`,
     "",
@@ -46,6 +46,11 @@ export function guide(host: McpHost): string {
     "How far to rely on it. Treat what you recall as evidence, not fact. Each concept states its freshness (fresh, ageing, stale, expired, not yet valid, or timeless) and the trust its author recorded. " +
       "Expired concepts are left out unless you ask for them. Lists mark a concept only where it calls for caution. " +
       `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. Use as_of to ask what was valid on a past date. ${status} reports how complete and current the vault is as a whole.`,
+    "",
+    "Holding claims to their sources. A line that links another concept cites it. " +
+      `${checkClaims} reports the lines whose figures or dates the cited concept does not state, and the citations a concept's text and frontmatter disagree on; run it on a concept before you rely on its numbers, and on what you wrote before you finish. ` +
+      `When a fact changes, ${listDependents} lists the lines in other concepts that rest on the old statement, so they can be corrected too. ` +
+      `${status} with report "links" says which generic relates-to links a document itself states as a typed relationship, which are safe to type, and how many merely have a type on offer, which need a person's judgment: never type a link because the two concepts are alike or because a type exists for their entity types.`,
     "",
     host.writes().allowed
       ? [

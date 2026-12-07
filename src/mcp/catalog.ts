@@ -282,10 +282,11 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         "Report on this vault's MIF memory as a whole. report \"graph\": how many concepts, relationships and entities there are, by type, " +
         "how many concepts have no typed relationship, how many relationship targets do not resolve, and how fresh and trusted the concepts are. " +
         "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused. " +
+        "report \"links\": the generic relates-to links against the typed relationships the ontology offers: which of them the linking document itself states as a typed relationship (safe to type, each listed with the sentence that states it), and how many merely have a type on offer for their pair of entity types (a person must judge those; a type existing is not a statement). " +
         "report \"gaps\": pairs of similar concepts with no typed relationship, and typed relationships whose two ends are unalike; it compares every concept of a bundle, so pass scope to report on one kind of concept (an entity type, a namespace, a folder). It reports progress, and a client that declares the Tasks extension gets it as a task to poll. " +
         `Use it to judge how far to rely on the vault before answering from it, and as evidence when you report on its health. List concepts behind a number with ${TOOL_NAMES[3]}.`,
       inputSchema: z.object({
-        report: z.enum(["graph", "store", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "gaps" for missing and doubtful relationships (slow).'),
+        report: z.enum(["graph", "store", "links", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "links" for relates-to links a document states as typed and those a type is only on offer for, "gaps" for missing and doubtful relationships (slow).'),
         bundle: z.string().optional().describe('Only this bundle root; omit for every bundle. "" is the vault root. "gaps" needs one bundle when the vault has several.').meta(suggest(vocab.bundles)),
         scope: z
           .object({
@@ -298,8 +299,8 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           })
           .optional()
           .describe('For gaps: which concepts the report is about, e.g. { entity_type: "constraint" } for gaps among constraint records only. Without it every pair in the bundle is reported, which on a large vault is dominated by near-identical notes such as daily notes.'),
-        limit: z.number().int().min(1).default(25).describe("For gaps and store: maximum pairs or paths to list per group; at most 100."),
-        offset: z.number().int().min(0).default(0).describe("For gaps: pairs to skip, for the next page."),
+        limit: z.number().int().min(1).default(25).describe("For gaps, store and links: maximum pairs, paths or links to list per group; at most 100."),
+        offset: z.number().int().min(0).default(0).describe("For gaps and links: pairs or links to skip, for the next page."),
         as_of: asOf,
         response_format: responseFormat,
       }),
@@ -336,6 +337,20 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
               changed: z.array(z.string()),
               never: z.array(z.string()),
               refused: z.array(z.object({ path: z.string(), reason: z.string() })),
+            }),
+          )
+          .optional(),
+        links: z
+          .array(
+            z.object({
+              bundle: z.string(),
+              ontology: z.string(),
+              relates_to: z.number(),
+              typable: z.number(),
+              stated_count: z.number(),
+              unstated: z.number(),
+              stated: z.array(z.object({ from: z.string(), to: z.string(), type: z.string(), evidence: z.string() })),
+              unstated_pairs: z.array(z.object({ from: z.string(), to: z.string(), count: z.number(), options: z.array(z.string()) })),
             }),
           )
           .optional(),
@@ -423,6 +438,38 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           .filter(Boolean)
           .join("\n");
         return finish({ data: { report: "graph", graph, problems }, text }, args.response_format);
+      }
+
+      if (args.report === "links") {
+        const limit = Math.min(args.limit, 100);
+        const links = [];
+        const sections: string[] = [];
+        for (const bundle of targets) {
+          const l = host.typedLinks(bundle);
+          if ("unavailable" in l) {
+            problems.push(targets.length > 1 ? `bundle "${bundle}": ${l.unavailable}` : l.unavailable);
+            continue;
+          }
+          const stated = l.stated.slice(args.offset, args.offset + limit);
+          const pairs = l.unstated_pairs.slice(0, limit);
+          links.push({ bundle, ontology: l.ontology, relates_to: l.relates_to, typable: l.typable, stated_count: l.stated.length, unstated: l.unstated, stated: stated.map((s) => ({ from: s.from.path, to: s.to.path, type: s.type, evidence: s.evidence })), unstated_pairs: pairs });
+          sections.push(
+            [
+              `Bundle "${bundle}", ontology ${l.ontology}: ${l.relates_to} relates-to link(s). The ontology offers a typed relationship for the entity types of ${l.typable} of them.`,
+              `${l.stated.length} of those are stated as typed by the linking document itself, and are safe to type${stated.length ? ":" : "."}`,
+              ...stated.map((s) => `  - ${s.from.title} [${s.from.path}] ${s.type} ${s.to.title} [${s.to.path}]\n    states it: "${s.evidence.length > 240 ? `${s.evidence.slice(0, 240).trimEnd()}…` : s.evidence}"`),
+              l.stated.length > args.offset + stated.length ? `  More: call again with offset ${args.offset + stated.length}.` : "",
+              `${l.unstated} have a type on offer that no document states. Do not type these from the pair of entity types or from likeness: a person must judge each${pairs.length ? ". By pair of entity types:" : "."}`,
+              ...pairs.map((p) => `  - ${p.from} → ${p.to}: ${p.count} link(s); on offer: ${p.options.join(", ")}`),
+              l.unstated_pairs.length > pairs.length ? `  and ${l.unstated_pairs.length - pairs.length} more pair(s).` : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          );
+        }
+        if (!links.length) return fail(`The links report is unavailable. ${problems.join(" ")}`);
+        const text = [...sections, problems.length ? `Not reported: ${problems.join(" ")}` : "", `A stated link is evidence from the document's own sentence; read it with ${TOOL_NAMES[1]} before you retype the link.`].filter(Boolean).join("\n\n");
+        return finish({ data: { report: "links", links, problems }, text }, args.response_format);
       }
 
       if (args.report === "store") {

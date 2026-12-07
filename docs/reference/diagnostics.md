@@ -2,7 +2,7 @@
 id: ee631d51-96bf-5747-9235-6fb5ea59fd19
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-09T11:09:35Z
+modified: 2026-12-07T04:45:00Z
 namespace: _semantic/reference
 title: Diagnostic codes
 tags:
@@ -139,6 +139,10 @@ disagree.
 | `citation-body-only` | warning | A `## Citations` entry with no frontmatter citation | Add body-only citations to frontmatter |
 | `citation-mirror-drift` | warning | A `## Citations` entry differs from frontmatter | Update the section |
 | `citation-not-in-body` | info | A citation missing from an existing `## Citations` section | Update the section |
+| `citation-not-linked` | info | A URL in `citations` that the text links nowhere. Reported only for a concept that has citations | — |
+| `citation-not-listed` | info | A URL the text links that `citations` does not list. Reported only for a concept that has citations | — |
+| `claim-figure-unstated` | info | Only with **Check figures and dates against linked concepts** on. A line that links another concept states a figure that no passage of that concept sharing a content word with the line states. A line that labels its arithmetic `(computed: …)` is exempt | — |
+| `claim-date-unstated` | info | Only with **Check figures and dates against linked concepts** on. A line that links another concept states a date that the concept does not state | — |
 | `provenance-confidence` | info | Confidence outside the usual range for the source type (§12.1) | — |
 | `provenance-trust` | info | `user_stated` without a user source, or an import marked highly trusted | — |
 | `provenance-empty` | info | `provenance` is empty but still counts for Level 3 | — |

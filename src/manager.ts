@@ -585,7 +585,7 @@ export class MifManager extends Events {
         .filter((f) => info.root === "" || f.path.startsWith(`${info.root}/`))
         .map((f) => this.toBundlePath(info.root, f.path));
       info.index = buildIndex(concepts, info.registry, files);
-      for (const [bundlePath, ds] of bundleDiagnostics(info.index)) diags.set(this.toVaultPath(info.root, bundlePath), ds);
+      for (const [bundlePath, ds] of bundleDiagnostics(info.index, { claims: this.settings().claimDiagnostics })) diags.set(this.toVaultPath(info.root, bundlePath), ds);
     }
     this.bundleDiags = diags;
     this.rebuildTook = performance.now() - started;

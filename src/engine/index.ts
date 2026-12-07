@@ -109,7 +109,7 @@ export {
 } from "./gaps";
 export {
   anyEnds, buildProfile, chainSchema, declaredLink, ontologySize, profileOntologyId, PROFILE_VERSION, supertypes, typedOptions, UNTYPED,
-  type ChainSchema, type OntologyProfile, type ProfileGap, type ProfileHistoryPoint, type ProfileInput, type ProfileScope,
+  type ChainSchema, type OntologyProfile, type ProfileGap, type ProfileHistoryPoint, type ProfileInput, type ProfileScope, type ProfileStated,
 } from "./ontologyProfile";
 export {
   conceptsBase, conditionExpression, describeConditions, digest, distinctValues, fieldExpression, isNestedValue, matchConditions, modelFromValue,
@@ -117,3 +117,7 @@ export {
   type Condition, type EntityAttributes, type LeafKind, type NestedField, type Operator,
 } from "./nested";
 export type { BaseScope } from "./nested";
+export {
+  checkClaims, citationMismatches, ClaimChecker, CLAIM_PROBLEM_TEXT, contentStems, dependentLines, lineFigures, LinkResolver, proseLines, removedLines, statedRelationship,
+  type ClaimProblem, type ClaimProblemKind, type ClaimReport, type DependentLine, type StatedRelationship,
+} from "./claims";
