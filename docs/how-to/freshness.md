@@ -2,7 +2,7 @@
 id: 4df67b8b-b376-55ec-beb8-9a306ab4029c
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-12T13:49:40Z
+modified: 2026-12-11T22:24:40Z
 namespace: _procedural/learning
 title: Track freshness and validity
 tags:
@@ -92,6 +92,19 @@ opens the new note for you to write. It is also a command,
 (default 0.75) and *ageing* (default 0.5); below that a concept is *stale*.
 The spec defines no bands.
 
-**Track access** (off by default) updates `accessCount` and `lastAccessed`
-when you open a concept, at most hourly per note. It writes on read, so
-leave it off if you sync the vault with git.
+**Track access** (off by default) counts how often and how lately each
+concept is read: when you open it, and when an MCP client reads it. At most
+one read an hour is counted per concept. The counts go to
+`.mif/local/access.json` in the bundle, on this device, in a folder git
+ignores. No note is written, so it is safe in a vault you keep in git.
+
+**Access keeps concepts fresh** (on by default) lets the last recorded read
+count as a reinforcement: a concept with a decay model decays from it, as it
+does from `temporal.lastAccessed` in the note. Turn it off if reading a
+concept should not make it look fresher.
+
+If your notes carry `temporal.accessCount` or `temporal.lastAccessed` from
+an earlier version of the plugin, run **MIF: Remove access fields from
+notes**. Turn **Track access** on first if you want the values kept: they
+are merged into the access file before the fields are removed. The command
+shows how many notes it will change and asks before it does anything.

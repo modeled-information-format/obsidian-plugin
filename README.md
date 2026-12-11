@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-06T21:09:08Z
+modified: 2026-12-11T22:24:40Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -127,7 +127,8 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
 
 User and maintainer documentation is in [docs/](docs/README.md): a
 [getting-started tutorial](docs/tutorial/getting-started.md), how-to guides,
-reference (commands, settings, diagnostic codes, API), and explanation.
+reference (commands, settings, diagnostic codes, API, the files the plugin
+writes), and explanation.
 Security and release verification: [SECURITY.md](SECURITY.md).
 
 ## Layout

@@ -2,7 +2,7 @@
 id: 7293619c-c184-5265-af9f-043fd575672f
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-28T00:39:07Z
+modified: 2026-12-11T22:24:40Z
 namespace: _semantic/reference
 title: Documentation
 tags:
@@ -58,6 +58,8 @@ relationships:
   target: reference/mcp.md
 - type: relates-to
   target: reference/gates.md
+- type: relates-to
+  target: reference/files.md
 - type: relates-to
   target: explanation/how-the-plugin-reads-mif.md
 - type: relates-to
@@ -126,6 +128,7 @@ them as they are.
 - [Diagnostic codes](reference/diagnostics.md)
 - [Plugin API](reference/api.md)
 - [MCP server](reference/mcp.md)
+- [Files the plugin writes](reference/files.md)
 - [Quality gates and workflows](reference/gates.md) (maintainers)
 
 ## Explanation
@@ -160,6 +163,7 @@ them as they are.
 - relates-to [Plugin API](reference/api.md)
 - relates-to [MCP server](reference/mcp.md)
 - relates-to [Quality gates and workflows](reference/gates.md)
+- relates-to [Files the plugin writes](reference/files.md)
 - relates-to [How the plugin reads MIF](explanation/how-the-plugin-reads-mif.md)
 - relates-to [A vault as an agent's memory](explanation/vault-as-agent-memory.md)
 - relates-to [The attested pipeline model](explanation/attested-pipeline.md)
