@@ -10,7 +10,7 @@ import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { ClaimsView, DependentView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -163,10 +163,12 @@ export class VaultMcpHost implements McpHost {
     if (!ref || !weighing || !a) return undefined;
     const fm = (a.frontmatter ?? {}) as Record<string, unknown>;
     const entity = fm.entity && typeof fm.entity === "object" ? (fm.entity as Record<string, unknown>) : undefined;
+    const access = this.manager.accessOf(path);
     return {
       ...ref,
       ...(str(fm.namespace) ? { namespace: str(fm.namespace) } : {}),
       ...(str(entity?.entity_type) ? { entity_type: str(entity?.entity_type) } : {}),
+      ...(access ? { local_access: { count: access.count, last: access.last } } : {}),
       weighing,
       frontmatter: structuredClone(fm),
       body: a.body ?? "",
@@ -442,6 +444,22 @@ export class VaultMcpHost implements McpHost {
       if (id && UUID.test(id)) by.set(id, [...(by.get(id) ?? []), a.path]);
     }
     return [...by].filter(([, paths]) => paths.length > 1).map(([id, paths]) => ({ id: `urn:mif:${id}`, paths: paths.sort() })).sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  noteAccess(path: string): void {
+    this.manager.noteAccess(path);
+  }
+
+  accessStatus(bundles: string[]): AccessView {
+    const s = this.settings();
+    return {
+      tracking: s.accessTracking,
+      reinforces_freshness: s.accessReinforcesFreshness,
+      bundles: bundles.map((bundle) => {
+        const a = this.manager.access.summary(bundle);
+        return { bundle, file: a.file, concepts: a.concepts, ...(a.problem ? { problem: a.problem } : {}) };
+      }),
+    };
   }
 
   /** The ontology catalog says where ontologies are published; learn it before serving, when the user allows downloads. */

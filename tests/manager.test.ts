@@ -320,21 +320,20 @@ describe("Properties panel edits", () => {
 });
 
 describe("access tracking", () => {
-  it("is off by default, and when on bumps the count at most hourly", async () => {
+  it("is off by default, and never writes the note when on", async () => {
     const v = memoryApp(relFixtures());
     const settings = { ...DEFAULT_SETTINGS };
     const manager = new MifManager(v.app as never, () => settings);
     await manager.loadBundles();
     await manager.scanAll();
     const before = v.texts.get("a.md");
-    await manager.trackAccess(v.files.get("a.md") as never);
-    expect(v.texts.get("a.md")).toBe(before);
+    expect(manager.noteAccess("a.md")).toBe(false);
     settings.accessTracking = true;
-    await manager.trackAccess(v.files.get("a.md") as never);
-    await manager.trackAccess(v.files.get("a.md") as never);
-    const temporal = (manager.get("a.md")!.frontmatter!.temporal as { accessCount: number; lastAccessed: string });
-    expect(temporal.accessCount).toBe(1);
-    expect(temporal.lastAccessed).toMatch(/Z$/);
+    expect(manager.noteAccess("a.md")).toBe(true);
+    // At most hourly per concept.
+    expect(manager.noteAccess("a.md")).toBe(false);
+    expect(v.texts.get("a.md")).toBe(before);
+    expect(manager.accessOf("a.md")).toMatchObject({ count: 1 });
   });
 });
 

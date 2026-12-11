@@ -36,6 +36,8 @@ export interface ConceptView extends ConceptRef {
   weighing: Weighing;
   frontmatter: Record<string, unknown>;
   body: string;
+  /** How often and how lately the concept was read on this device, when the vault tracks access. Kept outside the note; another device has its own. */
+  local_access?: { count: number; last: string };
   /**
    * Set when the reference was a title or code that several concepts carry and this is the only one
    * valid at the time asked about: the vault paths of the others, which are expired or not yet valid.
@@ -262,6 +264,13 @@ export interface TypedLinksView {
   unstated_pairs: Array<{ from: string; to: string; count: number; options: string[] }>;
 }
 
+/** Access tracking on this device: whether reads are counted, whether they count towards freshness, and where each bundle keeps them. */
+export interface AccessView {
+  tracking: boolean;
+  reinforces_freshness: boolean;
+  bundles: Array<{ bundle: string; file: string; concepts: number; problem?: string }>;
+}
+
 /** Why a request could not be served, in words an agent can act on. */
 export interface Unavailable {
   unavailable: string;
@@ -398,6 +407,14 @@ export interface McpHost {
   typedLinks(bundle: string): TypedLinksView | Unavailable;
   /** Ids carried by more than one note, with the vault paths of each. */
   duplicateIds(): Array<{ id: string; paths: string[] }>;
+  /**
+   * A client read the concept at a vault path in full. Counted, at most hourly per concept, in the
+   * bundle's device-local access file while the vault tracks access; otherwise nothing happens. Never
+   * writes a note. A search hit or a line in a listing is not a read.
+   */
+  noteAccess(path: string): void;
+  /** How access tracking stands for these bundles. */
+  accessStatus(bundles: string[]): AccessView;
 
   // --- writes (plan, Phase 2). Offered only while the vault's "Allow writes" setting is on. ---
   // Every write: is refused while its note is open with unsaved edits or is the active editor;

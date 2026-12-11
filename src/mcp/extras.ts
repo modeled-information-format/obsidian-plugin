@@ -121,6 +121,7 @@ export function registerExtras(server: McpServer, host: McpHost): void {
       if ("ambiguous" in r) throw new ResourceNotFoundError(href, `${href} is carried by more than one note: ${r.ambiguous.join("; ")}. Read one by its path with ${TOOL_NAMES[1]}.`);
       if (!("concept" in r)) throw new ResourceNotFoundError(href, `No concept ${href} in this vault. Find concepts with ${TOOL_NAMES[0]} or ${TOOL_NAMES[3]}.`);
       const c = r.concept;
+      host.noteAccess(c.path);
       const text = [`# ${c.title}`, `${c.id} · ${c.path}${c.type ? ` · ${c.type}` : ""}${c.namespace ? ` · ${c.namespace}` : ""}${c.entity_type ? ` · ${c.entity_type}` : ""}`, weighingLine(c.weighing), countsLine(countEdges(host.edges(c.path))), c.body.trim()].join("\n\n");
       return { contents: [{ uri: href, mimeType: "text/markdown", text }] };
     },

@@ -73,7 +73,11 @@ export {
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
 export { semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
 export { applyEdit, checkInput, FORM_KEYS, SECTIONS, topLevelModel, type Checked, type FieldKind, type FieldModel } from "./form";
-export { DEFAULT_THRESHOLDS, durationMs, freshness, temporalDiagnostics, toIsoDuration, urgency, type Freshness, type FreshnessState, type Thresholds } from "./temporal";
+export { DEFAULT_THRESHOLDS, durationMs, freshness, LOCAL_ACCESS_FIELD, parseTime, temporalDiagnostics, toIsoDuration, urgency, type Freshness, type FreshnessState, type LocalAccess, type Thresholds } from "./temporal";
+export {
+  ACCESS_FILE, ACCESS_THROTTLE_MS, accessCleanLines, accessFields, accessKey, foldAccess, laterOf, parseAccess, recordAccess, serializeAccess, stripAccessFields,
+  type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
+} from "./access";
 export {
   adoptCitations, authorText, bodyCitations, citationAuthors, citationDiagnostics, citationMirrorDiagnostics, CITATION_ROLES, CITATION_TYPES,
   hasCitationSection, moveNoteToBody, syncCitations, type BodyCitation,

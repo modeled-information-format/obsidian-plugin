@@ -476,6 +476,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         relationship_counts: countsSchema,
         /** Other concepts that carry the title or code asked for and are expired or not yet valid at the time asked about. */
         set_aside: z.array(z.string()).optional(),
+        /** Reads counted on this device before this one; kept outside the note. */
+        local_access: z.object({ count: z.number(), last: z.string() }).optional(),
         headings: z.array(z.string()),
         section: z.string().optional(),
         text: z.string().optional(),
@@ -489,6 +491,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       if (typeof at === "string") return fail(at);
       const c = resolveOrFail(host, args.concept, at);
       if ("content" in c) return c;
+      // The concept was weighed first: its own reading does not make it fresher in the answer it gets.
+      host.noteAccess(c.path);
       const headings = headingsOf(c.body);
       const counts = countEdges(host.edges(c.path));
       let text: string | undefined;
@@ -532,6 +536,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         weighing: c.weighing,
         relationship_counts: counts,
         ...(c.set_aside?.length ? { set_aside: c.set_aside } : {}),
+        ...(c.local_access ? { local_access: c.local_access } : {}),
         headings,
         ...(args.section === undefined ? {} : { section: args.section }),
         ...(text === undefined ? {} : { text }),
@@ -545,6 +550,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         countsLine(counts),
         c.set_aside?.length ? `${c.set_aside.length} other concept(s) carry this title or code and are expired or not yet valid at the time asked about, so this one was taken as meant: ${c.set_aside.join(", ")}. Pass as_of to ask about an earlier date, or a path to read one of them.` : "",
         ...sourceLines,
+        c.local_access ? `Local to this device: read ${c.local_access.count} time(s) before now, last at ${c.local_access.last}. This is kept outside the note and is not part of the concept.` : "",
         c.id ? "" : "This note has no valid id, so it can only be addressed by its path.",
         args.include_frontmatter ? `Frontmatter:\n${JSON.stringify(c.frontmatter, null, 2)}` : "",
         text === undefined ? (headings.length ? `Headings: ${headings.map((h) => `"${h}"`).join(", ")}.` : "") : text,

@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-07T05:30:00Z
+modified: 2026-12-11T22:24:40Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -67,7 +67,8 @@ diataxis_type: reference
 | Notes whose frontmatter stays open | `frontmatterKeptOpen` | none | Concepts that are never folded, whatever the setting above says. Set with the command **Keep this note's frontmatter open**; follows a note when it is renamed |
 | Ignore expired (bundle report) | `reportIgnoreExpired` | off | Leave the warnings of expired concepts out of the bundle report; their errors still count. Set with the checkbox in the report |
 | Check figures and dates against linked concepts | `claimDiagnostics` | off | Report `claim-figure-unstated` and `claim-date-unstated`: a line that links a concept and states a figure or date that concept does not state. Off by default, because a link is often a cross-reference and not a source. The MCP tool `mif_vault_check_claims` runs the same check on request whatever this is set to |
-| Track access | `accessTracking` | off | Update `accessCount` / `lastAccessed` on open, at most hourly per note |
+| Track access | `accessTracking` | off | Count how often and how lately each concept is read: when you open it in Obsidian, and when an MCP client reads it with `mif_vault_get_concept` or as a resource. A search hit or a listing is not a read. At most one read an hour is counted per concept. The counts are kept on this device in each bundle's `.mif/local/access.json`, in a folder git ignores; no note is written. Off records nothing and creates nothing. See [Files the plugin writes](files.md) |
+| Access keeps concepts fresh | `accessReinforcesFreshness` | on | A concept with a decay model decays from the last read recorded on this device, as it does from `temporal.lastAccessed` in the note; the later of the two counts. Off: recorded reads never change freshness. `temporal.lastAccessed` already in a note is read either way |
 | JSON-LD export folder | `exportFolder` | `dist/jsonld` | Where JSON-LD exports go |
 | mif-cli path (desktop) | `mifCliPath` | empty (search) | Absolute path to mif-rs's `mif-cli` (0.13.0 or later), used as given. Empty: the first `mif-cli` found on `PATH`, then in `~/.cargo/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` (Windows: `mif-cli.exe` on `PATH`, then `~\.cargo\bin`); relative `PATH` entries are skipped. **Test** runs it and shows which binary |
 | Background ingest | `backgroundIngest` | off | Desktop, with mif-cli and an existing vector store: ingest a concept a few seconds after it is added or changed, and catch up on everything new or changed when Obsidian starts. Updates the store only; never writes a note and never starts a store |

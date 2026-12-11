@@ -328,12 +328,26 @@ export class MifSettingTab extends PluginSettingTab {
         },
         {
           name: "Track access",
-          desc: "When you open a concept, update temporal.accessCount and lastAccessed (at most hourly per note). Off by default because it writes on read.",
+          desc: "Count how often and how lately each concept is read: when you open it, and when an MCP client reads it. At most once an hour per concept. The counts are kept on this device in each bundle's .mif/local/access.json, which git ignores; no note is written. Off records nothing.",
           render: (setting) => {
             setting.addToggle((t) =>
               t.setValue(s.accessTracking).onChange(async (v) => {
                 s.accessTracking = v;
                 await this.plugin.saveSettings();
+              }),
+            );
+          },
+        },
+        {
+          name: "Access keeps concepts fresh",
+          desc: "A concept with a decay model decays from the last time it was read on this device, as it does from temporal.lastAccessed in the note. Off, recorded reads never change freshness. Fields already in a note are read either way.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.accessReinforcesFreshness).onChange(async (v) => {
+                s.accessReinforcesFreshness = v;
+                await this.plugin.saveSettings();
+                // Freshness is computed from the setting: analyse again so that every view and diagnostic agrees.
+                await this.plugin.manager.scanAll();
               }),
             );
           },

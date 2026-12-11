@@ -55,7 +55,7 @@ describe("settings tab", () => {
     const declared = defs().flatMap((d) => (d.type === "group" ? [...(d.heading ? [{ name: d.heading, desc: "", heading: true }] : []), ...d.items!.map((i) => ({ name: i.name, desc: i.desc, heading: false }))] : []));
     (t as unknown as { draw(): void }).draw();
     expect(made).toEqual(declared);
-    expect(declared.filter((d) => !d.heading)).toHaveLength(32);
+    expect(declared.filter((d) => !d.heading)).toHaveLength(33);
   });
 
   it("gives every row a name of its own and a description, so that a search can find it", async () => {

@@ -3,7 +3,9 @@
 //   - exponential uses a true half-life, 0.5^(t/halfLife) (the field's name
 //     and mnemonic's decay.py), not §9.2's e^(-t/halfLife);
 //   - t runs from the latest of decay.lastReinforced, temporal.lastAccessed,
-//     temporal.recordedAt, created (reinforcement resets it, §9.3);
+//     temporal.recordedAt, created (reinforcement resets it, §9.3); a caller
+//     may add the time the concept was last read on this device, which is
+//     kept outside the note and counts as an access like lastAccessed;
 //   - linear and step use ttl, as §9.2 says;
 //   - validUntil in the past, or ttl elapsed since recordedAt, is "expired"
 //     whatever the strength; validFrom in the future is "not yet valid".
@@ -56,7 +58,8 @@ export function durationMs(d: unknown): number | null {
   return ((y! * 365 + mo! * 30 + w! * 7 + dd!) * 24 * 3600 + h! * 3600 + mi! * 60 + s!) * 1000;
 }
 
-const parseTime = (v: unknown): number | null => {
+/** An instant as MIF writes it, in ms; a time without a zone is read as UTC. Null when it is not a time. */
+export const parseTime = (v: unknown): number | null => {
   if (typeof v !== "string" || !v) return null;
   const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(v) || !v.includes("T") ? v : `${v}Z`);
   return Number.isNaN(t) ? null : t;
@@ -78,7 +81,15 @@ export function decayStrength(model: Freshness["model"], ageMs: number, halfLife
   }
 }
 
-export function freshness(fm: Frontmatter, now: Date = new Date(), thresholds: Thresholds = DEFAULT_THRESHOLDS): Freshness {
+/** Access known from outside the note: when the concept was last read on this device. */
+export interface LocalAccess {
+  lastAccessed?: string;
+}
+
+/** The name `since.field` carries when decay runs from an access recorded outside the note. */
+export const LOCAL_ACCESS_FIELD = "access on this device";
+
+export function freshness(fm: Frontmatter, now: Date = new Date(), thresholds: Thresholds = DEFAULT_THRESHOLDS, local: LocalAccess = {}): Freshness {
   const temporal = (fm.temporal && typeof fm.temporal === "object" ? fm.temporal : {}) as Record<string, unknown>;
   const decay = (temporal.decay && typeof temporal.decay === "object" ? temporal.decay : {}) as Record<string, unknown>;
   const problems: string[] = [];
@@ -106,6 +117,7 @@ export function freshness(fm: Frontmatter, now: Date = new Date(), thresholds: T
   const candidates: Array<[string, unknown]> = [
     ["temporal.decay.lastReinforced", decay.lastReinforced],
     ["temporal.lastAccessed", temporal.lastAccessed],
+    [LOCAL_ACCESS_FIELD, local.lastAccessed],
     ["temporal.recordedAt", temporal.recordedAt],
     ["created", fm.created],
   ];
@@ -171,8 +183,8 @@ export function toIsoDuration(v: unknown): string | undefined {
 const SUPERSEDE: Fix = { label: "Supersede with a new concept", transform: "supersede" };
 
 /** Advisory freshness diagnostics for one concept at `now`, each with ways to resolve it. */
-export function temporalDiagnostics(fm: Frontmatter, now: Date = new Date(), thresholds: Thresholds = DEFAULT_THRESHOLDS): Diagnostic[] {
-  const f = freshness(fm, now, thresholds);
+export function temporalDiagnostics(fm: Frontmatter, now: Date = new Date(), thresholds: Thresholds = DEFAULT_THRESHOLDS, local: LocalAccess = {}): Diagnostic[] {
+  const f = freshness(fm, now, thresholds, local);
   const out: Diagnostic[] = [];
   const stamp = iso(now.getTime());
   const temporal = (fm.temporal && typeof fm.temporal === "object" ? fm.temporal : {}) as Record<string, unknown>;

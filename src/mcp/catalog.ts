@@ -280,7 +280,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       title: "Get the state of the vault's graph and vector store",
       description:
         "Report on this vault's MIF memory as a whole. report \"graph\": how many concepts, relationships and entities there are, by type, " +
-        "how many concepts have no typed relationship, how many relationship targets do not resolve, and how fresh and trusted the concepts are. " +
+        "how many concepts have no typed relationship, how many relationship targets do not resolve, how fresh and trusted the concepts are, and whether this device tracks access and where it keeps that. " +
         "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused. " +
         "report \"links\": the generic relates-to links against the typed relationships the ontology offers: which of them the linking document itself states as a typed relationship (safe to type, each listed with the sentence that states it), and how many merely have a type on offer for their pair of entity types (a person must judge those; a type existing is not a statement). " +
         "report \"gaps\": pairs of similar concepts with no typed relationship, and typed relationships whose two ends are unalike; it compares every concept of a bundle, so pass scope to report on one kind of concept (an entity type, a namespace, a folder). It reports progress, and a client that declares the Tasks extension gets it as a task to poll. " +
@@ -323,6 +323,12 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             duplicate_ids: z.array(z.object({ id: z.string(), paths: z.array(z.string()) })),
             /** Concepts an MCP client wrote or edited that the user has not reviewed since. */
             awaiting_review: z.number(),
+            /** Access tracking on this device: reads are counted in each bundle's local file, never in a note. */
+            access: z.object({
+              tracking: z.boolean(),
+              reinforces_freshness: z.boolean(),
+              bundles: z.array(z.object({ bundle: z.string(), file: z.string(), concepts: z.number(), problem: z.string().optional() })),
+            }),
           })
           .optional(),
         stores: z
@@ -419,7 +425,9 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             .map((o) => ({ id: o.id, version: o.version, uri: o.uri, ...(o.published_at ? { published_at: o.published_at } : {}), address: o.address, ...(o.address_note ? { address_note: o.address_note } : {}) })),
           duplicate_ids: host.duplicateIds().filter((d) => d.paths.some((p) => concepts.some((c) => c.path === p))),
           awaiting_review: host.reviewQueue().filter((r) => concepts.some((c) => c.path === r.path)).length,
+          access: host.accessStatus(targets),
         };
+        const { access } = graph;
         const text = [
           `${graph.concepts} concept(s) in ${targets.length} bundle(s), ${graph.relationships} typed relationship(s), ${graph.entities} entit${graph.entities === 1 ? "y" : "ies"}.`,
           `Concept types: ${tallyLine(graph.by_type)}.`,
@@ -433,6 +441,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           graph.duplicate_ids.length
             ? `${graph.duplicate_ids.length} id(s) are carried by more than one note, so those notes cannot be told apart by id; address them by path:\n${graph.duplicate_ids.map((d) => `  - ${d.id}: ${d.paths.join(", ")}`).join("\n")}`
             : "No id is carried by more than one note.",
+          `Access tracking is ${access.tracking ? "on" : "off"} on this device${access.tracking ? `: reading a concept with ${TOOL_NAMES[1]} or as a resource is counted, at most hourly per concept, in a local file beside the bundle; no note is written` : ": reading a concept records nothing"}. ${access.reinforces_freshness ? "A recorded read counts towards a concept's freshness, as temporal.lastAccessed in a note does." : "Recorded reads do not count towards freshness."}\n${access.bundles.map((b) => `  - bundle "${b.bundle}": ${b.problem ?? `${b.concepts} concept(s) have access data in ${b.file}`}`).join("\n")}`,
           `List the concepts behind any of these with ${TOOL_NAMES[3]}, for example freshness: ["stale"] or relationship: { min: 0, max: 0 }.`,
         ]
           .filter(Boolean)

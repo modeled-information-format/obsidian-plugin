@@ -20,8 +20,10 @@ export interface MifSettings {
   freshThreshold: number;
   /** Decay strength at or above which a concept is "ageing" (else "stale"). */
   ageingThreshold: number;
-  /** Write accessCount / lastAccessed when a concept is opened (writes on read). */
+  /** Count how often and how lately each concept is read, in the bundle's .mif/local/access.json on this device. Never writes a note. */
   accessTracking: boolean;
+  /** Let the last read recorded on this device count towards a concept's freshness, as `temporal.lastAccessed` in a note does. */
+  accessReinforcesFreshness: boolean;
   /** Freshness dots in the file explorer (uses an undocumented Obsidian API). */
   explorerBadges: boolean;
   /** The bundle report leaves out the warnings of expired concepts (never their errors). */
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   freshThreshold: 0.75,
   ageingThreshold: 0.5,
   accessTracking: false,
+  accessReinforcesFreshness: true,
   explorerBadges: true,
   reportIgnoreExpired: false,
   claimDiagnostics: false,

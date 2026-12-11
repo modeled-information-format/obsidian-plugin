@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-07T03:49:59Z
+modified: 2026-12-11T22:24:40Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -119,8 +119,9 @@ there. They read the ontology chain of the active note's bundle.
 | Command | What it does |
 |---|---|
 | Download all ontologies from the spec catalog | Download and verify every ontology from mif-spec.dev |
-| Reload bundle configuration | Re-read `.mif/config.yaml`, ontologies, and entities |
+| Reload bundle configuration | Re-read `.mif/config.yaml`, ontologies, entities, and each bundle's access file |
 | Rescan all bundles | Re-read every note (the bundle report's **Rescan**) |
+| Remove access fields from notes | Take `temporal.accessCount` and `temporal.lastAccessed` out of every concept that carries them, after saying how many and asking. With **Track access** on, each note's values are first merged into the bundle's `.mif/local/access.json` (the larger count, the later time); with it off they are not kept. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged |
 
 ## mif-cli (desktop, when mif-cli 0.13.0 or later is found)
 

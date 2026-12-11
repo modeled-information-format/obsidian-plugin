@@ -339,6 +339,14 @@ export class ReportView extends ItemView {
         this.summaryEl.createEl("p", { cls: "mif-error-text", text: issue });
       }
     }
+    for (const root of this.host.manager.bundleRoots()) {
+      const access = this.host.manager.accessStatus(root);
+      const where = `${access.concepts} concept${access.concepts === 1 ? " has" : "s have"} access data in ${access.file}`;
+      this.summaryEl.createEl("p", {
+        cls: access.problem ? "mif-error-text" : "mif-muted",
+        text: access.problem ?? `Access tracking is ${access.tracking ? "on" : "off"} on this device; ${where}${access.reinforcesFreshness ? ", and it counts towards freshness" : ", and it does not count towards freshness"}. No note is written.`,
+      });
+    }
 
     void this.renderStore();
 

@@ -7,6 +7,9 @@ import { Events, MarkdownView, Notice, TFile, TFolder, Vault, type App, type TAb
 
 import {
   scalarText,
+  accessFields,
+  accessKey,
+  stripAccessFields,
   conceptPath,
   styledTarget,
   supersedingConceptText,
@@ -59,12 +62,16 @@ import {
   semanticDiagnostics,
   freshness,
   temporalDiagnostics,
+  type AccessCleanRow,
+  type AccessEntry,
   type Freshness,
+  type LocalAccess,
   type Corpus,
   type EntityRecord,
   type OntologyDef,
   type SemanticReport,
 } from "./engine";
+import { AccessStore, type AccessSummary } from "./accessStore";
 import { TitleModal } from "./modals";
 import type { OntologyStore } from "./ontologyStore";
 import type { MifSettings } from "./settings";
@@ -179,8 +186,12 @@ export class MifManager extends Events {
   private indexTimer = 0;
   private renameBatch?: RenameBatch;
 
+  /** What this device knows of how often and how lately each concept was read; kept beside the bundle, never in a note. */
+  readonly access: AccessStore;
+
   constructor(private readonly app: App, private settings: () => MifSettings, readonly store?: OntologyStore) {
     super();
+    this.access = new AccessStore(() => this.app.vault.adapter, (event, detail) => this.debug(event, detail));
   }
 
   /** Developer log, only with Developer commands on. Written outside the vault index. */
@@ -266,6 +277,7 @@ export class MifManager extends Events {
       next.set(root, info);
     }
     this.bundles = next;
+    await this.access.load([...next.keys()]);
   }
 
   /**
@@ -380,27 +392,125 @@ export class MifManager extends Events {
 
   /** Live freshness of a concept (spec §9), or undefined for non-concepts. */
   freshnessOf(path: string, now = new Date()): Freshness | undefined {
-    const fm = this.files.get(path)?.analysis.frontmatter;
-    return fm && this.files.get(path)?.analysis.isConcept ? freshness(fm, now, this.thresholds()) : undefined;
+    const state = this.files.get(path);
+    const fm = state?.analysis.frontmatter;
+    return fm && state.analysis.isConcept ? freshness(fm, now, this.thresholds(), this.reinforcement(state.root, fm.id)) : undefined;
   }
 
-  private lastTracked = new Map<string, number>();
+  /**
+   * What the access file adds to a concept's freshness: when it was last read
+   * on this device, while "Access keeps concepts fresh" is on. Every place
+   * that computes freshness, decay or a temporal diagnostic takes it from here.
+   */
+  private reinforcement(root: string, id: unknown): LocalAccess {
+    if (!this.settings().accessReinforcesFreshness) return {};
+    const key = accessKey(id);
+    const last = key ? this.access.entry(root, key)?.last : undefined;
+    return last ? { lastAccessed: last } : {};
+  }
 
-  /** Opt-in access tracking: bump accessCount / lastAccessed, at most hourly per note. */
-  async trackAccess(file: TFile): Promise<void> {
-    if (!this.settings().accessTracking) return;
-    const a = this.files.get(file.path);
-    if (!a?.analysis.isConcept || !a.analysis.frontmatter?.id) return;
-    const last = this.lastTracked.get(file.path) ?? 0;
-    if (Date.now() - last < 3_600_000) return;
-    this.lastTracked.set(file.path, Date.now());
-    const temporal = (a.analysis.frontmatter.temporal && typeof a.analysis.frontmatter.temporal === "object" ? a.analysis.frontmatter.temporal : {}) as Record<string, unknown>;
-    const count = typeof temporal.accessCount === "number" ? temporal.accessCount : 0;
-    await this.write(file, (text) => {
-      const once = applyEdit(text, ["temporal", "accessCount"], count + 1);
-      return applyEdit(once, ["temporal", "lastAccessed"], isoSeconds(new Date()));
-    });
-    await this.analyzeFile(file);
+  /** How often and how lately the concept at a vault path was read on this device, when that is recorded. */
+  accessOf(path: string): AccessEntry | undefined {
+    const state = this.files.get(path);
+    const key = state?.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
+    return key ? this.access.entry(state!.root, key) : undefined;
+  }
+
+  /** Whether access is tracked, whether it counts towards freshness, and where a bundle keeps it. */
+  accessStatus(root: string): AccessSummary & { tracking: boolean; reinforcesFreshness: boolean } {
+    const s = this.settings();
+    return { tracking: s.accessTracking, reinforcesFreshness: s.accessReinforcesFreshness, ...this.access.summary(root) };
+  }
+
+  /**
+   * Opt-in access tracking: count one read of the concept at a vault path, at
+   * most hourly per concept. The count goes to the bundle's access file,
+   * written in batches; the note is never written. True when it was counted.
+   */
+  noteAccess(path: string, now = new Date()): boolean {
+    if (!this.settings().accessTracking) return false;
+    const state = this.files.get(path);
+    const key = state?.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
+    if (!state || !key || !this.access.record(state.root, key, now)) return false;
+    if (this.settings().accessReinforcesFreshness) void this.refreshAfterAccess(path);
+    return true;
+  }
+
+  /** A read that counts towards freshness moved the concept's strength: analyse it again and tell the views. */
+  private async refreshAfterAccess(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) await this.analyzeFile(file, { quiet: true });
+    this.trigger("changed", null);
+  }
+
+  /** Concepts whose frontmatter carries `temporal.accessCount` or `temporal.lastAccessed`, by vault path. */
+  withAccessFields(): string[] {
+    return [...this.files].filter(([, s]) => s.analysis.isConcept && accessFields(s.analysis.frontmatter)).map(([p]) => p).sort();
+  }
+
+  /**
+   * Take `temporal.accessCount` and `temporal.lastAccessed` out of every
+   * concept that carries them. While access is tracked, each note's values
+   * are merged into the bundle's access file first (the larger count, the
+   * later time) and that file is written before any note is changed; with
+   * tracking off they are not kept. A note that is being edited is skipped.
+   * Returns what was done with every concept, by path.
+   */
+  async removeAccessFields(): Promise<AccessCleanRow[]> {
+    const keep = this.settings().accessTracking;
+    const rows: AccessCleanRow[] = [];
+    const todo: TFile[] = [];
+    for (const [path, state] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!state.analysis.isConcept) continue;
+      const fields = accessFields(state.analysis.frontmatter);
+      if (!fields) {
+        rows.push({ path, result: "unchanged" });
+        continue;
+      }
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) {
+        rows.push({ path, result: "skipped", detail: "the file is gone" });
+        continue;
+      }
+      if (await this.isBeingEdited(file)) {
+        rows.push({ path, result: "skipped", detail: "the note is open for editing; leave it and run the command again" });
+        continue;
+      }
+      const key = accessKey(state.analysis.frontmatter?.id);
+      if (keep && key) this.access.fold(state.root, key, fields);
+      todo.push(file);
+    }
+    // On disk before the first note loses its fields.
+    if (keep) await this.access.flush();
+    for (const file of todo) {
+      const state = this.files.get(file.path);
+      let removed: { count?: number; last?: string } | undefined;
+      let ok: boolean;
+      try {
+        ok = await this.write(file, (text) => {
+          const out = stripAccessFields(text);
+          removed = out.removed;
+          return out.text;
+        }, { background: true });
+      } catch (err) {
+        rows.push({ path: file.path, result: "skipped", detail: (err as Error).message });
+        continue;
+      }
+      if (!ok) {
+        rows.push({ path: file.path, result: "skipped", detail: "the note could not be written without changing other values, or changed while it was being saved" });
+        continue;
+      }
+      // The note may have changed since it was read: what was actually removed is what is kept.
+      const key = accessKey(state?.analysis.frontmatter?.id);
+      if (keep && key && state && removed) this.access.fold(state.root, key, removed);
+      const what = [removed?.count === undefined ? "" : `accessCount ${removed.count}`, removed?.last === undefined ? "" : `lastAccessed ${removed.last}`].filter(Boolean).join(", ");
+      rows.push(removed ? { path: file.path, result: "removed", ...(what ? { detail: what } : {}) } : { path: file.path, result: "unchanged" });
+      await this.analyzeFile(file, { quiet: true });
+    }
+    if (keep) await this.access.flush();
+    this.debug("remove-access-fields", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length, kept: keep });
+    this.rebuildIndexes();
+    return rows.sort((a, b) => a.path.localeCompare(b.path));
   }
 
   semantic(path: string): SemanticReport | undefined {
@@ -490,7 +600,7 @@ export class MifManager extends Events {
         ...state.analysis.diagnostics,
         ...(this.bundleDiags.get(path) ?? []),
         ...(state.semantic?.diagnostics ?? []),
-        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds()) : []),
+        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds(), this.reinforcement(state.root, state.analysis.frontmatter.id)) : []),
       ],
       path,
       root: state.root,
@@ -531,7 +641,7 @@ export class MifManager extends Events {
     const text = await this.app.vault.cachedRead(file);
     let analysis: Analysis;
     try {
-      analysis = analyze(text, { namespaces: this.bundles.get(root)?.namespaces });
+      analysis = analyze(text, { namespaces: this.bundles.get(root)?.namespaces, localLastAccessed: (id) => this.reinforcement(root, id).lastAccessed });
     } catch (err) {
       // One file must never stop the scan; surface the failure on that file.
       console.error(`MIF: analysis failed for ${file.path}`, err);
@@ -1183,6 +1293,8 @@ export class MifManager extends Events {
   }
 
   dispose(): void {
+    // Reads counted but not yet written go to the access file now.
+    void this.access.dispose();
     for (const t of this.stampTimers.values()) window.clearTimeout(t);
     this.stampTimers.clear();
     window.clearTimeout(this.indexTimer);

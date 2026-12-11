@@ -3,7 +3,7 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -245,7 +245,8 @@ export default class MifPlugin extends Plugin {
     this.registerEvent(workspace.on("file-open", (file) => {
       this.refreshStatus();
       this.scheduleFold();
-      if (file) void this.manager.trackAccess(file);
+      // Counted in the bundle's access file while access is tracked; the note is not written.
+      if (file) this.manager.noteAccess(file.path);
       void this.manager.flushPendingStamps();
     }));
     // An edited note is stamped once you have left it (see MifManager.scheduleStamp).
@@ -688,6 +689,7 @@ export default class MifPlugin extends Plugin {
         new Notice(`MIF: rescanned ${n} note${n === 1 ? "" : "s"}.`);
       },
     });
+    this.addCommand({ id: "remove-access-fields", name: "Remove access fields from notes", callback: () => this.removeAccessFields() });
     this.addCommand({
       id: "supersede",
       name: "Supersede this concept with a new one",
@@ -1096,6 +1098,30 @@ export default class MifPlugin extends Plugin {
     ], "Prune", async () => {
       const removed = await this.cli.prune(root);
       new Notice(Array.isArray(removed) ? `MIF: pruned ${removed.length} document${removed.length === 1 ? "" : "s"} from the vector store.` : `MIF: ${problemText(removed)}`, 8000);
+    }).open();
+  }
+
+  /**
+   * Say what taking the access fields out of notes will do, and do it once confirmed. Access is kept in each
+   * bundle's access file now; the fields are left over from when it was written into notes, or come from another tool.
+   */
+  removeAccessFields(): void {
+    const paths = this.manager.withAccessFields();
+    if (!paths.length) {
+      new Notice("MIF: no concept carries temporal.accessCount or temporal.lastAccessed. There is nothing to remove.");
+      return;
+    }
+    const kept = this.settings.accessTracking;
+    new ConfirmModal(this.app, "Remove access fields from notes", [
+      `${paths.length} concept${paths.length === 1 ? " carries" : "s carry"} temporal.accessCount or temporal.lastAccessed in ${paths.length === 1 ? "its" : "their"} frontmatter. This removes those two fields from ${paths.length === 1 ? "it" : "each of them"} and changes nothing else in the note.`,
+      kept
+        ? "Access tracking is on, so each note's values are first merged into its bundle's .mif/local/access.json (the larger count and the later time), and nothing is lost."
+        : "Access tracking is off, so the values are not kept anywhere. To keep them, cancel, turn on Track access in the settings, and run this again.",
+      "A note that is open for editing is skipped. You get a report of every note when it is done.",
+      paths.slice(0, 8).join(", ") + (paths.length > 8 ? ", …" : ""),
+    ], "Remove", async () => {
+      const rows = await this.manager.removeAccessFields();
+      new ReportModal(this.app, "Access fields removed from notes", accessCleanLines(rows, kept)).open();
     }).open();
   }
 

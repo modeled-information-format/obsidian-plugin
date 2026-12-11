@@ -69,6 +69,8 @@ export interface AnalyzeOptions {
   now?: () => Date;
   /** UUID source for fixes; injectable for tests. */
   uuid?: () => string;
+  /** When the concept with this id was last read on this device, if that should count towards its freshness. */
+  localLastAccessed?: (id: unknown) => string | undefined;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -310,7 +312,7 @@ export function analyze(text: string, options: AnalyzeOptions = {}): Analysis {
     ...citationDiagnostics(frontmatter).map((d) => ({ ...d, line: locator.line(d.path) })),
     ...citationMirrorDiagnostics(frontmatter, rawBodyStart > 0 ? text.slice(rawBodyStart) : body).map((d) => ({ ...d, line: d.line === undefined ? undefined : bodyOffset + d.line })),
     ...provenanceDiagnostics(frontmatter).map((d) => ({ ...d, line: locator.line(d.path) })),
-    ...compressionDiagnostics(frontmatter, body, { now: now(), strength: freshness(frontmatter, now()).strength }).map((d) => ({ ...d, line: d.path.length ? locator.line(d.path) : 1 })),
+    ...compressionDiagnostics(frontmatter, body, { now: now(), strength: freshness(frontmatter, now(), undefined, { lastAccessed: options.localLastAccessed?.(frontmatter.id) }).strength }).map((d) => ({ ...d, line: d.path.length ? locator.line(d.path) : 1 })),
   ];
   // A path is covered when a field diagnostic reports it or one of its fixes writes it (a rename).
   const covered = new Set(

@@ -589,7 +589,9 @@ describe("the endpoint", () => {
       ontologies: [{ id: "gateway-ops", version: "1.0.0", uri: "urn:mif:ontology:gateway-ops", published_at: "https://example.test/ontologies/gateway-ops", address: "declared" }],
       duplicate_ids: [],
       awaiting_review: 1,
+      access: { tracking: false, reinforces_freshness: true, bundles: [{ bundle: "", file: ".mif/local/access.json", concepts: 0 }] },
     });
+    expect(textOf(graph)).toContain("Access tracking is off on this device: reading a concept records nothing.");
     expect(textOf(graph)).toContain("No id is carried by more than one note.");
     expect(textOf(graph)).toContain("4 concept(s) in 1 bundle(s), 4 typed relationship(s), 1 entity.");
     const store = await call("mif_vault_get_status", { report: "store", limit: 2 });
@@ -1053,6 +1055,78 @@ describe("the settings switch", () => {
     toggle.setValue(false); // the user's own click still counts
     expect(enabled).toBe(false);
     expect(handled).toBe(1);
+  });
+});
+
+describe("reading through the server while access is tracked", () => {
+  const LEDGER = `${JSON.stringify({ version: 1, entries: { "7b3c1e90-5a2f-4c8d-9e10-2f6a4b8c1d3e": { path: POLICY_PATH, hash: "abc", at: "2026-01-02T00:00:00.000Z" } } }, null, 1)}\n`;
+  const dot = { ".mif/ontologies/gateway-ops.ontology.yaml": ONTOLOGY, ".mif/vectors.db": "db", ".mif/ingest-ledger.json": LEDGER };
+  const ACCESS = ".mif/local/access.json";
+
+  it("counts a concept read in full, and not a search hit, a listing or a relationship", async () => {
+    const v = await vault({ settings: { accessTracking: true }, dot });
+    const noted = vi.spyOn(v.host, "noteAccess");
+    const c = await connect(v);
+    expect((await c.call("mif_vault_search_concepts", { query: "rate limits" })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_search_concepts", { similar_to: POLICY })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_list_concepts", {})).isError).toBeFalsy();
+    expect((await c.call("mif_vault_list_relationships", { concept: POLICY })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_get_status", {})).isError).toBeFalsy();
+    expect((await c.call("mif_vault_get_status", { report: "store" })).isError).toBeFalsy();
+    await c.client.listResources();
+    expect(noted).not.toHaveBeenCalled();
+    expect((await c.call("mif_vault_get_concept", { concept: "nothing by this name" })).isError).toBe(true);
+    expect(noted).not.toHaveBeenCalled();
+    const first = await c.call("mif_vault_get_concept", { concept: POLICY });
+    expect(noted.mock.calls).toEqual([[POLICY_PATH]]);
+    // Its own reading is not yet in the answer it gets.
+    expect(first.structuredContent!.local_access).toBeUndefined();
+    expect(textOf(first)).not.toContain("Local to this device");
+    await c.client.readResource({ uri: RUNBOOK });
+    expect(noted.mock.calls).toEqual([[POLICY_PATH], [RUNBOOK_PATH]]);
+    await c.close();
+  });
+
+  it("changes no note and no ledger, writes only the bundle's local access file, and says what it holds", async () => {
+    const v = await vault({ settings: { accessTracking: true }, dot });
+    const notes = Object.fromEntries(v.mem.texts);
+    const dots = Object.fromEntries(v.dotFiles);
+    const c = await connect(v);
+    await c.call("mif_vault_get_concept", { concept: POLICY });
+    await c.call("mif_vault_get_concept", { concept: POLICY, include_body: false });
+    await c.client.readResource({ uri: RUNBOOK });
+    await c.call("mif_vault_search_concepts", { query: "rate limits" });
+    await c.call("mif_vault_get_status", { report: "store" });
+    await v.manager.access.flush();
+    expect(Object.fromEntries(v.mem.texts)).toEqual(notes);
+    const now = Object.fromEntries(v.dotFiles);
+    expect(Object.keys(now).filter((p) => !(p in dots)).sort()).toEqual([".mif/local/.gitignore", ACCESS]);
+    for (const [path, text] of Object.entries(dots)) expect(now[path], path).toBe(text);
+    const held = JSON.parse(now[ACCESS]!) as { concepts: Record<string, { count: number; last: string }> };
+    expect(Object.keys(held.concepts).sort()).toEqual([POLICY, RUNBOOK].map((id) => id.replace("urn:mif:", "")).sort());
+    expect(held.concepts[POLICY.replace("urn:mif:", "")]!.count).toBe(1);
+
+    const again = await c.call("mif_vault_get_concept", { concept: POLICY });
+    expect(again.structuredContent!.local_access).toEqual(held.concepts[POLICY.replace("urn:mif:", "")]);
+    expect(textOf(again)).toContain("Local to this device: read 1 time(s) before now");
+    const graph = await c.call("mif_vault_get_status", {});
+    expect((graph.structuredContent!.graph as { access: unknown }).access).toEqual({ tracking: true, reinforces_freshness: true, bundles: [{ bundle: "", file: ACCESS, concepts: 2 }] });
+    expect(textOf(graph)).toContain("Access tracking is on on this device");
+    expect(textOf(graph)).toContain(`2 concept(s) have access data in ${ACCESS}`);
+    await c.close();
+  });
+
+  it("with tracking off records nothing and creates nothing", async () => {
+    const v = await vault({ dot });
+    const dots = Object.fromEntries(v.dotFiles);
+    const c = await connect(v);
+    await c.call("mif_vault_get_concept", { concept: POLICY });
+    await c.client.readResource({ uri: RUNBOOK });
+    await v.manager.access.flush();
+    v.manager.dispose();
+    expect(Object.fromEntries(v.dotFiles)).toEqual(dots);
+    expect((await c.call("mif_vault_get_concept", { concept: POLICY })).structuredContent!.local_access).toBeUndefined();
+    await c.close();
   });
 });
 

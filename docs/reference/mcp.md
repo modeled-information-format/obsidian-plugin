@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-07T13:20:17Z
+modified: 2026-12-11T22:24:40Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -25,6 +25,8 @@ relationships:
   target: ../how-to/mcp-server.md
 - type: relates-to
   target: settings.md
+- type: relates-to
+  target: files.md
 - type: relates-to
   target: ../adr/0002-mcp-server.md
 citations:
@@ -78,11 +80,11 @@ Always offered.
 | Tool | What it does | Main options |
 |---|---|---|
 | `mif_vault_search_concepts` | Finds concepts by meaning, or the concepts nearest to one. Needs `mif-cli` and an ingested bundle. | `query`, `similar_to`, `min_cosine`, `mode`, `entity_type`, `folder`, `bundle`, `include_expired`, `limit`, `offset` |
-| `mif_vault_get_concept` | Reads one concept by path, id, title, or a code in its title. | `include_body`, `section`, `max_chars`, `include` (citations, provenance, entities), `include_frontmatter`, `as_of` |
+| `mif_vault_get_concept` | Reads one concept by path, id, title, or a code in its title. Where the vault tracks access, states how often and how lately the concept was read on this device (`local_access`), and counts this read. | `include_body`, `section`, `max_chars`, `include` (citations, provenance, entities), `include_frontmatter`, `as_of` |
 | `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
 | `mif_vault_list_entities` | Lists the entities concepts refer to. | `type`, `name_contains`, `bundle`, `referenced_by`, `include_references`, `group_by_type` |
-| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review), `store` (vector store coverage), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
+| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (vector store coverage), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
@@ -164,6 +166,19 @@ A client that fills arguments from words typed after a command may split a
 topic of several words across them, or pass only the first. `recall` takes a
 filter that names nothing in the vault back into its topic, and every prompt
 that takes free text tells the model to use all of what was typed.
+
+## Reading and access tracking
+
+No read tool and no resource read writes a note, the ingest ledger, or any
+other file a vault keeps under version control. With **Track access** on,
+`mif_vault_get_concept` and reading a concept as a resource count as a read
+of that concept: at most one an hour per concept, kept in the bundle's
+`.mif/local/access.json` on this device. A search hit, a line in a listing,
+a relationship, and a status report are not reads. A concept is weighed
+before its own read is counted. With **Access keeps concepts fresh** on, a
+counted read resets the decay of a concept that has a decay model, as
+opening it in Obsidian does. With **Track access** off, nothing is recorded.
+[Files the plugin writes](files.md) lists every file and when it is written.
 
 ## Resources
 
@@ -256,4 +271,5 @@ on the request, with progress notifications.
 
 - relates-to [Give an AI agent your vault as memory over MCP](../how-to/mcp-server.md)
 - relates-to [Settings](settings.md)
+- relates-to [Files the plugin writes](files.md)
 - relates-to [ADR-0002: An MCP server in the plugin](../adr/0002-mcp-server.md)
