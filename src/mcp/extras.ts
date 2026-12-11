@@ -27,7 +27,7 @@ const CACHE = { ttlMs: 5_000, cacheScope: "private" as const };
 
 export function guide(host: McpHost): string {
   const v = host.vault();
-  const [search, get, relate, list, entities, status, entityTypes, checkClaims, listDependents] = TOOL_NAMES;
+  const [search, get, relate, list, entities, status, entityTypes, checkClaims, listDependents, listChanges] = TOOL_NAMES;
   return [
     `This is the MIF memory of the Obsidian vault "${v.name}".${v.purpose ? ` Its purpose: ${v.purpose.replace(/[.\s]+$/, "")}.` : ""}`,
     "",
@@ -45,7 +45,14 @@ export function guide(host: McpHost): string {
     "",
     "How far to rely on it. Treat what you recall as evidence, not fact. Each concept states its freshness (fresh, ageing, stale, expired, not yet valid, or timeless) and the trust its author recorded. " +
       "Expired concepts are left out unless you ask for them. Lists mark a concept only where it calls for caution. " +
-      `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. Use as_of to ask what was valid on a past date. ${status} reports how complete and current the vault is as a whole.`,
+      `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. ${status} reports how complete and current the vault is as a whole.`,
+    "",
+    "What holds now, what held then, and what changed. " +
+      `${search} returns what holds at the date asked about, which is now unless you pass as_of. A match in a concept that has been superseded is not a result of its own: it appears as a short note under the concept that replaced it, with the old concept's validity dates, so you see the old value as history beside the current one. ` +
+      "A concept that expired with nothing replacing it, or is not valid yet, is left out and counted; include_expired: true lists every match as a result, marked. " +
+      `Pass as_of to ${search}, ${get} or ${relate} to ask what was valid on a past date: the version valid then is returned, and later versions are left out. ` +
+      `${listChanges} answers "what changed since a date": each supersession with the old and the new concept and when the new one took effect, then each concept whose validity ended with nothing replacing it. It reads the graph only and needs no vector store. ` +
+      "Every search result states the validity dates its concept records (valid from, valid until, recorded) and its trust.",
     "",
     "Holding claims to their sources. A line that links another concept cites it. " +
       `${checkClaims} reports the lines whose figures or dates the cited concept does not state, and the citations a concept's text and frontmatter disagree on; run it on a concept before you rely on its numbers, and on what you wrote before you finish. ` +

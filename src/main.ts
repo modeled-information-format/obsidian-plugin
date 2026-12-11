@@ -854,10 +854,7 @@ export default class MifPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && !!this.manager.get(file.path)?.isConcept && !this.cli.unavailable();
-        if (ok && !checking) withCli(async () => {
-          const hits = await this.cli.similar(file);
-          new SearchModal(this.app, this.cli, this.manager.rootFor(file.path) ?? "", { title: `Similar to ${file.basename}`, hits }).open();
-        });
+        if (ok && !checking) new SearchModal(this.app, this.cli, this.manager.rootFor(file.path) ?? "", { title: `Similar to ${file.basename}`, load: (includeExpired) => this.cli.similarCurrent(file, { includeExpired }) }).open();
         return ok;
       },
     });

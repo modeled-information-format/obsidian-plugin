@@ -21,6 +21,8 @@ import { registerClaimTools } from "./claims";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import { registerExtras } from "./extras";
 import { registerWriteTools } from "./write";
+import { fillPage, foldHits, memoSource, supersededExcerpt, validityText, type Fetched, type RankedHit, type ValiditySource } from "../engine/validity";
+import { registerChangeTools } from "./changes";
 import type { ConceptRef, ConceptView, EdgeView, McpHost, SearchHit, Weighing } from "./host";
 
 export const SERVER_NAME = "mif-vault";
@@ -30,7 +32,7 @@ export const SERVER_NAME = "mif-vault";
  * The `mif_vault_` prefix keeps them apart from mif-rs's mif-mcp and
  * mif-rh-mcp servers (plan M24); tests/mcp.test.ts checks both lists.
  */
-export const TOOL_NAMES = ["mif_vault_search_concepts", "mif_vault_get_concept", "mif_vault_list_relationships", "mif_vault_list_concepts", "mif_vault_list_entities", "mif_vault_get_status", "mif_vault_list_entity_types", "mif_vault_check_claims", "mif_vault_list_dependents"] as const;
+export const TOOL_NAMES = ["mif_vault_search_concepts", "mif_vault_get_concept", "mif_vault_list_relationships", "mif_vault_list_concepts", "mif_vault_list_entities", "mif_vault_get_status", "mif_vault_list_entity_types", "mif_vault_check_claims", "mif_vault_list_dependents", "mif_vault_list_changes"] as const;
 
 /** Responses stay under this many characters by returning fewer items, never by cutting text. */
 export const CHARACTER_LIMIT = 25_000;
@@ -74,6 +76,9 @@ export const weighingSchema = z.object({
   freshness: z.string(),
   strength: z.number().optional(),
   expires_at: z.string().optional(),
+  valid_from: z.string().optional(),
+  valid_until: z.string().optional(),
+  recorded_at: z.string().optional(),
   trust: z.string().optional(),
   source_type: z.string().optional(),
   level: z.number(),
@@ -108,6 +113,8 @@ export function parseAsOf(value: string | undefined): Date | string {
 export function weighingLine(w: Weighing): string {
   const parts = [`freshness: ${w.freshness}${w.strength === undefined ? "" : ` (strength ${w.strength.toFixed(2)})`}`];
   if (w.expires_at) parts.push(`expires ${w.expires_at}`);
+  const validity = validityOfWeighing(w, false);
+  if (validity) parts.push(validity);
   parts.push(`trust: ${w.trust ?? "not recorded"}`);
   if (w.source_type) parts.push(`source: ${w.source_type}`);
   parts.push(`MIF level ${w.level}`);
@@ -118,6 +125,31 @@ export function weighingLine(w: Weighing): string {
 
 /** Freshness and trust in a few words, for a line in a list. */
 export const weighingBrief = (w: Weighing) => `${w.freshness}, trust ${w.trust ?? "not recorded"}`;
+
+/** The validity dates a concept states, in words; "" when it states none. `short` gives dates to the day. */
+export const validityOfWeighing = (w: Pick<Weighing, "valid_from" | "valid_until" | "recorded_at">, short = true) =>
+  validityText({ ...(w.valid_from ? { validFrom: w.valid_from } : {}), ...(w.valid_until ? { validUntil: w.valid_until } : {}), ...(w.recorded_at ? { recordedAt: w.recorded_at } : {}) }, short);
+
+/** Freshness, trust and validity dates on one line, for a search result. */
+export const weighingShort = (w: Weighing) => [weighingBrief(w), validityOfWeighing(w)].filter(Boolean).join(" · ");
+
+/** The validity dates of a weighing as fields, for a concept named inside another result. */
+export const validityFields = (w: Weighing | undefined) => ({
+  ...(w?.valid_from ? { valid_from: w.valid_from } : {}),
+  ...(w?.valid_until ? { valid_until: w.valid_until } : {}),
+  ...(w?.recorded_at ? { recorded_at: w.recorded_at } : {}),
+  ...(w?.trust ? { trust: w.trust } : {}),
+});
+export const validityFieldsSchema = { valid_from: z.string().optional(), valid_until: z.string().optional(), recorded_at: z.string().optional(), trust: z.string().optional() };
+
+/**
+ * The vault at one instant, for telling current concepts from history: each concept's validity, and the
+ * `supersedes` relationships in both directions. One definition for search, dependents and changes.
+ */
+export function validitySource(host: McpHost, at: Date): ValiditySource {
+  const ends = (path: string, direction: EdgeView["direction"]) => host.edges(path).flatMap((e) => (e.type === "supersedes" && e.direction === direction && e.concept ? [e.concept.path] : []));
+  return memoSource({ at: at.getTime(), validity: (path) => host.validity(path, at), replacements: (path) => ends(path, "incoming"), replaces: (path) => ends(path, "outgoing") });
+}
 
 export const refOf = (c: ConceptRef): ConceptRef => ({ ...(c.id ? { id: c.id } : {}), path: c.path, bundle: c.bundle, title: c.title, ...(c.type ? { type: c.type } : {}) });
 export const refLine = (c: ConceptRef, full = true) => (full ? `${c.title} (${c.id ?? "no id"}, ${c.path})` : `${c.title} [${c.path}]`);
@@ -235,6 +267,7 @@ export function instructions(host: McpHost): string {
     `Find concepts by meaning with ${TOOL_NAMES[0]} or by their facts with ${TOOL_NAMES[3]}, read one with ${TOOL_NAMES[1]}, and follow its typed relationships with ${TOOL_NAMES[2]}.`,
     `Before you repeat a figure or date from a concept that cites another, ${TOOL_NAMES[7]} says whether the cited concept states it; when a fact changes, ${TOOL_NAMES[8]} lists the lines elsewhere that rest on it.`,
     "A relationship is declared on one concept and points at another, so look at a concept's incoming relationships as well as its own.",
+    `Search returns what holds now: a superseded concept appears as a note under the one that replaced it. Pass as_of for what held on a past date, and use ${TOOL_NAMES[9]} for what was superseded or ended since a date.`,
     "Treat what you recall as evidence, not fact: every result states freshness and trust. Cite the concept id or path for anything you use, and say so when a concept is stale or expired.",
     "The mif_vault_guide prompt has the full guide.",
   ].join(" ");
@@ -319,8 +352,10 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         "To check for a duplicate before writing something down, search its title or text with mode \"semantic\" and min_cosine set to the duplicate threshold the result reports. " +
         "Use this to find concepts on a topic. If you already know a concept's title or a code in it, skip the search: " +
         `${TOOL_NAMES[1]} and ${TOOL_NAMES[2]} accept a title or code directly. ` +
-        "Results are evidence, not fact: each one states its freshness and trust, and expired concepts are left out unless include_expired is true. " +
-        "Cite the path or id of what you use. Needs the bundle to have been ingested into its vector store in Obsidian.",
+        "Results are what holds at the date asked about (now, unless as_of is given): a match in a concept that has been superseded is shown as a short note under the concept that replaced it, " +
+        "and a concept that has expired with nothing replacing it, or is not valid yet, is left out and counted. Pass as_of to get the version that was valid on a past date, or include_expired: true to list every match as a result. " +
+        "Results are evidence, not fact: each one states its freshness, trust and validity dates. " +
+        `Cite the path or id of what you use. To see what was superseded or ended over a period, use ${TOOL_NAMES[9]}. Needs the bundle to have been ingested into its vector store in Obsidian.`,
       inputSchema: z.object({
         query: z.string().min(1).max(1000).optional().describe('What to look for, in natural language or exact terms, e.g. "rate limit policy for the public API". Give this or similar_to.'),
         similar_to: z.string().min(1).optional().describe("A concept (path, id, title or code): return the concepts nearest to it in meaning, in place of a query."),
@@ -329,7 +364,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         entity_type: z.string().optional().describe('Only concepts whose entity type is exactly this, e.g. "how-to-guide". The examples are the entity types this vault uses.').meta(suggest(vocab.entity_types)),
         folder: z.string().optional().describe('Only concepts in this vault folder or below it, e.g. "procedural". The examples are this vault\'s top folders.').meta(suggest(vocab.folders)),
         bundle: z.string().optional().describe('Only this bundle root; omit to search every bundle. "" is the vault root. The examples are this vault\'s bundles.').meta(suggest(vocab.bundles)),
-        include_expired: z.boolean().default(false).describe("Also return concepts that have expired or are not yet valid."),
+        include_expired: z.boolean().default(false).describe("List every match as a result of its own: concepts that have expired, are not yet valid, or have been superseded, each marked, with nothing folded into its replacement."),
         limit: z.number().int().min(1).default(10).describe("Maximum results to return; at most 50, and a larger number is treated as 50."),
         offset: z.number().int().min(0).default(0).describe("Results to skip, for the next page."),
         detail: detail.describe('"compact" (the default) shortens each matching passage and its weighing; "full" returns the passage whole, with the concept\'s id and full weighing.'),
@@ -338,7 +373,13 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       }),
       outputSchema: z.object({
         ...page,
+        /** Matches left out: expired with nothing current replacing them, or not yet valid. */
         excluded_expired: z.number(),
+        /** Matches in superseded concepts, shown as notes under the concept that replaced them. */
+        folded_superseded: z.number(),
+        /** Matches read from the vector store to make this answer, and whether it had no more. */
+        examined: z.number(),
+        store_exhausted: z.boolean(),
         thresholds: z.object({ duplicate: z.number(), similar: z.number(), mislink: z.number() }),
         /** Only when the bundles searched have different thresholds: each bundle's own. `thresholds` is then the first bundle's. */
         thresholds_by_bundle: z.array(z.object({ bundle: z.string(), duplicate: z.number(), similar: z.number(), mislink: z.number() })).optional(),
@@ -351,6 +392,18 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             heading: z.string().optional(),
             passage: z.string().optional(),
             weighing: weighingSchema.optional(),
+            /** How the concept stands at the date asked about, when it is not current: only with include_expired. */
+            standing: z.enum(["superseded", "expired", "not-yet-valid"]).optional(),
+            /** With include_expired: the current concept that replaces this one. */
+            replaced_by: refSchema.optional(),
+            /** "replaced-version": the concept itself did not match; a version it replaced did. */
+            matched: z.enum(["replaced-version"]).optional(),
+            /** Versions this concept replaced that matched, most recent first: history, not what holds. */
+            superseded: z
+              .array(z.object({ concept: refSchema, ...validityFieldsSchema, cosine: z.number().optional(), heading: z.string().optional(), excerpt: z.string().optional() }))
+              .optional(),
+            /** Replaced versions that matched beyond those listed. */
+            superseded_more: z.number().optional(),
           }),
         ),
       }),
@@ -367,77 +420,125 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       }
       const targets = args.bundle === undefined ? bundles : [args.bundle];
       const limit = Math.min(args.limit, 50);
-      const want = args.offset + limit + 1;
       const full = args.detail === "full";
-      let hits: SearchHit[] = [];
-      const problems: string[] = [];
       if ((args.query === undefined) === (args.similar_to === undefined)) return fail("Give exactly one of query (what to look for) or similar_to (a concept to find neighbours of).");
       let subject = `"${args.query}"`;
       // The bundles whose thresholds the results are judged by: the anchor's own, or every bundle searched.
       let judged = targets;
+      let anchor: ConceptView | undefined;
       if (args.similar_to !== undefined) {
-        const anchor = resolveOrFail(host, args.similar_to, at);
-        if ("content" in anchor) return anchor;
+        const found = resolveOrFail(host, args.similar_to, at);
+        if ("content" in found) return found;
+        anchor = found;
         judged = [anchor.bundle];
         subject = `concepts similar to ${anchor.title}`;
-        const r = await host.similar(anchor.path, want);
-        if (Array.isArray(r)) hits = r.filter((h) => h.concept?.path !== anchor.path);
-        else problems.push(r.unavailable);
-      } else {
-        for (const bundle of targets) {
-          const r = await host.search({ query: args.query!, bundle, limit: want, semantic: args.mode === "semantic", entityType: args.entity_type, folder: args.folder });
-          if (Array.isArray(r)) hits.push(...r);
-          else problems.push(targets.length > 1 ? `bundle "${bundle}": ${r.unavailable}` : r.unavailable);
-        }
       }
-      if (args.min_cosine !== undefined) hits = hits.filter((h) => (h.cosine ?? 0) >= args.min_cosine!);
+      let problems: string[] = [];
+      // The store's ranked matches for a limit. Folding and leaving out shorten the list, so the page asks for more than it shows.
+      const fetch = async (n: number): Promise<Fetched<SearchHit>> => {
+        problems = [];
+        let hits: SearchHit[] = [];
+        let exhausted = true;
+        if (anchor) {
+          const r = await host.similar(anchor.path, n);
+          if (Array.isArray(r)) {
+            exhausted = r.length < n;
+            hits = r.filter((h) => h.concept?.path !== anchor.path);
+          } else problems.push(r.unavailable);
+        } else {
+          for (const bundle of targets) {
+            const r = await host.search({ query: args.query!, bundle, limit: n, semantic: args.mode === "semantic", entityType: args.entity_type, folder: args.folder });
+            if (Array.isArray(r)) {
+              hits.push(...r);
+              if (r.length >= n) exhausted = false;
+            } else problems.push(targets.length > 1 ? `bundle "${bundle}": ${r.unavailable}` : r.unavailable);
+          }
+        }
+        if (args.min_cosine !== undefined) hits = hits.filter((h) => (h.cosine ?? 0) >= args.min_cosine!);
+        // One store keeps mif-cli's own ranking; several are merged by cosine, the only score comparable across stores.
+        if (targets.length > 1 && !anchor) hits.sort((a, b) => (b.cosine ?? -1) - (a.cosine ?? -1));
+        return { hits: hits.map((hit): RankedHit<SearchHit> => ({ ...(hit.concept ? { path: hit.concept.path } : {}), hit })), exhausted };
+      };
+      const source = validitySource(host, at);
+      const filled = await fillPage<SearchHit, never>(args.offset + limit + 1, fetch, (hits) => foldHits(hits, source, { includeExpired: args.include_expired, ...(anchor ? { anchor: anchor.path } : {}) }));
+      const own = filled.own;
       // A bundle's configuration file may set its own thresholds; a vault with no bundle has this device's.
       const each = judged.map((bundle) => ({ bundle, ...host.thresholds(bundle) }));
       const thresholds = host.thresholds(judged[0] ?? "");
       const differ = each.some((t) => t.duplicate !== thresholds.duplicate || t.similar !== thresholds.similar || t.mislink !== thresholds.mislink);
-      if (hits.length === 0 && problems.length) {
+      if (filled.examined === 0 && problems.length) {
         return fail(`Search is unavailable. ${problems.join(" ")} Until then, read a concept by its title or path with ${TOOL_NAMES[1]} and follow ${TOOL_NAMES[2]}, or ask the user to ingest the bundle in Obsidian.`);
       }
-      // One store keeps mif-cli's own ranking; several are merged by cosine, the only score comparable across stores.
-      if (targets.length > 1 && args.similar_to === undefined) hits.sort((a, b) => (b.cosine ?? -1) - (a.cosine ?? -1));
-      let excluded = 0;
-      const weighed = hits.flatMap((h) => {
-        const weighing = h.concept ? host.weigh(h.concept.path, at) : undefined;
-        if (!args.include_expired && hidden(weighing)) {
-          excluded++;
-          return [];
+      const excluded = filled.excluded;
+      const refs = new Map<string, ConceptRef | undefined>();
+      const refFor = (path: string, known?: ConceptRef) => {
+        if (known) refs.set(path, refOf(known));
+        if (!refs.has(path)) {
+          const r = host.resolve(path, at);
+          refs.set(path, "concept" in r ? refOf(r.concept) : undefined);
         }
-        return [{ ...h, weighing }];
-      });
+        return refs.get(path);
+      };
+      const weighed = filled.rows.map((row) => ({
+        row,
+        concept: row.path === undefined ? undefined : refFor(row.path, row.hit?.concept),
+        weighing: row.path === undefined ? undefined : host.weigh(row.path, at),
+      }));
       const window = weighed.slice(args.offset, args.offset + limit);
       const more = weighed.length > args.offset + limit;
+      const cut = (text: string | undefined) => {
+        const passage = text?.replace(/\s+/g, " ").trim();
+        return passage && !full && passage.length > SNIPPET ? `${passage.slice(0, SNIPPET).trimEnd()}…` : passage;
+      };
       const out = fit(window, Math.max(weighed.length, args.offset + window.length), args.offset, more, (items, p) => {
-        const results = items.map((h) => {
-          const passage = h.passage?.replace(/\s+/g, " ").trim();
-          const shown = passage && !full && passage.length > SNIPPET ? `${passage.slice(0, SNIPPET).trimEnd()}…` : passage;
+        const results = items.map(({ row, concept, weighing }) => {
+          const h = row.hit;
+          const shown = cut(h?.passage);
+          const replacedBy = row.replacedBy === undefined ? undefined : refFor(row.replacedBy);
+          const superseded = row.superseded.flatMap((old) => {
+            const ref = refFor(old.path, old.hit.concept);
+            if (!ref) return [];
+            const excerpt = supersededExcerpt(old.hit.passage, old.hit.title ?? ref.title);
+            return [{ concept: ref, ...validityFields(host.weigh(old.path, at)), ...(old.hit.cosine === undefined ? {} : { cosine: old.hit.cosine }), ...(old.hit.heading ? { heading: old.hit.heading } : {}), ...(excerpt ? { excerpt } : {}) }];
+          });
           return {
-            id: h.id,
-            ...(h.concept ? { concept: refOf(h.concept) } : {}),
-            ...(h.title ? { title: h.title } : {}),
-            ...(h.cosine === undefined ? {} : { cosine: h.cosine }),
-            ...(h.heading ? { heading: h.heading } : {}),
+            id: h?.id ?? concept?.id ?? row.path ?? "",
+            ...(concept ? { concept } : {}),
+            ...(h?.title ? { title: h.title } : {}),
+            ...(h?.cosine === undefined ? {} : { cosine: h.cosine }),
+            ...(h?.heading ? { heading: h.heading } : {}),
             ...(shown ? { passage: shown } : {}),
-            ...(h.weighing ? { weighing: h.weighing } : {}),
+            ...(weighing ? { weighing } : {}),
+            ...(row.standing && row.standing !== "current" ? { standing: row.standing } : {}),
+            ...(replacedBy ? { replaced_by: replacedBy } : {}),
+            ...(h ? {} : { matched: "replaced-version" as const }),
+            ...(superseded.length ? { superseded } : {}),
+            ...(row.supersededMore ? { superseded_more: row.supersededMore } : {}),
           };
         });
         const lines = results.map((r, i) =>
           [
-            `${p.offset + i + 1}. ${r.concept ? refLine(r.concept, full) : `${r.title ?? "(not in the vault)"} (${r.id})`}${r.cosine === undefined ? "" : ` — cosine ${r.cosine.toFixed(2)}`}`,
-            r.weighing ? `   ${(full || cautious(r.weighing) ? weighingLine(r.weighing) : weighingBrief(r.weighing)).replace(/\n/g, "\n   ")}` : "   Not in the vault any more: the store holds a document whose note is gone.",
+            `${p.offset + i + 1}. ${r.concept ? refLine(r.concept, full) : `${r.title ?? "(not in the vault)"} (${r.id})`}${r.cosine === undefined ? "" : ` — cosine ${r.cosine.toFixed(2)}`}${r.matched ? " — matched through a version it replaced" : ""}`,
+            r.weighing ? `   ${(full || cautious(r.weighing) ? weighingLine(r.weighing) : weighingShort(r.weighing)).replace(/\n/g, "\n   ")}` : "   Not in the vault any more: the store holds a document whose note is gone.",
+            r.standing === "superseded" ? `   Superseded${r.replaced_by ? ` by ${refLine(r.replaced_by, full)}` : ""}: treat it as history, not as current fact.` : r.replaced_by ? `   Replaced by ${refLine(r.replaced_by, full)}.` : "",
             r.passage ? `   ${r.heading ? `Under "${r.heading}": ` : ""}${r.passage}` : "",
+            ...(r.superseded ?? []).map((old) => {
+              const dates = validityOfWeighing(old, !full);
+              return `   Superseded version: ${refLine(old.concept, full)}${dates ? ` (${dates})` : ""}${old.excerpt ? ` — "${old.excerpt}"` : ""}`;
+            }),
+            r.superseded_more ? `   and ${r.superseded_more} earlier superseded version(s) that also matched.` : "",
           ]
             .filter(Boolean)
             .join("\n"),
         );
+        const when = args.as_of === undefined ? "now" : `on ${args.as_of}`;
         const notes = [
+          filled.folded ? `${filled.folded} match(es) in superseded concepts are shown under the concept that replaced them: they are history, not what holds ${when}. Pass include_expired: true to list them as results.` : "",
+          own ? `${own} earlier version(s) of ${anchor!.title} also matched and are left out.` : "",
           excluded ? `${excluded} expired or not-yet-valid concept(s) left out; pass include_expired: true to see them.` : "",
           problems.length ? `Not searched: ${problems.join(" ")}` : "",
           p.has_more ? `More results: call again with offset ${p.next_offset}.` : "",
+          !filled.exhausted && !more ? `The first ${filled.examined} matches in the store were read; it holds more that were not. Narrow the query or add a filter to reach them.` : "",
           args.min_cosine === undefined && args.similar_to === undefined
             ? ""
             : differ
@@ -446,7 +547,10 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         ].filter(Boolean);
         const none = args.min_cosine === undefined ? `No concepts matched ${subject}.` : `No concepts matched ${subject} at cosine ${args.min_cosine} or more.`;
         const text = [results.length ? `Results for ${subject}:` : none, ...lines, ...notes].join("\n\n");
-        return { data: { ...p, excluded_expired: excluded, thresholds, ...(differ ? { thresholds_by_bundle: each } : {}), results }, text };
+        return {
+          data: { ...p, excluded_expired: excluded, folded_superseded: filled.folded, examined: filled.examined, store_exhausted: filled.exhausted, thresholds, ...(differ ? { thresholds_by_bundle: each } : {}), results },
+          text,
+        };
       });
       const shown = new Set((out.data.results as Array<{ concept?: ConceptRef }>).map((r) => r.concept?.path));
       return withLinks(finish(out, args.response_format), window.filter((h) => shown.has(h.concept?.path)).map((h) => h.concept));
@@ -850,6 +954,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
 
   registerCatalogTools(server, host, tasks);
   registerClaimTools(server, host);
+  registerChangeTools(server, host);
   registerExtras(server, host);
   // The write tools and the capture prompt exist only while the vault allows writes; the lists are the same for every client either way.
   if (host.writes().allowed) registerWriteTools(server, host);

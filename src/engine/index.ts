@@ -103,6 +103,10 @@ export {
   sameModel, serializeRegistry, snapshot, storeNameFor, updatedRecord, validStoreName, verificationLines,
   type BlockCleanResult, type BlockCleanRow, type BlockCounts, type BlockState, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexUpdate, type IndexVerification, type ModelCheck,
 } from "./index-registry";
+export {
+  changesBetween, currentVersion, FETCH_CAP, FETCH_FACTOR, fillPage, foldHits, isHistory, MAX_SUPERSEDED_NOTES, memoSource, standingOf, SUPERSEDED_EXCERPT, supersededExcerpt, validityOf, validityText,
+  type Change, type ChangeInput, type ConceptValidity, type Fetched, type FilledPage, type Folded, type RankedHit, type Standing, type ValidRow, type ValiditySource,
+} from "./validity";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,

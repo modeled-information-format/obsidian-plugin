@@ -2,6 +2,8 @@
 // Obsidian: the plugin supplies a host backed by MifManager and the mif-cli
 // bridge (src/mcpHost.ts), and tests supply one over the in-memory vault.
 
+import type { ConceptValidity } from "../engine/validity";
+
 /** How much a recalled concept can be relied on. Returned with every concept. */
 export interface Weighing {
   /** fresh, ageing, stale, expired, not-yet-valid, or timeless (no decay model and no expiry). */
@@ -9,6 +11,10 @@ export interface Weighing {
   /** Decay strength from 0 to 1, when the concept has a decay model. */
   strength?: number;
   expires_at?: string;
+  /** temporal.validFrom, validUntil and recordedAt, where the concept states them. */
+  valid_from?: string;
+  valid_until?: string;
+  recorded_at?: string;
   /** provenance.trustLevel, when the concept records one. */
   trust?: string;
   /** provenance.sourceType, when the concept records one. */
@@ -447,6 +453,8 @@ export interface McpHost {
   edges(path: string): EdgeView[];
   /** A concept's weighing, for the far end of an edge or a search hit. */
   weigh(path: string, asOf: Date): Weighing | undefined;
+  /** A concept's validity at an instant: its state, the dates it states, when it began and when it ends. */
+  validity(path: string, asOf: Date): ConceptValidity | undefined;
   search(request: SearchRequest): Promise<SearchHit[] | Unavailable>;
   /** Every concept in the vault, sorted by path. */
   concepts(): ConceptSummary[];

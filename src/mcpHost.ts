@@ -5,7 +5,7 @@
 
 import type { App } from "obsidian";
 import type { IndexStatus, MifCli } from "./cliBridge";
-import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
+import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
@@ -148,12 +148,19 @@ export class VaultMcpHost implements McpHost {
       freshness: f.state,
       ...(f.strength === undefined ? {} : { strength: f.strength }),
       ...(f.expiresAt ? { expires_at: f.expiresAt } : {}),
+      ...(f.validFrom ? { valid_from: f.validFrom } : {}),
+      ...(typeof f.validUntil === "string" ? { valid_until: f.validUntil } : {}),
+      ...(f.recordedAt ? { recorded_at: f.recordedAt } : {}),
       ...(trust ? { trust } : {}),
       ...(sourceType ? { source_type: sourceType } : {}),
       level: a.level,
       errors: a.diagnostics.filter((d) => d.severity === "error").length,
       warnings: a.diagnostics.filter((d) => d.severity === "warning").length,
     };
+  }
+
+  validity(path: string, asOf: Date): ConceptValidity | undefined {
+    return this.manager.get(path)?.isConcept ? this.manager.validityOf(path, asOf) : undefined;
   }
 
   private view(path: string, asOf: Date): ConceptView | undefined {

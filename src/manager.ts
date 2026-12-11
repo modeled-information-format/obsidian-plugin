@@ -47,7 +47,11 @@ import {
   updateRelationship,
   validateBundleConfig,
   WriteError,
+  memoSource,
+  validityOf,
   type Analysis,
+  type ConceptValidity,
+  type ValiditySource,
   type BundleConcept,
   type BundleIndex,
   type Diagnostic,
@@ -486,6 +490,29 @@ export class MifManager extends Events {
     const state = this.files.get(path);
     const fm = state?.analysis.frontmatter;
     return fm && state.analysis.isConcept ? freshness(fm, now, this.thresholds(state.root), this.reinforcement(state.root, fm.id)) : undefined;
+  }
+
+  /** A concept's validity at an instant: its state, the dates it states, when it began and when it ends. */
+  validityOf(path: string, now = new Date()): ConceptValidity | undefined {
+    const f = this.freshnessOf(path, now);
+    const fm = this.files.get(path)?.analysis.frontmatter;
+    return f && fm ? validityOf(fm, f) : undefined;
+  }
+
+  /**
+   * The vault at one instant, by vault path, for everything that tells current concepts from history:
+   * each concept's validity, and the `supersedes` relationships in both directions.
+   */
+  validitySource(now = new Date()): ValiditySource {
+    const ends = (path: string, side: "incoming" | "outgoing") => {
+      const ctx = this.indexFor(path);
+      if (!ctx) return [];
+      return (ctx.index[side].get(ctx.bundlePath) ?? []).flatMap((e) => {
+        const other = side === "incoming" ? e.from : e.resolved;
+        return e.type === "supersedes" && other !== undefined && ctx.index.concepts.has(other) ? [this.toVaultPath(ctx.info.root, other)] : [];
+      });
+    };
+    return memoSource({ at: now.getTime(), validity: (path) => this.validityOf(path, now), replacements: (path) => ends(path, "incoming"), replaces: (path) => ends(path, "outgoing") });
   }
 
   /**

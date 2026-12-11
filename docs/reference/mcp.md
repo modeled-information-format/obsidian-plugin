@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T23:08:57Z
+modified: 2026-12-11T23:26:48Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -79,7 +79,7 @@ Always offered.
 
 | Tool | What it does | Main options |
 |---|---|---|
-| `mif_vault_search_concepts` | Finds concepts by meaning, or the concepts nearest to one. Needs `mif-cli` and an ingested bundle. | `query`, `similar_to`, `min_cosine`, `mode`, `entity_type`, `folder`, `bundle`, `include_expired`, `limit`, `offset` |
+| `mif_vault_search_concepts` | Finds concepts by meaning, or the concepts nearest to one, as they hold at the date asked about: a match in a superseded concept is a note under the concept that replaced it, and every result states its validity dates and trust. Needs `mif-cli` and an ingested bundle. | `query`, `similar_to`, `min_cosine`, `mode`, `entity_type`, `folder`, `bundle`, `include_expired`, `as_of`, `limit`, `offset` |
 | `mif_vault_get_concept` | Reads one concept by path, id, title, or a code in its title. Where the vault tracks access, states how often and how lately the concept was read on this device (`local_access`), and counts this read. | `include_body`, `section`, `max_chars`, `include` (citations, provenance, entities), `include_frontmatter`, `as_of` |
 | `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
@@ -88,6 +88,85 @@ Always offered.
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
+| `mif_vault_list_changes` | Lists what changed over a period, oldest first: each concept that was superseded, with the concept that replaced it and when that took effect, then each concept whose validity ended with nothing replacing it. Reads the graph only; needs no vector store. | `since`, `until`, `bundle`, `type`, `namespace`, `entity_type`, `folder`, `limit`, `offset` |
+
+### What search returns for expired and superseded concepts
+
+The vector store holds every ingested concept, expired or not, so an old
+version of a fact often matches a query as well as its replacement does.
+Search judges each match at one instant: now, or `as_of`.
+
+| A match in a concept that, at that instant | Is returned as |
+|---|---|
+| is current | a result |
+| has expired or been superseded, and a current concept replaces it | a note under that concept, in `superseded` |
+| has expired, and nothing current replaces it | nothing; counted in `excluded_expired` |
+| is not valid yet | nothing; counted in `excluded_expired` |
+
+- A concept is superseded when a concept that declares `supersedes` to it is
+  in force at the instant. The concept that replaces it is the nearest
+  current one along those relationships, through versions that have
+  themselves ended; among several as near, the first by path.
+- The replacing concept takes the place in the ranking of the best match
+  among itself and the versions it replaced. When it did not match itself,
+  it is still the result: `matched` is `replaced-version`, and it has no
+  `cosine` or `passage` of its own.
+- Each note gives the old concept, the validity dates it states, its trust,
+  the cosine of its match, and up to 160 characters of the passage that
+  matched. A result carries up to three notes, the most recently ended
+  first; `superseded_more` counts the rest. `folded_superseded` counts the
+  matches shown this way.
+- `as_of` applies the same rule at that date: the version valid then is the
+  result, the versions before it are its notes, and later versions are left
+  out as not yet valid.
+- A concept that declares `supersedes` and states no `validFrom` is taken to
+  begin when it was recorded, or failing that created. A concept that
+  replaces nothing and states no `validFrom` has no beginning: it is
+  returned at any `as_of`.
+- `include_expired: true` folds and leaves out nothing: every match is a
+  result, in the store's order. One that is not current has `standing`
+  (`expired`, `superseded`, or `not-yet-valid`) and, when a current concept
+  replaces it, `replaced_by`.
+- Every result's `weighing` carries `valid_from`, `valid_until` and
+  `recorded_at` where the concept states them, and `trust` where it records
+  one. The text line gives them to the day; `detail: "full"` gives them
+  whole.
+- `similar_to` follows the same rule. The concept asked about is never its
+  own neighbour, and neither are the versions it replaced: the result says
+  how many of those matched.
+- `min_cosine` is applied to what matched, before folding: an old version
+  below it brings nothing in.
+- The server asks the store for three times what the page needs, and once
+  more for four times that when folding and leaving out left the page short
+  and the store had more; never for more than 500 matches. `examined` is
+  how many matches were read, and `store_exhausted` whether the store had
+  no more. `total_count` counts the results found among those examined.
+
+The plugin's own duplicate checks do not fold: the check before a new
+concept is written, in Obsidian and through `mif_vault_write_concept`, and
+the notice after a first ingest compare against every stored concept,
+expired ones included. The gap report compares every ingested concept too.
+
+### What counts as a change
+
+`mif_vault_list_changes` reads `supersedes` relationships and validity
+dates. Both ends of the period are included; a date alone as `since` is the
+start of that day and as `until` the end of it, in UTC. Without `until` the
+period ends now.
+
+- A supersession is dated by when the replacing concept began: its
+  `validFrom`, or failing that `recordedAt`, or failing that `created`.
+- An ending is dated by when the concept's validity ended: `validUntil`, or
+  `recordedAt` plus `ttl`. `reason` says which.
+- A concept that was superseded within the period appears once, in its
+  supersession. A concept whose validity ended within the period while the
+  concept that supersedes it began outside it appears as an ending, with
+  that concept in `replaced_by`.
+- A scope filter keeps a supersession when either concept matches it.
+- Each concept in an entry carries the validity dates it states and its
+  trust.
+- An edit made to a concept in place is not a change here, and neither is a
+  new concept that replaces nothing.
 
 ### What the claim check reads
 
@@ -237,7 +316,12 @@ id that two notes carry is never resolved to one of them: both are named.
 - A result that names concepts also carries a resource link to each.
 - An argument a tool does not have is refused, by name.
 - Expired and not-yet-valid concepts are left out of lists unless asked
-  for, and the result says how many were left out.
+  for, and the result says how many were left out. In search, a superseded
+  concept is shown under the concept that replaced it.
+- `as_of` moves the instant freshness and validity are judged at, on every
+  tool that takes it.
+- Wherever a concept's weighing is stated in full, it includes the validity
+  dates the concept states.
 - A title or code that several concepts carry resolves to the one valid at
   the time asked about, when there is exactly one; the result names the
   others. Otherwise the candidates are listed.

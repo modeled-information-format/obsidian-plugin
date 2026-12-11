@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-11T23:09:51Z
+modified: 2026-12-11T23:27:37Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -97,6 +97,17 @@ tree.
   `embeddingModel` setting. Every ingest goes through `ingestTarget`: a
   store never holds vectors of two models, so an ingest with another model
   goes to that model's own store and ledger beside the active one.
+- What holds at an instant is decided once, in `src/engine/validity.ts`
+  (`standingOf`, `currentVersion`, `foldHits`, `fillPage`,
+  `changesBetween`), over a `ValiditySource` that `MifManager.validitySource`
+  builds for the plugin and `validitySource` in `src/mcp/tools.ts` builds
+  for the MCP tools. The MCP search, the search dialog, find similar, the
+  dependents report, and `mif_vault_list_changes` all use it: a hit in a
+  superseded concept is folded into the concept that replaced it, and a
+  page asks the store for more than it shows (`MifCli.searchCurrent`,
+  `similarCurrent`). `MifCli.search`, `similar`, and `duplicatesOf` return
+  the store's own list, expired concepts included: duplicate checks and the
+  gap report depend on that.
 - Ingest must not race edits. Every mif-cli command against a store goes
   through `MifCli.run`, which runs one at a time per store (SQLite, no busy
   timeout). The ledger records the hash taken before mif-cli starts, never
@@ -120,6 +131,12 @@ consistent, and document any new interpretation in the user docs:
 - A concept without `temporal.decay` uses the `none` model: it is timeless
   until `ttl` or `validUntil` passes, then expired. The file explorer draws
   no freshness dot for timeless notes.
+- A concept is superseded at an instant when a concept that declares
+  `supersedes` to it is in force then, whether or not its own `validUntil`
+  was set. A concept that declares `supersedes` and states no `validFrom`
+  is taken to begin at `recordedAt`, or failing that `created`; one that
+  replaces nothing and states no `validFrom` has no beginning. Search and
+  `mif_vault_list_changes` rest on both (`src/engine/validity.ts`).
 - An entity type's traits resolve from every loaded ontology, the declared
   chain's definitions first (`loadedTraits`). An undefined trait is info
   while catalog ontologies remain undownloaded, and a warning after.

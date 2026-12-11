@@ -17,6 +17,7 @@ import {
   storeNameFor, updatedRecord, validStoreName,
   type BlockCounts, type Coverage, type EmbeddingInfo, type GapPair, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexVerification, type IngestResult, type Ledger, type Match,
   type Problem, type StoreStats,
+  fillPage, foldHits, supersededExcerpt, validityText, type FilledPage, type Standing, type ValidRow,
 } from "./engine";
 import { localPath, readLocalFile, writeLocalFile, type LocalAdapter } from "./localState";
 import type { MifManager } from "./manager";
@@ -121,6 +122,19 @@ function systemEnv(): LookupEnv {
 export interface Hit extends Match {
   /** Vault path of the concept, when it is in the vault. */
   path?: string;
+}
+
+/** How validity is applied to a search: the instant asked about, and whether history is listed as results. */
+export interface ValidityOptions {
+  /** List expired, not-yet-valid and superseded concepts as results of their own, marked. */
+  includeExpired?: boolean;
+  /** The instant validity is judged at; now when absent. */
+  at?: Date;
+}
+
+/** One page of validity-aware results: at most the limit asked for, and whether more were found. */
+export interface CurrentHits extends FilledPage<Hit> {
+  more: boolean;
 }
 
 export interface SearchOptions {
@@ -1490,6 +1504,46 @@ export class MifCli {
     return this.resolve(root, parseScored(r.stdout).map((m) => ({ ...m, cosine: m.score })));
   }
 
+  /**
+   * A search for what holds at an instant: current concepts, each carrying the matches of the versions it
+   * replaced; expired concepts with nothing current replacing them, and concepts not yet valid, are left
+   * out and counted. The store is asked for more than `limit`, since folding and leaving out shorten the list.
+   */
+  async searchCurrent(root: string, query: string, options: SearchOptions & ValidityOptions = {}): Promise<CurrentHits | Problem> {
+    const { includeExpired, at, limit, ...rest } = options;
+    return this.current(limit ?? 10, { includeExpired, at }, (n) => this.search(root, query, { ...rest, limit: n }));
+  }
+
+  /** The concepts nearest to a note that hold at an instant, folded as in `searchCurrent`; the note's own earlier versions are left out. */
+  async similarCurrent(file: TFile, options: ValidityOptions & { limit?: number; index?: string } = {}): Promise<CurrentHits | Problem> {
+    // The note itself is the store's nearest match, so one more is asked for.
+    return this.current(options.limit ?? 10, options, async (n) => {
+      const hits = await this.similar(file, n + 1, options.index);
+      return Array.isArray(hits) ? hits.filter((h) => h.path !== file.path) : hits;
+    }, file.path);
+  }
+
+  private async current(limit: number, o: ValidityOptions, fetch: (n: number) => Promise<Hit[] | Problem>, anchor?: string): Promise<CurrentHits | Problem> {
+    const source = this.manager.validitySource(o.at ?? new Date());
+    const filled = await fillPage<Hit, Problem>(
+      limit + 1,
+      async (n) => {
+        const hits = await fetch(n);
+        return Array.isArray(hits) ? { hits: hits.map((hit) => ({ ...(hit.path ? { path: hit.path } : {}), hit })), exhausted: hits.length < n } : hits;
+      },
+      (hits) => foldHits(hits, source, { includeExpired: o.includeExpired, ...(anchor ? { anchor } : {}) }),
+    );
+    if ("title" in filled) return filled;
+    return { ...filled, rows: filled.rows.slice(0, limit), more: filled.rows.length > limit };
+  }
+
+  /** A concept's title and validity at an instant, for a line of a result. */
+  describe(path: string, at = new Date()): { title: string; validity: string } {
+    const title = this.manager.get(path)?.frontmatter?.title;
+    const v = this.manager.validityOf(path, at);
+    return { title: typeof title === "string" && title ? title : path.split("/").pop()!.replace(/\.md$/, ""), validity: v ? validityText(v) : "" };
+  }
+
   private resolve(root: string, hits: Match[]): Hit[] {
     const index = this.manager.bundleInfo(root)?.index;
     return hits.map((h) => {
@@ -1583,14 +1637,24 @@ export interface SearchFilters {
   folders: string[];
 }
 
-/** Search box with filters and ranked results (also used for "find similar"). */
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const STANDING_TEXT: Record<Exclude<Standing, "current">, string> = { superseded: "superseded", expired: "expired", "not-yet-valid": "not yet valid" };
+
+/**
+ * Search box with filters and ranked results (also used for "find similar").
+ * It lists what holds now: a match in a superseded concept is a muted note
+ * under the concept that replaced it, and expired or not-yet-valid concepts
+ * are left out and counted, unless the box to include them is ticked.
+ */
 export class SearchModal extends Modal {
   private results?: HTMLElement;
   private query = "";
   private entityType = "";
   private folder = "";
+  private includeExpired = false;
 
-  constructor(app: App, private readonly cli: MifCli, private readonly root: string, private readonly initial?: { title: string; hits: Hit[] | Problem }, private readonly filters?: SearchFilters) {
+  /** `initial` gives the dialog a fixed list to show in place of a query box: `load` returns it, with or without history. */
+  constructor(app: App, private readonly cli: MifCli, private readonly root: string, private readonly initial?: { title: string; load: (includeExpired: boolean) => Promise<CurrentHits | Problem> }, private readonly filters?: SearchFilters) {
     super(app);
   }
 
@@ -1630,48 +1694,90 @@ export class SearchModal extends Modal {
         }
       }
     }
+    const label = this.contentEl.createEl("label", { cls: "mif-search-expired" });
+    const box = label.createEl("input", { type: "checkbox" });
+    label.createSpan({ text: "Include expired, superseded, and not-yet-valid concepts" });
+    box.addEventListener("change", () => {
+      this.includeExpired = box.checked;
+      void this.search();
+    });
     this.results = this.contentEl.createDiv({ cls: "mif-search-results" });
-    if (this.initial) this.show(this.initial.hits);
+    if (this.initial) void this.search();
   }
 
   private async search() {
-    if (!this.query.trim() || !this.results) return;
+    if (!this.results || (!this.initial && !this.query.trim())) return;
     this.results.setText("Searching…");
-    this.show(await this.cli.search(this.root, this.query, { entityType: this.entityType || undefined, folder: this.folder || undefined }));
+    const asked = this.includeExpired;
+    const found = this.initial
+      ? await this.initial.load(asked)
+      : await this.cli.searchCurrent(this.root, this.query, { entityType: this.entityType || undefined, folder: this.folder || undefined, includeExpired: asked });
+    // A slower answer to an earlier setting of the box is not shown over a later one.
+    if (asked === this.includeExpired) this.show(found);
   }
 
-  private show(hits: Hit[] | Problem) {
+  private link(el: HTMLElement, text: string, hit: Hit) {
+    const a = el.createEl("a", { text, href: "#" });
+    a.onclick = (e) => {
+      e.preventDefault();
+      void openHit(this.app, hit);
+      this.close();
+    };
+  }
+
+  private show(found: CurrentHits | Problem) {
     const el = this.results!;
     el.empty();
-    if (!Array.isArray(hits)) {
-      el.createEl("p", { cls: "mif-error-text", text: problemText(hits) });
+    if ("title" in found) {
+      el.createEl("p", { cls: "mif-error-text", text: problemText(found) });
       return;
     }
-    if (!hits.length) {
-      el.createEl("p", { cls: "mif-muted", text: "No matches." });
-      return;
+    if (!found.rows.length) el.createEl("p", { cls: "mif-muted", text: "No matches." });
+    for (const r of found.rows) this.row(el, r);
+    const notes = [
+      found.folded ? `${plural(found.folded, "match", "matches")} in superseded concepts ${found.folded === 1 ? "is" : "are"} shown under the concept that replaced ${found.folded === 1 ? "it" : "them"}.` : "",
+      found.own ? `${plural(found.own, "earlier version")} of this concept also matched.` : "",
+      found.excluded ? `${plural(found.excluded, "expired or not-yet-valid concept")} left out.` : "",
+      found.more ? "More concepts matched than are shown." : "",
+    ].filter(Boolean);
+    if (notes.length) el.createEl("p", { cls: "mif-search-note mif-muted", text: notes.join(" ") });
+  }
+
+  private row(el: HTMLElement, r: ValidRow<Hit>) {
+    const h = r.hit;
+    const known = r.path === undefined ? undefined : this.cli.describe(r.path);
+    const item = el.createDiv({ cls: "mif-search-hit" });
+    if (r.standing && r.standing !== "current") item.addClass("mif-search-history");
+    const row = item.createDiv({ cls: "mif-rel-row" });
+    // Hybrid scores are rank-fusion values with no scale of their own; cosine is the readable one.
+    if (h) row.createSpan({ cls: "mif-muted", text: (h.cosine ?? h.score).toFixed(2) });
+    if (r.path) {
+      this.link(row, known?.title ?? h?.title ?? r.path, h ?? { id: "", score: 0, path: r.path });
+    } else {
+      row.createSpan({ text: h?.title ?? h?.id ?? "" });
+      row.createSpan({ cls: "mif-muted", text: " (not in this vault)" });
     }
-    for (const h of hits) {
-      const item = el.createDiv({ cls: "mif-search-hit" });
-      const row = item.createDiv({ cls: "mif-rel-row" });
-      // Hybrid scores are rank-fusion values with no scale of their own; cosine is the readable one.
-      row.createSpan({ cls: "mif-muted", text: (h.cosine ?? h.score).toFixed(2) });
-      if (h.path) {
-        const a = row.createEl("a", { text: h.title ?? h.path, href: "#" });
-        a.onclick = (e) => {
-          e.preventDefault();
-          void openHit(this.app, h);
-          this.close();
-        };
-      } else {
-        row.createSpan({ text: h.title ?? h.id });
-        row.createSpan({ cls: "mif-muted", text: " (not in this vault)" });
-      }
-      if (h.heading) row.createSpan({ cls: "mif-search-heading", text: `› ${h.heading}` });
-      if (h.entityType) row.createSpan({ cls: "mif-muted", text: ` · ${h.entityType}` });
-      const text = snippet(h.text, h.title);
-      if (text) item.createDiv({ cls: "mif-search-snippet mif-muted", text });
+    if (h?.heading) row.createSpan({ cls: "mif-search-heading", text: `› ${h.heading}` });
+    if (h?.entityType) row.createSpan({ cls: "mif-muted", text: ` · ${h.entityType}` });
+    if (r.standing && r.standing !== "current") row.createSpan({ cls: "mif-search-standing", text: STANDING_TEXT[r.standing] });
+    if (known?.validity) row.createSpan({ cls: "mif-search-validity mif-muted", text: known.validity });
+    if (!h) row.createSpan({ cls: "mif-muted", text: "matched through a version it replaced" });
+    if (r.replacedBy) {
+      const by = item.createDiv({ cls: "mif-search-superseded mif-muted" });
+      by.createSpan({ text: "Replaced by " });
+      this.link(by, this.cli.describe(r.replacedBy).title, { id: "", score: 0, path: r.replacedBy });
     }
+    const text = snippet(h?.text, h?.title);
+    if (text) item.createDiv({ cls: "mif-search-snippet mif-muted", text });
+    for (const old of r.superseded) {
+      const was = this.cli.describe(old.path);
+      const note = item.createDiv({ cls: "mif-search-superseded mif-muted" });
+      note.createSpan({ text: "Superseded version: " });
+      this.link(note, was.title, old.hit);
+      const excerpt = supersededExcerpt(old.hit.text, old.hit.title);
+      note.createSpan({ text: `${was.validity ? ` (${was.validity})` : ""}${excerpt ? ` — “${excerpt}”` : ""}` });
+    }
+    if (r.supersededMore) item.createDiv({ cls: "mif-search-superseded mif-muted", text: `and ${plural(r.supersededMore, "earlier superseded version")} that also matched` });
   }
 
   override onClose() {
