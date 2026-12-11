@@ -400,10 +400,10 @@ export class MifSettingTab extends PluginSettingTab {
         retrievalToggle("Background ingest", "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.", "backgroundIngest", (on) => {
           if (on) void this.plugin.reconcileStores();
         }),
-        retrievalToggle("Write the embedding reference into notes", "After an ingest you start, record the model, its version, the dimensions, and the vector's address in the note's `embedding` block, once you have left the note. Off leaves notes untouched; the vector store is the same either way. Background ingest never writes it.", "writeEmbeddingReference"),
+        retrievalToggle("Write the embedding reference into notes", "On: every concept the active vector index holds carries an `embedding` block naming the index's model, its version, the dimensions, and the vector's address. An ingest of the bundle that you start writes it on every such note that lacks it or names another model, and ingesting one note writes that note's, once you have left the note. A background ingest never writes a note, so the set can be incomplete until then; the bundle report counts them. Off: no block is ever written, and “Remove embedding blocks from notes” takes existing ones out. The vector store is the same either way.", "writeEmbeddingReference"),
         {
           name: "Expected embedding model",
-          desc: says("The embedding model this vault's vector store is expected to be built with, as mif-cli names it. Empty expects whatever the installed mif-cli uses. mif-cli has no model option, so this names a model and does not choose one.", "embeddingModel"),
+          desc: says("The embedding model this vault's vector index is expected to be built with, as mif-cli names it. When it is set, search is refused while the active index or the installed mif-cli uses another model, and an ingest with another model goes to a second index. Empty expects whatever the index records. mif-cli has no model option, so this names a model and does not choose one.", "embeddingModel"),
           render: (setting) => {
             const o = held("embeddingModel");
             setting.addText((t) =>

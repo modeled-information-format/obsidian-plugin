@@ -1201,6 +1201,59 @@ describe("reading through the server while access is tracked", () => {
   });
 });
 
+describe("the store report's index", () => {
+  it("says a store from before the registry has no model recorded, and writes nothing", async () => {
+    const v = await vault();
+    const c = await connect(v);
+    const before = new Map(v.dotFiles);
+    const store = await c.call("mif_vault_get_status", { report: "store" });
+    const index = (store.structuredContent!.stores as Array<{ index: Record<string, unknown> }>)[0]!.index;
+    expect(index).toMatchObject({ file: ".mif/index.json", recorded: false, active: "vectors.db", indexes: [{ store: "vectors.db", active: true, exists: true, ledger_entries: 0 }] });
+    expect((index.indexes as Array<Record<string, unknown>>)[0]!.model).toBeUndefined();
+    expect(textOf(store)).toContain("Index vectors.db (active): embedding model not recorded");
+    expect(textOf(store)).toContain("No index registry yet (.mif/index.json)");
+    expect(new Map(v.dotFiles)).toEqual(before);
+    await c.close();
+  });
+
+  it("names the model, versions, counts and digest the registry records, and why search is refused", async () => {
+    const registry = {
+      version: 1,
+      active: "vectors.db",
+      indexes: {
+        "vectors.db": { model: "example/mini-embed", modelVersion: "aaaa1111bbbb2222", dimensions: 384, normalized: true, pluginVersion: "1.2.3", cliVersion: "0.13.0", builtAt: "2026-03-01T00:00:00.000Z", documents: 3, passages: 9, digest: "d2", previous: { documents: 3, digest: "d1" } },
+        "vectors.example-large-embed.db": { model: "example/large-embed", dimensions: 768, normalized: true },
+      },
+    };
+    const v = await vault({
+      dot: { ".mif/vectors.db": "db", ".mif/index.json": JSON.stringify(registry) },
+      settings: { embeddingModel: "example/large-embed" },
+    });
+    const c = await connect(v);
+    const store = await c.call("mif_vault_get_status", { report: "store" });
+    const index = (store.structuredContent!.stores as Array<{ index: Record<string, unknown> }>)[0]!.index;
+    expect(index).toMatchObject({
+      recorded: true,
+      active: "vectors.db",
+      expected_model: "example/large-embed",
+      indexes: [
+        { store: "vectors.db", active: true, exists: true, model: "example/mini-embed", model_version: "aaaa1111bbbb2222", dimensions: 384, plugin_version: "1.2.3", cli_version: "0.13.0", documents: 3, passages: 9, digest: "d2", previous: { documents: 3, digest: "d1", digest_matches: false } },
+        { store: "vectors.example-large-embed.db", active: false, exists: false, model: "example/large-embed", dimensions: 768 },
+      ],
+    });
+    expect(String(index.search_refused)).toContain("example/large-embed");
+    expect(textOf(store)).toContain("Index vectors.db (active): embedding model example/mini-embed (version aaaa1111bbbb), 384 dimensions; 3 document(s), 9 passage(s) when last counted");
+    expect(textOf(store)).toContain("digest differs from the index before it was built again");
+    expect(textOf(store)).toContain("(store file missing)");
+    // The search itself is refused with the same reason, and mif-cli is not asked.
+    const search = await c.call("mif_vault_search_concepts", { query: "rate limit" });
+    expect(search.isError).toBe(true);
+    expect(textOf(search)).toContain("not built with the expected embedding model");
+    expect(v.calls.filter((a) => a[0] === "search")).toEqual([]);
+    await c.close();
+  });
+});
+
 describe("search without a vector store", () => {
   it("says search is unavailable and what to use instead", async () => {
     const v = await vault({ store: false });

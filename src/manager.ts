@@ -72,6 +72,8 @@ import {
   type RetrievalValues,
   type BundleSetting,
   type AccessCleanRow,
+  type BlockCleanRow,
+  parseMarkdown,
   type AccessEntry,
   type Freshness,
   type LocalAccess,
@@ -605,6 +607,66 @@ export class MifManager extends Events {
     this.debug("remove-access-fields", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length, kept: any });
     this.rebuildIndexes();
     return rows.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /** Concepts whose frontmatter carries an `embedding` block, by vault path; of one bundle when it is named. */
+  withEmbeddingBlocks(root?: string): string[] {
+    const has = (s: FileState) => s.analysis.isConcept && s.analysis.frontmatter?.embedding !== undefined && s.analysis.frontmatter.embedding !== null;
+    return [...this.files].filter(([, s]) => (root === undefined || s.root === root) && has(s)).map(([p]) => p).sort();
+  }
+
+  /**
+   * Take the `embedding` block out of every concept that carries one (of
+   * one bundle when it is named). Only that block goes: every other line
+   * of the note keeps its exact text. A note that is being edited is
+   * skipped. The vector store is not touched. Returns what was done with
+   * every concept, by path.
+   */
+  async removeEmbeddingBlocks(root?: string): Promise<BlockCleanRow[]> {
+    const rows: BlockCleanRow[] = [];
+    for (const [path, state] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!state.analysis.isConcept || (root !== undefined && state.root !== root)) continue;
+      const block = state.analysis.frontmatter?.embedding;
+      if (block === undefined || block === null) {
+        rows.push({ path, result: "unchanged" });
+        continue;
+      }
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) {
+        rows.push({ path, result: "skipped", detail: "the file is gone" });
+        continue;
+      }
+      if (await this.isBeingEdited(file)) {
+        rows.push({ path, result: "skipped", detail: "the note is open for editing; leave it and run the command again" });
+        continue;
+      }
+      // A block that was waiting to be written is not written after all.
+      this.pendingEmbeddings.delete(path);
+      let named: unknown;
+      let had = false;
+      let ok: boolean;
+      try {
+        ok = await this.write(file, (text) => {
+          const before = parseMarkdown(text).frontmatter.embedding as { model?: unknown } | null | undefined;
+          had = before !== undefined;
+          named = before?.model;
+          return updateFrontmatter(text, { embedding: undefined });
+        }, { background: true });
+      } catch (err) {
+        rows.push({ path, result: "skipped", detail: (err as Error).message });
+        continue;
+      }
+      if (!ok) {
+        rows.push({ path, result: "skipped", detail: "the note could not be written without changing other values, or changed while it was being saved" });
+        continue;
+      }
+      // The note may have changed since it was read: what was actually taken out is what is reported.
+      rows.push(had ? { path, result: "removed", ...(typeof named === "string" ? { detail: named } : {}) } : { path, result: "unchanged" });
+      await this.analyzeFile(file, { quiet: true });
+    }
+    this.debug("remove-embedding-blocks", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length });
+    this.rebuildIndexes();
+    return rows;
   }
 
   semantic(path: string): SemanticReport | undefined {

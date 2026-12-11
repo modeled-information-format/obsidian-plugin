@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:09:51Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -77,13 +77,26 @@ tree.
   It is gitignored; never edit it by hand.
 - The desktop-only mif-cli bridge (`src/cliBridge.ts`) needs mif-cli 0.13.0
   or later (`MIN_CLI_VERSION`) and parses its `search --format json`
-  matches. It ingests notes into the bundle's vector store and, after a
-  stored ingest the user started, writes an `EmbeddingReference` into the
-  concept's `embedding` block when `writeEmbeddingReference` is on
-  (`embeddingReference`, `MifManager.recordEmbedding`), deferred like the
-  stamp until the note is no longer being edited. A background ingest (the
-  `backgroundIngest` setting: `scheduleIngest` on create and modify,
-  `reconcile` at startup) updates the store only and never writes a note.
+  matches. It ingests notes into the bundle's vector store. With
+  `writeEmbeddingReference` on, an ingest the user started writes an
+  `EmbeddingReference` into the `embedding` block of every concept the
+  active index holds (`MifCli.completeBlocks`, `embeddingReference`,
+  `MifManager.recordEmbedding`), deferred like the stamp until the note is
+  no longer being edited; with it off no block is written. A background
+  ingest (the `backgroundIngest` setting: `scheduleIngest` on create and
+  modify, `reconcile` at startup) updates the store only and never writes a
+  note.
+- A bundle's vector indexes are listed in `.mif/index.json`
+  (`src/engine/index-registry.ts`): the active store and, per store, the
+  model that built it, versions, counts, and a digest of its ledger. The
+  registry is written only after an ingest, prune, verification, or
+  cut-over (`MifCli.updateRegistry`), never on a read or search. Every
+  query goes through `MifCli.queryStore`, which refuses when the index's
+  model differs from the binary's (`binaryModel`, learned from ingest
+  output or one probe per binary, cached in `.mif/local/`) or from the
+  `embeddingModel` setting. Every ingest goes through `ingestTarget`: a
+  store never holds vectors of two models, so an ingest with another model
+  goes to that model's own store and ledger beside the active one.
 - Ingest must not race edits. Every mif-cli command against a store goes
   through `MifCli.run`, which runs one at a time per store (SQLite, no busy
   timeout). The ledger records the hash taken before mif-cli starts, never
@@ -91,7 +104,10 @@ tree.
   background ingest waits while an editor holds unsaved text
   (`MifManager.hasUnsavedText`), and one note never has two in flight.
 - mif-cli cannot list its store, so the bridge records each ingest in the
-  bundle's `.mif/ingest-ledger.json` (id, bundle path, `conceptHash`).
+  bundle's `.mif/ingest-ledger.json` (id, bundle path, `conceptHash`); a
+  second index has its own ledger. `docs/reference/content-hash.md`
+  specifies `conceptHash` and `ledgerDigest`, and a test computes both from
+  that page alone: change the page and the test with either function.
   Coverage, the stale counts, and the first-ingest duplicate warning read
   the ledger; similarity thresholds compare `cosine`, never the hybrid
   `score`.

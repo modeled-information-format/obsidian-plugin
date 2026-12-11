@@ -8,13 +8,17 @@
 // list its store. The binary runs with an argument list, never through a
 // shell.
 
-import { FileSystemAdapter, MarkdownView, Modal, Notice, Platform, Setting, TFile, type App } from "obsidian";
+import { FileSystemAdapter, FuzzySuggestModal, MarkdownView, Modal, Notice, Platform, Setting, TFile, type App } from "obsidian";
 
 import {
   conceptHash, coverage, embeddingReference, idFromUrn, MIN_CLI_VERSION, pairKey, parseIngest, parseIngestBatch, parseMatches, parseProblem, parsePrune, parseScored,
   parseStats, parseVersion, passageLine, relationshipGaps, snippet, versionAtLeast,
-  type Coverage, type GapPair, type IngestResult, type Ledger, type Match, type Problem, type StoreStats,
+  DEFAULT_STORE, embeddingBlockState, emptyRegistry, INDEX_FILE, ledgerDigest, ledgerNameFor, modelMismatch, modelText, parseRegistry, recordedModel, sameModel, serializeRegistry, snapshot,
+  storeNameFor, updatedRecord, validStoreName,
+  type BlockCounts, type Coverage, type EmbeddingInfo, type GapPair, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexVerification, type IngestResult, type Ledger, type Match,
+  type Problem, type StoreStats,
 } from "./engine";
+import { localPath, readLocalFile, writeLocalFile, type LocalAdapter } from "./localState";
 import type { MifManager } from "./manager";
 import type { MifSettings } from "./settings";
 import { clearable } from "./searchBox";
@@ -42,6 +46,8 @@ export interface LookupEnv {
   windows: boolean;
   /** Whether a path is an executable file. */
   isExecutable: (file: string) => boolean;
+  /** Something that changes when the file at a path is replaced (its size and modification time); empty when it cannot be told. */
+  stamp?: (file: string) => string;
 }
 
 /** The binary to run, or every folder searched without finding one. */
@@ -101,6 +107,14 @@ function systemEnv(): LookupEnv {
         return false;
       }
     },
+    stamp: (file) => {
+      try {
+        const s = fs.statSync(file);
+        return `${s.size}-${Math.round(s.mtimeMs)}`;
+      } catch {
+        return "";
+      }
+    },
   };
 }
 
@@ -117,6 +131,8 @@ export interface SearchOptions {
   folder?: string;
   /** Rank by cosine similarity alone; the default is the CLI's hybrid ranking. */
   semantic?: boolean;
+  /** Search this index of the bundle (its store file name) and not the active one. */
+  index?: string;
 }
 
 export interface BundleIngest {
@@ -125,6 +141,13 @@ export interface BundleIngest {
   failed: Array<{ path: string; problem: Problem }>;
   /** Stopped by the user: what was not reached is left as it was. */
   stopped?: boolean;
+  /** The store file the ingest went to, and whether that is the bundle's active index. */
+  store: string;
+  active: boolean;
+  /** Why nothing was ingested, when the ingest could not begin. */
+  problem?: Problem;
+  /** Notes given the `embedding` block when the ingest ended. */
+  blocks?: number;
 }
 
 /** How far a bundle's ingest has come, for anyone who shows it. */
@@ -154,6 +177,7 @@ export interface StoreStatus {
   /** Ids the store holds whose note is gone from the bundle. */
   prunable: string[];
   coverage: Coverage;
+  index: IndexStatus;
 }
 
 export interface GapReport {
@@ -195,16 +219,134 @@ interface Live {
 /** Notes in one run of mif-cli: few enough that little is lost when one is cut short. Notes it only checks take no time. */
 const BATCH = 40;
 const CHECK_BATCH = 100;
-const LEDGER_FILE = ".mif/ingest-ledger.json";
 const versionText = (v: [number, number, number]) => v.join(".");
+
+/** Device-local files of the model probe, under the bundle's `.mif/local/`. */
+const PROBE_NOTE = "model-probe.md";
+const PROBE_STORE = "model-probe.db";
+/** Which model each mif-cli on this device embeds with, by binary path. */
+export const BINARY_FILE = "binary-model.json";
+const PROBE_TEXT = [
+  "---",
+  "id: 00000000-0000-4000-8000-000000000000",
+  "type: semantic",
+  "created: 2020-01-01T00:00:00Z",
+  "---",
+  "# Embedding model probe",
+  "",
+  "A short synthetic document. It is ingested into a throwaway store to learn which embedding model mif-cli uses.",
+  "",
+].join("\n");
+
+/** Where an ingest goes. */
+interface Target {
+  store: string;
+  /** It is the bundle's active index. */
+  active: boolean;
+  /** The store file was not there when the ingest began. */
+  fresh: boolean;
+  /** The model of the mif-cli in use, when it had to be found out. */
+  binary?: EmbeddingInfo;
+  /** For a store that is built: what the index before it held. */
+  follows?: IndexSnapshot;
+  /** The build has been recorded. */
+  built?: boolean;
+  /** Something was recorded in the ledger. */
+  touched?: boolean;
+  /** The model the store's vectors are known to be of, when that is known: mif-cli must name the same on what it stores. */
+  model?: EmbeddingInfo;
+  /** The key of the binary the store was chosen for: a binary replaced since is not run against it. */
+  binKey?: string;
+  /** mif-cli stored documents with this other model: they are not recorded, and the ingest ends. */
+  mixed?: EmbeddingInfo;
+}
+
+/** One index of a bundle, for a list. */
+export interface IndexLine {
+  store: string;
+  active: boolean;
+  /** The store file is there. */
+  exists: boolean;
+  record: IndexRecord;
+  /** Entries in its ledger. */
+  entries: number;
+}
+
+/** What is recorded about a bundle's indexes, and how its notes' `embedding` blocks stand. Reading it changes nothing. */
+export interface IndexStatus {
+  /** Vault path of the registry file. */
+  file: string;
+  /** The registry file exists. */
+  recorded: boolean;
+  /** It exists and could not be read: nothing is recorded until it is fixed or deleted. */
+  unreadable: boolean;
+  active: string;
+  indexes: IndexLine[];
+  /** The model the mif-cli in use embeds with, when this device already knows it. */
+  binary?: EmbeddingInfo;
+  /** The model name the settings expect; empty for none. */
+  expected: string;
+  /** Why a search of the active index would be refused now. */
+  refusal?: string;
+  blocks: BlockCounts & {
+    /** `writeEmbeddingReference` is on for the bundle. */
+    writes: boolean;
+    /** Concepts of the bundle that carry an `embedding` block, held by the index or not. */
+    carried: number;
+  };
+  /** What to do about what is not as it should be. */
+  notes: string[];
+}
+
+const INGEST_BUNDLE = "“Ingest this bundle into the vector store”";
+
+/** An index status as lines of text: the active index, any others, the embedding blocks, and what to do. */
+export function indexStatusLines(s: IndexStatus): string[] {
+  const lines: string[] = [];
+  for (const i of s.indexes) {
+    const r = i.record;
+    lines.push(
+      [
+        `Index ${i.store}${i.active ? " (active)" : ""}${i.exists ? "" : " (its store file is missing)"}: model ${modelText(recordedModel(r))}`,
+        r.documents === undefined ? "" : `${r.documents} documents${r.passages === undefined ? "" : `, ${r.passages} passages`} when last counted`,
+        `${i.entries} in its ledger`,
+        r.builtAt ? `built ${r.builtAt.slice(0, 10)}` : "",
+        r.pluginVersion || r.cliVersion ? `plugin ${r.pluginVersion ?? "?"}, mif-cli ${r.cliVersion ?? "?"}` : "",
+        r.digest ? `digest ${r.digest.slice(0, 12)}` : "",
+      ].filter(Boolean).join(" · "),
+    );
+  }
+  if (s.binary) lines.push(`This mif-cli embeds with ${modelText(s.binary)}.`);
+  if (s.expected) lines.push(`The settings expect ${s.expected}.`);
+  const b = s.blocks;
+  if (b.held || b.carried) {
+    lines.push(
+      b.writes
+        ? `Embedding block, of ${b.held} concepts the active index holds: ${b.match} match the index, ${b.missing} have none, ${b.differs} name another model${b.unjudged ? `, ${b.unjudged} cannot be compared` : ""}.`
+        : `Embedding blocks are not written (the setting is off); ${b.carried} concept${b.carried === 1 ? " carries" : "s carry"} one.`,
+    );
+  }
+  return [...lines, ...s.notes];
+}
 
 export class MifCli {
   /** Version reported by each binary that has been run, by path. */
   private readonly versions = new Map<string, [number, number, number] | null>();
+  /** What each binary's file looked like when its version was asked, by path: a replaced binary is asked again. */
+  private readonly stamps = new Map<string, string>();
+  /** Ledgers by their vault path: each store has its own. */
   private readonly ledgers = new Map<string, Ledger>();
   private readonly timers = new Map<string, number>();
   /** The last command queued for each store, so only one mif-cli touches a store at a time. */
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** The last command of each bundle that is being made ready, so that commands reach a store in the order asked. */
+  private readonly preps = new Map<string, Promise<unknown>>();
+  /** The last change to each bundle's index registry: they are read, changed, and written one at a time. */
+  private readonly registries = new Map<string, Promise<unknown>>();
+  /** The model each binary embeds with, by path and version; null when asking it failed. */
+  private readonly binaryModels = new Map<string, EmbeddingInfo | null>();
+  /** Why the last probe of a binary's model failed. */
+  private probeFailure?: string;
   /** The last ingest of each bundle: the next waits for it. */
   private readonly bundles = new Map<string, Promise<unknown>>();
   /** Notes with a background ingest queued or running, by path. */
@@ -216,6 +358,8 @@ export class MifCli {
   private readonly running = new Map<string, IngestProgress & { child?: Child }>();
   /** Bumped whenever the store or the ledger changes, so views know to refresh. */
   revision = 0;
+  /** The plugin's version, recorded with each index it writes to. */
+  pluginVersion = "";
 
   constructor(private readonly app: App, private readonly manager: MifManager, private readonly settings: () => MifSettings, private readonly exec?: ExecFile, private readonly env?: () => LookupEnv) {}
 
@@ -279,13 +423,27 @@ export class MifCli {
     return versionAtLeast(v) ? undefined : `mif-cli ${versionText(v)} was found, and ${versionText(MIN_CLI_VERSION)} or later is needed. Update it (cargo install mif-cli).`;
   }
 
-  /** Run `--version` once per binary; resolves to why the bridge cannot be used, or undefined. */
+  /** What the binary's file looks like now; it changes when the binary is replaced. */
+  private stamp(bin: string): string {
+    try {
+      return (this.env ?? systemEnv)().stamp?.(bin) ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Run `--version` once per binary, and again when the binary's file has
+   * been replaced; resolves to why the bridge cannot be used, or undefined.
+   */
   async checkVersion(): Promise<string | undefined> {
     const found = this.lookup();
     if ("searched" in found) return notFoundText(found.searched);
-    if (!this.versions.has(found.bin)) {
+    const stamp = this.stamp(found.bin);
+    if (!this.versions.has(found.bin) || this.stamps.get(found.bin) !== stamp) {
       const r = await this.spawn(found.bin, ["--version"]);
       this.versions.set(found.bin, r.code === 0 ? (parseVersion(r.stdout) ?? null) : null);
+      this.stamps.set(found.bin, stamp);
     }
     return this.tooOld(this.versions.get(found.bin));
   }
@@ -331,6 +489,11 @@ export class MifCli {
   private async run(args: string[], live?: Live): Promise<Run> {
     const why = await this.checkVersion();
     if (why) return { code: -1, stdout: "", stderr: why };
+    return this.enqueue(args, live);
+  }
+
+  /** Put a command in its store's queue now; the version has been checked. */
+  private enqueue(args: string[], live?: Live): Promise<Run> {
     const db = args.indexOf("--db-path");
     const store = db === -1 ? "" : (args[db + 1] ?? "");
     const next = (this.queues.get(store) ?? Promise.resolve()).then(() => {
@@ -345,12 +508,40 @@ export class MifCli {
     return next;
   }
 
+  /**
+   * Make a command of a bundle ready: find the store it goes to and put it
+   * in that store's queue. One at a time per bundle, so that commands reach
+   * the store in the order they were asked for however long each takes to
+   * get ready. `fn` returns the running command wrapped, so that the next
+   * one is not kept waiting for its result.
+   */
+  private prepare<T>(root: string, fn: () => Promise<T>): Promise<T> {
+    const next = (this.preps.get(root) ?? Promise.resolve()).then(fn, fn);
+    const settled = next.catch(() => undefined);
+    this.preps.set(root, settled);
+    void settled.then(() => {
+      if (this.preps.get(root) === settled) this.preps.delete(root);
+    });
+    return next;
+  }
+
+  /** Queue a command from inside `prepare`. */
+  private async queued(args: string[], live?: Live): Promise<{ run: Promise<Run> }> {
+    const why = await this.checkVersion();
+    return { run: why ? Promise.resolve({ code: -1, stdout: "", stderr: why }) : this.enqueue(args, live) };
+  }
+
   private fail(r: Run): Problem {
     return parseProblem(r.stderr) ?? { title: r.code === -1 ? r.stderr.trim() || "mif-cli did not run" : `mif-cli exited ${r.code}`, ...(r.code === -1 ? {} : { detail: r.stderr.trim().slice(0, 300) }) };
   }
 
-  private dbPath(root: string): string {
-    return `${root ? `${root}/` : ""}.mif/vectors.db`;
+  /** Vault path of a file in the bundle's `.mif` folder. */
+  private mifPath(root: string, name: string): string {
+    return `${root ? `${root}/` : ""}.mif/${name}`;
+  }
+
+  private dbPath(root: string, store: string = DEFAULT_STORE): string {
+    return this.mifPath(root, store);
   }
 
   async version(): Promise<string> {
@@ -359,39 +550,280 @@ export class MifCli {
     const r = await this.spawn(found.bin, ["--version"]);
     if (r.code !== 0) throw new Error(problemText(parseProblem(r.stderr)) ?? (r.stderr.trim() || `exit ${r.code}`));
     this.versions.set(found.bin, parseVersion(r.stdout) ?? null);
+    this.stamps.set(found.bin, this.stamp(found.bin));
     return r.stdout.trim();
+  }
+
+  private cliVersion(): string | undefined {
+    const found = this.lookup();
+    const v = "bin" in found ? this.versions.get(found.bin) : undefined;
+    return v ? versionText(v) : undefined;
+  }
+
+  // --- index registry -------------------------------------------------------------
+
+  /** Vault path of a bundle's index registry. */
+  indexPath(root: string): string {
+    return this.mifPath(root, INDEX_FILE);
+  }
+
+  /**
+   * What is recorded about a bundle's indexes, read from the file each time
+   * (another device may have written it). A bundle with a store and no
+   * registry has that store as its active index, its model not recorded;
+   * nothing is written for it here.
+   */
+  async registry(root: string): Promise<IndexRegistry & { recorded: boolean; unreadable?: boolean }> {
+    const adapter = this.app.vault.adapter;
+    const adopted = async (): Promise<IndexRegistry> => {
+      const reg = emptyRegistry();
+      if (await adapter.exists(this.dbPath(root))) reg.indexes[DEFAULT_STORE] = {};
+      return reg;
+    };
+    try {
+      if (await adapter.exists(this.indexPath(root))) {
+        const reg = parseRegistry(await adapter.read(this.indexPath(root)));
+        return reg ? { ...reg, recorded: true } : { ...(await adopted()), recorded: true, unreadable: true };
+      }
+    } catch (err) {
+      this.manager.debug("index-read-error", { root, message: (err as Error).message });
+      return { ...(await adopted()), recorded: true, unreadable: true };
+    }
+    return { ...(await adopted()), recorded: false };
+  }
+
+  /** Read the registry, change it, and write it. A registry that cannot be read is left as it is. */
+  private updateRegistry(root: string, change: (reg: IndexRegistry) => void): Promise<void> {
+    const step = async () => {
+      const { recorded: _recorded, unreadable, ...reg } = await this.registry(root);
+      if (unreadable) {
+        this.manager.debug("index-unreadable", { root });
+        return;
+      }
+      change(reg);
+      const adapter = this.app.vault.adapter as { write?: (p: string, d: string) => Promise<void>; mkdir?: (p: string) => Promise<void>; exists: (p: string) => Promise<boolean> };
+      try {
+        const dir = this.mifPath(root, "").slice(0, -1);
+        if (!(await adapter.exists(dir))) await adapter.mkdir?.(dir);
+        await adapter.write?.(this.indexPath(root), serializeRegistry(reg));
+      } catch (err) {
+        this.manager.debug("index-write-error", { root, message: (err as Error).message });
+      }
+    };
+    const next = (this.registries.get(root) ?? Promise.resolve()).then(step, step);
+    this.registries.set(root, next);
+    void next.then(() => {
+      if (this.registries.get(root) === next) this.registries.delete(root);
+    });
+    return next;
+  }
+
+  // --- the model of the binary ------------------------------------------------------
+
+  /** The binary in use as a key: its path, its version, and what its file looks like. A replaced binary is another one. */
+  private binKey(): string | undefined {
+    const found = this.lookup();
+    return "bin" in found ? `${found.bin}\n${this.cliVersion() ?? ""}\n${this.stamp(found.bin)}` : undefined;
+  }
+
+  private local(): LocalAdapter {
+    return this.app.vault.adapter;
+  }
+
+  /** What this device has noted about its binaries' models, in the bundle's local state. */
+  private async binaryCache(root: string): Promise<Record<string, EmbeddingInfo & { cliVersion?: string; stamp?: string; at?: string }>> {
+    try {
+      const text = await readLocalFile(this.local(), root, BINARY_FILE);
+      const doc = text ? (JSON.parse(text) as { version?: number; binaries?: unknown }) : undefined;
+      if (doc?.version === 1 && doc.binaries && typeof doc.binaries === "object") return doc.binaries as Record<string, EmbeddingInfo & { cliVersion?: string }>;
+    } catch (err) {
+      this.manager.debug("binary-model-read-error", { root, message: (err as Error).message });
+    }
+    return {};
+  }
+
+  /** Note the model the binary in use embeds with: for this session, and in the bundle's local state when it is not there. */
+  private async learn(root: string, info: EmbeddingInfo): Promise<void> {
+    const key = this.binKey();
+    const found = this.lookup();
+    if (!key || !("bin" in found)) return;
+    this.binaryModels.set(key, info);
+    const cache = await this.binaryCache(root);
+    const had = cache[found.bin];
+    const cliVersion = this.cliVersion();
+    const stamp = this.stamp(found.bin);
+    if (had && had.cliVersion === cliVersion && (had.stamp ?? "") === stamp && had.model === info.model && had.modelVersion === info.modelVersion && had.dimensions === info.dimensions && had.normalized === info.normalized) return;
+    cache[found.bin] = { ...info, ...(cliVersion ? { cliVersion } : {}), ...(stamp ? { stamp } : {}), at: new Date().toISOString() };
+    try {
+      await writeLocalFile(this.local(), root, BINARY_FILE, `${JSON.stringify({ version: 1, binaries: cache }, null, 1)}\n`);
+    } catch (err) {
+      this.manager.debug("binary-model-write-error", { root, message: (err as Error).message });
+    }
+  }
+
+  /**
+   * The model the mif-cli in use embeds with. mif-cli states it only when
+   * it stores a document, so it is taken from an ingest that has run, else
+   * from the bundle's local state, else, with `probe`, by ingesting a
+   * small synthetic document into a throwaway store under `.mif/local/`:
+   * once per binary and version. Undefined when it is not known; it is
+   * never guessed.
+   */
+  async binaryModel(root: string, probe = true, again = false): Promise<EmbeddingInfo | undefined> {
+    if (this.unavailable() || (await this.checkVersion())) return undefined;
+    const key = this.binKey();
+    const found = this.lookup();
+    if (!key || !("bin" in found)) return undefined;
+    const known = this.binaryModels.get(key);
+    if (known) return known;
+    const cached = (await this.binaryCache(root))[found.bin];
+    if (cached?.model && cached.dimensions && (cached.cliVersion ?? "") === (this.cliVersion() ?? "") && (cached.stamp ?? "") === this.stamp(found.bin)) {
+      const info: EmbeddingInfo = { model: cached.model, ...(cached.modelVersion ? { modelVersion: cached.modelVersion } : {}), dimensions: cached.dimensions, normalized: !!cached.normalized };
+      this.binaryModels.set(key, info);
+      return info;
+    }
+    if (!probe || (known === null && !again)) return undefined;
+    const info = await this.probe(root);
+    if (info) await this.learn(root, info);
+    else this.binaryModels.set(key, null);
+    return info;
+  }
+
+  private async probe(root: string): Promise<EmbeddingInfo | undefined> {
+    const adapter = this.app.vault.adapter as unknown as LocalAdapter & { remove?: (p: string) => Promise<void> };
+    try {
+      await writeLocalFile(adapter, root, PROBE_NOTE, PROBE_TEXT);
+      const r = await this.run(["ingest", this.abs(localPath(root, PROBE_NOTE)), "--db-path", this.abs(localPath(root, PROBE_STORE))]);
+      const info = r.code === 0 ? parseIngest(r.stdout)?.embedding : undefined;
+      this.probeFailure = info ? undefined : (problemText(r.code === 0 ? { title: "mif-cli did not name its model" } : this.fail(r)) ?? "mif-cli did not name its model");
+      return info;
+    } catch (err) {
+      this.probeFailure = (err as Error).message;
+      return undefined;
+    } finally {
+      for (const name of [PROBE_NOTE, PROBE_STORE, `${PROBE_STORE}-wal`, `${PROBE_STORE}-shm`, `${PROBE_STORE}-journal`]) {
+        try {
+          if (await adapter.exists(localPath(root, name))) await adapter.remove?.(localPath(root, name));
+        } catch (err) {
+          this.manager.debug("probe-cleanup-error", { root, name, message: (err as Error).message });
+        }
+      }
+    }
+  }
+
+  /**
+   * The store a query runs against, or why it is refused: the active index,
+   * or the one named. Refused when the index's recorded model is not the
+   * one the mif-cli in use embeds with, or not the one the settings expect.
+   * An index with no model recorded and no expectation is searched as it
+   * always was: nothing is known to differ, and nothing is asked of mif-cli.
+   */
+  private async queryStore(root: string, index?: string): Promise<{ store: string } | Problem> {
+    const reg = await this.registry(root);
+    const store = index ?? reg.active;
+    if (index !== undefined && !(index in reg.indexes)) return { title: "No such index", detail: `${index} is not an index of this bundle. It has: ${Object.keys(reg.indexes).join(", ") || "none"}.` };
+    if (!(await this.app.vault.adapter.exists(this.dbPath(root, store)))) return { title: "Nothing ingested yet", detail: `Run ${INGEST_BUNDLE} first.` };
+    const recorded = recordedModel(reg.indexes[store]);
+    const expected = store === reg.active ? this.manager.retrieval(root).values.embeddingModel : "";
+    if (!recorded && !expected) return { store };
+    const binary = await this.binaryModel(root);
+    return modelMismatch({ store, recorded, binary, expected }) ?? { store };
+  }
+
+  /**
+   * The store an ingest goes to, or why nothing is ingested. A store never
+   * holds vectors of two models: when the mif-cli in use embeds with
+   * another model than the active index was built with (or than the
+   * settings expect of an index whose model is not recorded), the ingest
+   * goes to the index of the binary's own model, beside the active one.
+   * Only an ingest of the whole bundle that the user started begins such
+   * an index.
+   */
+  private async ingestTarget(root: string, opts: { background: boolean; single: boolean }): Promise<Target | Problem> {
+    // The binary is identified before its store is chosen.
+    await this.checkVersion();
+    const reg = await this.registry(root);
+    const adapter = this.app.vault.adapter;
+    const recorded = recordedModel(reg.indexes[reg.active]);
+    const expected = this.manager.retrieval(root).values.embeddingModel;
+    let store = reg.active;
+    let binary: EmbeddingInfo | undefined;
+    if (recorded || expected) {
+      binary = await this.binaryModel(root);
+      const built = recorded ? modelText(recorded) : `${expected}, by the settings`;
+      if (!binary) {
+        return { title: "The embedding model of mif-cli could not be found out", detail: `${this.probeFailure ?? "It could not be asked"}. ${reg.active} was built with ${built}. Nothing was ingested, so that it is not given vectors of another model.` };
+      }
+      if (!(recorded ? sameModel(recorded, binary) : binary.model === expected)) {
+        store = storeNameFor(binary, reg);
+        if (!(await adapter.exists(this.dbPath(root, store))) && (opts.background || opts.single)) {
+          return {
+            title: "No index for the current embedding model",
+            detail: `${reg.active} was built with ${built}, and this mif-cli embeds with ${modelText(binary)}. Nothing was ingested. Run “Build an index for the current model” to build a second index beside it, or use the mif-cli that matches.`,
+          };
+        }
+      }
+    }
+    const fresh = !(await adapter.exists(this.dbPath(root, store)));
+    const model = store === reg.active ? recorded : binary;
+    const target: Target = { store, active: store === reg.active, fresh, ...(binary ? { binary } : {}), ...(model ? { model } : {}), binKey: this.binKey() };
+    if (fresh) {
+      // A store that is built again starts its ledger again; what the last one held is kept to compare with.
+      const ledger = await this.ledger(root, store);
+      const before = reg.indexes[store];
+      if (Object.keys(ledger).length) {
+        target.follows = { ...(snapshot(before) ?? {}), digest: await ledgerDigest(ledger) };
+        for (const id of Object.keys(ledger)) delete ledger[id];
+      } else if (!target.active && !before) {
+        target.follows = { ...(snapshot(reg.indexes[reg.active]) ?? {}), store: reg.active, digest: await ledgerDigest(await this.ledger(root, reg.active)) };
+      }
+    }
+    return target;
+  }
+
+  /** Why an ingest ended because mif-cli turned out to embed with another model than its store holds. */
+  private mixedProblem(target: Target): Problem {
+    return {
+      title: "mif-cli changed its embedding model during the ingest",
+      detail: `${target.store} holds vectors of ${modelText(target.model)}, and mif-cli stored documents with ${modelText(target.mixed)}. They are not recorded as ingested, and the ingest ended. Ingest again: with this mif-cli it goes to an index of its own model; with the mif-cli that matches ${target.store}, those documents are embedded again.`,
+    };
   }
 
   // --- ledger ---------------------------------------------------------------------
 
-  private ledgerPath(root: string): string {
-    return `${root ? `${root}/` : ""}${LEDGER_FILE}`;
+  private ledgerPath(root: string, store: string): string {
+    return this.mifPath(root, ledgerNameFor(store));
   }
 
-  /** What the plugin has ingested into a bundle's store, by lower-case concept id. */
-  async ledger(root: string): Promise<Ledger> {
-    const cached = this.ledgers.get(root);
+  /** What the plugin has ingested into one of a bundle's stores (the active one unless named), by lower-case concept id. */
+  async ledger(root: string, store?: string): Promise<Ledger> {
+    const path = this.ledgerPath(root, store ?? (await this.registry(root)).active);
+    const cached = this.ledgers.get(path);
     if (cached) return cached;
     let ledger: Ledger = {};
     try {
       const adapter = this.app.vault.adapter;
-      if (await adapter.exists(this.ledgerPath(root))) {
-        const doc = JSON.parse(await adapter.read(this.ledgerPath(root))) as { entries?: Ledger };
+      if (await adapter.exists(path)) {
+        const doc = JSON.parse(await adapter.read(path)) as { entries?: Ledger };
         if (doc.entries && typeof doc.entries === "object") ledger = doc.entries;
       }
     } catch (err) {
       this.manager.debug("ledger-read-error", { root, message: (err as Error).message });
     }
-    this.ledgers.set(root, ledger);
+    // Two readers that both found nothing cached must end with one ledger, not two.
+    const raced = this.ledgers.get(path);
+    if (raced) return raced;
+    this.ledgers.set(path, ledger);
     return ledger;
   }
 
-  private async saveLedger(root: string): Promise<void> {
+  private async saveLedger(root: string, store: string): Promise<void> {
     const adapter = this.app.vault.adapter as { write?: (p: string, d: string) => Promise<void>; mkdir?: (p: string) => Promise<void>; exists: (p: string) => Promise<boolean> };
+    const path = this.ledgerPath(root, store);
     try {
-      const dir = this.ledgerPath(root).slice(0, -"/ingest-ledger.json".length);
+      const dir = path.slice(0, path.lastIndexOf("/"));
       if (!(await adapter.exists(dir))) await adapter.mkdir?.(dir);
-      await adapter.write?.(this.ledgerPath(root), `${JSON.stringify({ version: 1, entries: this.ledgers.get(root) ?? {} }, null, 1)}\n`);
+      await adapter.write?.(path, `${JSON.stringify({ version: 1, entries: this.ledgers.get(path) ?? {} }, null, 1)}\n`);
     } catch (err) {
       this.manager.debug("ledger-write-error", { root, message: (err as Error).message });
     }
@@ -415,14 +847,14 @@ export class MifCli {
   }
 
   /**
-   * Note that the store holds `file` with the content that hashed to `hash`.
+   * Note that a store holds `file` with the content that hashed to `hash`.
    * The hash is taken before mif-cli starts, never after: a note edited
    * while mif-cli runs must still read as changed. True when the concept
    * was not in the ledger before.
    */
-  private async record(root: string, file: TFile, id: string, hash: string | undefined): Promise<boolean> {
+  private async record(root: string, store: string, file: TFile, id: string, hash: string | undefined): Promise<boolean> {
     if (!hash) return false;
-    const ledger = await this.ledger(root);
+    const ledger = await this.ledger(root, store);
     const key = idFromUrn(id).toLowerCase();
     const first = !ledger[key];
     ledger[key] = { path: this.manager.toBundlePath(root, file.path), hash, at: new Date().toISOString() };
@@ -441,9 +873,9 @@ export class MifCli {
     return [...(this.refused.get(root) ?? [])].map(([path, problem]) => ({ path, problem })).sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  /** Which concepts of a bundle are ingested, changed since, or never ingested. */
-  async coverage(root: string): Promise<Coverage> {
-    return coverage(this.concepts(root), await this.ledger(root));
+  /** Which concepts of a bundle are ingested, changed since, or never ingested, by one of its indexes (the active one unless named). */
+  async coverage(root: string, store?: string): Promise<Coverage> {
+    return coverage(this.concepts(root), await this.ledger(root, store));
   }
 
   // --- ingest ---------------------------------------------------------------------
@@ -455,8 +887,16 @@ export class MifCli {
   async ingest(file: TFile, opts: { background?: boolean } = {}): Promise<IngestResult | Problem> {
     const root = this.manager.rootFor(file.path);
     if (root === null) return { title: "Not in a MIF bundle" };
-    const hash = this.hashOf(file);
-    const r = await this.run(["ingest", this.abs(file.path), "--db-path", this.abs(this.dbPath(root)), ...(opts.background ? ["--changed-only"] : [])]);
+    const background = !!opts.background;
+    const begun = await this.prepare(root, async () => {
+      const target = await this.ingestTarget(root, { background, single: true });
+      if ("title" in target) return target;
+      const hash = this.hashOf(file);
+      return { target, hash, ...(await this.queued(["ingest", this.abs(file.path), "--db-path", this.abs(this.dbPath(root, target.store)), ...(background ? ["--changed-only"] : [])])) };
+    });
+    if ("title" in begun) return begun;
+    const { target, hash } = begun;
+    const r = await begun.run;
     if (r.code !== 0) {
       const problem = this.fail(r);
       // A refusal is about the note; a CLI that did not run is not.
@@ -467,30 +907,89 @@ export class MifCli {
     const result = parseIngest(r.stdout);
     if (!result) return { title: "Unexpected mif-cli output", detail: r.stdout.slice(0, 200) };
     this.refuse(root, file.path, undefined);
-    await this.afterIngest(root, [[file, result, hash]], !!opts.background);
+    const fresh = await this.recordAll(root, target, [[file, result, hash]], background);
+    if (target.mixed) {
+      this.changed();
+      return this.mixedProblem(target);
+    }
+    if (!background && target.active) await this.completeBlocks(root, [file]);
+    this.changed();
+    // Likeness is asked of the active index: a note that went to another one is not compared.
+    if (target.active) for (const f of fresh) await this.warnIfDuplicate(f);
     return result;
   }
 
-  /** Record results in the note (when asked to) and the ledger, then warn about likely duplicates among new concepts. */
-  private async afterIngest(root: string, results: Array<[TFile, IngestResult, string | undefined]>, background: boolean): Promise<void> {
-    const fresh = await this.recordAll(root, results, background);
-    this.changed();
-    for (const file of fresh) await this.warnIfDuplicate(file);
-  }
-
-  /** Record results in the note (when asked to) and the ledger. Returns the notes stored for the first time. */
-  private async recordAll(root: string, results: Array<[TFile, IngestResult, string | undefined]>, background: boolean): Promise<TFile[]> {
+  /**
+   * Record results in the ledger and in the index registry. Returns the
+   * notes stored for the first time. Notes are not written here.
+   */
+  private async recordAll(root: string, target: Target, results: Array<[TFile, IngestResult, string | undefined]>, background: boolean): Promise<TFile[]> {
     const fresh: TFile[] = [];
+    let recorded = false;
+    // mif-cli names its model on every document it stores.
+    const said = results.find(([, r]) => r.stored && r.embedding)?.[1].embedding;
+    if (said) await this.learn(root, said);
+    if (said && target.model && !sameModel(target.model, said)) {
+      // The binary was replaced after the store was chosen. What it stored is of another model:
+      // it is left out of the ledger, so that it reads as not ingested and is embedded again.
+      target.mixed = said;
+      this.manager.debug("ingest-mixed-model", { root, store: target.store, expected: target.model.model, got: said.model });
+      return fresh;
+    }
     for (const [file, result, hash] of results) {
       if (!result.id || (!result.stored && !result.unchanged)) continue;
-      // The store knows the vector; the concept records what it was embedded with.
-      if (result.stored && result.embedding && !background && this.manager.retrieval(root).values.writeEmbeddingReference) {
-        await this.manager.recordEmbedding(file, embeddingReference(result.embedding, result.id));
-      }
-      if ((await this.record(root, file, result.id, hash)) && result.stored) fresh.push(file);
+      recorded = true;
+      if ((await this.record(root, target.store, file, result.id, hash)) && result.stored) fresh.push(file);
     }
-    await this.saveLedger(root);
+    await this.saveLedger(root, target.store);
+    if (!recorded) return fresh;
+    target.touched = true;
+    const digest = await ledgerDigest(await this.ledger(root, target.store));
+    // The index's model: what a new store was built with, or what an ingest the user started stored into one whose model was not recorded.
+    const model = said && (!background || target.fresh || !target.active) ? said : !target.active ? target.binary : undefined;
+    await this.updateRegistry(root, (reg) => {
+      reg.indexes[target.store] = updatedRecord(reg.indexes[target.store], {
+        now: new Date().toISOString(),
+        pluginVersion: this.pluginVersion || undefined,
+        cliVersion: this.cliVersion(),
+        ...(model ? { model } : {}),
+        digest,
+        built: target.fresh && !target.built,
+        ...(target.follows ? { follows: target.follows } : {}),
+      });
+      target.built = true;
+      // A bundle whose first index this is has it as its active one.
+      if (!(reg.active in reg.indexes)) reg.active = target.store;
+    });
     return fresh;
+  }
+
+  /**
+   * The one rule for the `embedding` block: while `writeEmbeddingReference`
+   * is on, every concept the active index holds carries the block that
+   * index would write. Writes it on each of `files` (every concept of the
+   * bundle when none are named) that the index holds and that lacks it or
+   * carries another, once the note is no longer being edited. Nothing is
+   * written while the index's model is not recorded. Returns how many notes
+   * were given one.
+   */
+  private async completeBlocks(root: string, files?: TFile[]): Promise<number> {
+    if (!this.manager.retrieval(root).values.writeEmbeddingReference) return 0;
+    const reg = await this.registry(root);
+    const info = recordedModel(reg.indexes[reg.active]);
+    if (!info) return 0;
+    const ledger = await this.ledger(root, reg.active);
+    const all = files ?? this.manager.all().filter((a) => a.root === root && a.isConcept).map((a) => this.app.vault.getAbstractFileByPath(a.path)).filter((f): f is TFile => f instanceof TFile);
+    let written = 0;
+    for (const file of all) {
+      const fm = this.manager.get(file.path)?.frontmatter;
+      const id = fm?.id;
+      if (typeof id !== "string" || !ledger[id.toLowerCase()]) continue;
+      const block = embeddingReference(info, id);
+      if (embeddingBlockState(fm?.embedding, block) === "match") continue;
+      if (await this.manager.recordEmbedding(file, block)) written++;
+    }
+    return written;
   }
 
   /**
@@ -517,17 +1016,34 @@ export class MifCli {
     // Before anything is awaited: whoever asked for it sees at once that it has begun.
     this.running.set(root, p);
     this.moved();
-    const out: BundleIngest = { stored: 0, unchanged: 0, failed: [] };
+    const out: BundleIngest = { stored: 0, unchanged: 0, failed: [], store: DEFAULT_STORE, active: true };
+    let target: Target | undefined;
     try {
+      const found = await this.prepare(root, () => this.ingestTarget(root, { background, single: false }));
+      if ("title" in found) {
+        out.problem = found;
+        return out;
+      }
+      target = found;
+      Object.assign(out, { store: target.store, active: target.active });
       const files = this.manager.all().filter((a) => a.root === root && a.isConcept).map((a) => this.app.vault.getAbstractFileByPath(a.path)).filter((f): f is TFile => f instanceof TFile);
-      const states = new Map((await this.coverage(root)).rows.map((r) => [this.manager.toVaultPath(root, r.path), r.state]));
+      const states = new Map((await this.coverage(root, target.store)).rows.map((r) => [this.manager.toVaultPath(root, r.path), r.state]));
       const todo = files.filter((f) => states.get(f.path) !== "current");
       const rest = files.filter((f) => states.get(f.path) === "current");
       Object.assign(p, { todo: todo.length, total: files.length });
       let fresh: TFile[] = [];
       for (const [phase, list, size] of [["ingesting", todo, BATCH], ["checking", rest, CHECK_BATCH]] as const) {
         for (let i = 0; i < list.length && !p.stopping; i += size) {
-          const ok = await this.ingestBatch(root, list.slice(i, i + size), phase, p, out, background, fresh, progress);
+          // Each batch runs the binary anew: one replaced since the store was chosen may embed with another model.
+          if ((await this.checkVersion()) === undefined && this.binKey() !== target.binKey) {
+            out.problem = { title: "mif-cli was replaced during the ingest", detail: `What was stored in ${target.store} so far stays. Ingest again to go on with the mif-cli now installed.` };
+            return out;
+          }
+          const ok = await this.ingestBatch(root, target, list.slice(i, i + size), phase, p, out, background, fresh, progress);
+          if (target.mixed) {
+            out.problem = this.mixedProblem(target);
+            return out;
+          }
           if (!ok) {
             if (!p.stopping) return out;
             break;
@@ -535,19 +1051,33 @@ export class MifCli {
         }
       }
       // A handful of new notes is someone writing; a whole bundle is a first ingest, not news.
-      if (fresh.length > 3) fresh = [];
+      if (fresh.length > 3 || !target.active) fresh = [];
       for (const file of fresh) await this.warnIfDuplicate(file);
       if (p.stopping) out.stopped = true;
       return out;
     } finally {
+      if (target?.touched) await this.afterBundle(root, target, out, background);
       this.running.delete(root);
       this.moved();
       this.changed();
     }
   }
 
+  /** When a bundle's ingest ends: count what the store holds now, and complete the notes' embedding blocks if the user started it. */
+  private async afterBundle(root: string, target: Target, out: BundleIngest, background: boolean): Promise<void> {
+    try {
+      if (out.stored > 0 || !background) {
+        const stats = await this.stats(root, target.store);
+        if (stats) await this.updateRegistry(root, (reg) => void (reg.indexes[target.store] = updatedRecord(reg.indexes[target.store], { stats })));
+      }
+      if (!background && target.active) out.blocks = await this.completeBlocks(root);
+    } catch (err) {
+      this.manager.debug("after-ingest-error", { root, message: (err as Error).message });
+    }
+  }
+
   /** Ingest some notes in one run of the CLI, following it note by note. False when it did not run to its end. */
-  private async ingestBatch(root: string, batch: TFile[], phase: "ingesting" | "checking", p: IngestProgress & { child?: Child }, out: BundleIngest, background: boolean, fresh: TFile[], report?: (done: number, total: number) => void): Promise<boolean> {
+  private async ingestBatch(root: string, target: Target, batch: TFile[], phase: "ingesting" | "checking", p: IngestProgress & { child?: Child }, out: BundleIngest, background: boolean, fresh: TFile[], report?: (done: number, total: number) => void): Promise<boolean> {
     const paths = batch.map((f) => this.abs(f.path));
     const hashes = batch.map((f) => this.hashOf(f));
     const base = { done: p.done, seen: p.seen };
@@ -564,7 +1094,7 @@ export class MifCli {
     };
     p.phase = "waiting";
     this.moved();
-    const r = await this.run(["ingest", ...paths, "--db-path", this.abs(this.dbPath(root)), "--changed-only"], {
+    const r = await this.run(["ingest", ...paths, "--db-path", this.abs(this.dbPath(root, target.store)), "--changed-only"], {
       started: (child) => {
         p.child = child;
         p.phase = phase;
@@ -604,7 +1134,7 @@ export class MifCli {
       }
     });
     p.failed = out.failed.length;
-    fresh.push(...(await this.recordAll(root, done, background)));
+    fresh.push(...(await this.recordAll(root, target, done, background)));
     follow();
     return !cut;
   }
@@ -621,7 +1151,7 @@ export class MifCli {
       if (wanted && !wanted(root)) continue;
       if (!(await this.hasStore(root))) continue;
       const r = await this.ingestBundle(root, undefined, { background: true });
-      this.manager.debug("reconcile", { root, stored: r.stored, unchanged: r.unchanged, failed: r.failed.length });
+      this.manager.debug("reconcile", { root, stored: r.stored, unchanged: r.unchanged, failed: r.failed.length, ...(r.problem ? { problem: r.problem.title } : {}) });
     }
   }
 
@@ -651,6 +1181,7 @@ export class MifCli {
     if (this.ingesting.has(file.path)) return;
     this.ingesting.add(file.path);
     let started: string | undefined;
+    let done = false;
     try {
       if (!(await this.hasStore(root))) return;
       // mif-cli reads the file on disk: wait until an open editor has saved what it holds.
@@ -659,16 +1190,18 @@ export class MifCli {
         return;
       }
       started = this.hashOf(file);
+      // The active index's ledger: when the ingest goes to another index, mif-cli itself skips what that one holds.
       const entry = (await this.ledger(root))[a.frontmatter.id.toLowerCase()];
       if (entry?.hash === started) return;
       const r = await this.ingest(file, { background: true });
+      done = "checks" in r;
       this.manager.debug("background-ingest", { path: file.path, result: "checks" in r ? (r.stored ? "stored" : "unchanged") : r.title });
     } finally {
       this.ingesting.delete(file.path);
       this.moved();
     }
     // Edited while mif-cli ran: the store holds the earlier text, so go again.
-    if (started !== undefined && this.hashOf(file) !== started) this.scheduleIngest(file, delay);
+    if (done && started !== undefined && this.hashOf(file) !== started) this.scheduleIngest(file, delay);
   }
 
   /** Stop pending background ingests (the plugin is unloading). */
@@ -680,75 +1213,278 @@ export class MifCli {
 
   // --- store ----------------------------------------------------------------------
 
-  /** The store must exist: searching a missing one makes the CLI create an empty file. */
-  async hasStore(root: string): Promise<boolean> {
-    return this.app.vault.adapter.exists(this.dbPath(root));
+  /** The store must exist: searching a missing one makes the CLI create an empty file. The active index unless one is named. */
+  async hasStore(root: string, store?: string): Promise<boolean> {
+    return this.app.vault.adapter.exists(this.dbPath(root, store ?? (await this.registry(root)).active));
   }
 
-  async stats(root: string): Promise<StoreStats | undefined> {
-    if (!(await this.hasStore(root))) return { count: 0 };
-    const r = await this.run(["corpus-stats", "--db-path", this.abs(this.dbPath(root))]);
+  async stats(root: string, store?: string): Promise<StoreStats | undefined> {
+    const name = store ?? (await this.registry(root)).active;
+    if (!(await this.hasStore(root, name))) return { count: 0 };
+    const r = await this.run(["corpus-stats", "--db-path", this.abs(this.dbPath(root, name))]);
     return r.code === 0 ? parseStats(r.stdout) : undefined;
   }
 
-  private pruneArgs(root: string): string[] {
+  private pruneArgs(root: string, store: string): string[] {
     // Excluded folders are never ingested, so a copy of a note there does not keep its document.
     const ignore = this.settings().excludedFolders.flatMap((f) => {
       const inside = root === "" ? f : f.startsWith(`${root}/`) ? f.slice(root.length + 1) : undefined;
       return inside ? ["--ignore", inside.includes("/") ? `${inside}/**` : inside] : [];
     });
-    return ["prune", "--root", this.abs(root), "--db-path", this.abs(this.dbPath(root)), ...ignore];
+    return ["prune", "--root", this.abs(root), "--db-path", this.abs(this.dbPath(root, store)), ...ignore];
   }
 
-  /** Ids the store holds that no note of the bundle carries; nothing is removed. */
+  /** Ids the active index holds that no note of the bundle carries; nothing is removed. */
   async prunable(root: string): Promise<string[] | Problem> {
-    if (!(await this.hasStore(root))) return [];
-    const r = await this.run([...this.pruneArgs(root), "--dry-run"]);
+    const store = (await this.registry(root)).active;
+    if (!(await this.hasStore(root, store))) return [];
+    const r = await this.run([...this.pruneArgs(root, store), "--dry-run"]);
     return r.code === 0 ? parsePrune(r.stdout) : this.fail(r);
   }
 
-  /** Remove from the store every document whose note is gone; returns the ids removed. */
+  /** Remove from the active index every document whose note is gone; returns the ids removed. */
   async prune(root: string): Promise<string[] | Problem> {
-    if (!(await this.hasStore(root))) return [];
-    const r = await this.run(this.pruneArgs(root));
+    const store = (await this.registry(root)).active;
+    if (!(await this.hasStore(root, store))) return [];
+    const r = await this.run(this.pruneArgs(root, store));
     if (r.code !== 0) return this.fail(r);
     const removed = parsePrune(r.stdout);
-    const ledger = await this.ledger(root);
+    const ledger = await this.ledger(root, store);
     for (const id of removed) delete ledger[idFromUrn(id).toLowerCase()];
-    await this.saveLedger(root);
+    await this.saveLedger(root, store);
+    const digest = await ledgerDigest(ledger);
+    await this.updateRegistry(root, (reg) => void (reg.indexes[store] = updatedRecord(reg.indexes[store], { now: new Date().toISOString(), pluginVersion: this.pluginVersion || undefined, cliVersion: this.cliVersion(), digest })));
     this.changed();
     return removed;
   }
 
-  /** Store statistics, what could be pruned, and ledger coverage, for the bundle report. */
+  /** Store statistics, what could be pruned, ledger coverage, and the index record, for the bundle report. */
   async status(root: string): Promise<StoreStatus> {
     const prunable = await this.prunable(root);
-    return { stats: await this.stats(root), prunable: Array.isArray(prunable) ? prunable : [], coverage: await this.coverage(root) };
+    return { stats: await this.stats(root), prunable: Array.isArray(prunable) ? prunable : [], coverage: await this.coverage(root), index: await this.indexStatus(root) };
+  }
+
+  // --- indexes --------------------------------------------------------------------
+
+  /** How the bundle's concepts that the active index holds carry their `embedding` block. */
+  private async blockCounts(root: string, reg: IndexRegistry): Promise<IndexStatus["blocks"]> {
+    const info = recordedModel(reg.indexes[reg.active]);
+    const ledger = await this.ledger(root, reg.active);
+    const out = { held: 0, match: 0, missing: 0, differs: 0, unjudged: 0, writes: this.manager.retrieval(root).values.writeEmbeddingReference, carried: 0 };
+    // From each note as it was last read: the bundle's index is rebuilt less often than notes are written.
+    for (const a of this.manager.all()) {
+      if (a.root !== root || !a.isConcept || !a.frontmatter) continue;
+      const id = a.frontmatter.id;
+      const block = a.frontmatter.embedding;
+      if (block !== undefined && block !== null) out.carried++;
+      if (typeof id !== "string" || !ledger[id.toLowerCase()]) continue;
+      out.held++;
+      if (block === undefined || block === null) out.missing++;
+      else if (!info) out.unjudged++;
+      else out[embeddingBlockState(block, embeddingReference(info, id)) === "match" ? "match" : "differs"]++;
+    }
+    return out;
+  }
+
+  /**
+   * What is recorded about a bundle's indexes, and what to do about what
+   * is not as it should be. Reads only: the registry is not written, and
+   * mif-cli is not asked for its model (that is known here once an ingest,
+   * a search that needed it, or a verification has found it out).
+   */
+  async indexStatus(root: string): Promise<IndexStatus> {
+    const reg = await this.registry(root);
+    const adapter = this.app.vault.adapter;
+    const indexes: IndexLine[] = [];
+    for (const store of Object.keys(reg.indexes).sort((a, b) => (a === reg.active ? -1 : b === reg.active ? 1 : a.localeCompare(b)))) {
+      indexes.push({ store, active: store === reg.active, exists: await adapter.exists(this.dbPath(root, store)), record: reg.indexes[store]!, entries: Object.keys(await this.ledger(root, store)).length });
+    }
+    const binary = await this.binaryModel(root, false);
+    const expected = this.manager.retrieval(root).values.embeddingModel;
+    const active = indexes.find((i) => i.active);
+    const recorded = recordedModel(active?.record);
+    const refusal = active?.exists ? modelMismatch({ store: reg.active, recorded, binary, expected }) : undefined;
+    const blocks = await this.blockCounts(root, reg);
+    const notes: string[] = [];
+    if (reg.unreadable) notes.push(`${this.indexPath(root)} could not be read as an index registry. It is left as it is, and nothing is recorded until it is fixed or deleted.`);
+    if (active?.exists && !recorded) {
+      notes.push(`The embedding model of ${reg.active} is not recorded, so nothing checks that a search uses the same one. It is recorded by “Ingest this note into the vector store” on any note, or by “Record the current model as this index's model” if this mif-cli built the index.`);
+    }
+    if (refusal) notes.push(`Search is refused. ${refusal.detail}`);
+    const other = binary ? indexes.find((i) => !i.active && i.exists && recordedModel(i.record) && sameModel(recordedModel(i.record)!, binary)) : undefined;
+    if (other && recorded && binary && !sameModel(recorded, binary)) notes.push(`${other.store} is an index for the model this mif-cli uses. “Switch the active index” makes it the one that is searched.`);
+    if (blocks.writes && recorded && blocks.missing + blocks.differs > 0) {
+      notes.push(`${blocks.missing + blocks.differs} concept${blocks.missing + blocks.differs === 1 ? "" : "s"} the active index holds ${blocks.missing + blocks.differs === 1 ? "does" : "do"} not carry its embedding block (a background ingest never writes a note). ${INGEST_BUNDLE} writes it.`);
+    }
+    if (!blocks.writes && blocks.carried > 0) notes.push(`${blocks.carried} concept${blocks.carried === 1 ? " carries" : "s carry"} an embedding block though they are not written any more. “Remove embedding blocks from notes” takes them out.`);
+    return { file: this.indexPath(root), recorded: reg.recorded, unreadable: !!reg.unreadable, active: reg.active, indexes, ...(binary ? { binary } : {}), expected, ...(refusal ? { refusal: refusal.detail } : {}), blocks, notes };
+  }
+
+  /**
+   * Check an index against its bundle and against what it was before:
+   * model and versions as recorded, documents and passages as mif-cli
+   * counts them now, the bundle's concepts against the ledger, and the
+   * ledger's digest against the previous one. The counts and the digest
+   * are written to the registry. The active index unless one is named.
+   */
+  async verify(root: string, index?: string): Promise<IndexVerification | Problem> {
+    const reg = await this.registry(root);
+    const store = index ?? reg.active;
+    if (!(store in reg.indexes) || !(await this.hasStore(root, store))) return { title: "Nothing ingested yet", detail: `${store} is not an index of this bundle, or its store file is missing. Run ${INGEST_BUNDLE} first.` };
+    const binary = await this.binaryModel(root, true, true);
+    const stats = await this.stats(root, store);
+    const cov = await this.coverage(root, store);
+    const ledger = await this.ledger(root, store);
+    const digest = await ledgerDigest(ledger);
+    let record: IndexRecord = reg.indexes[store]!;
+    await this.updateRegistry(root, (now) => {
+      record = now.indexes[store] = updatedRecord(now.indexes[store] ?? {}, { digest, ...(stats ? { stats } : {}) });
+    });
+    const recorded = recordedModel(record);
+    const count = (state: string) => cov.rows.filter((r) => r.state === state).length;
+    const refusal = modelMismatch({ store, recorded, binary, expected: store === reg.active ? this.manager.retrieval(root).values.embeddingModel : "" });
+    this.changed();
+    return {
+      store,
+      active: store === reg.active,
+      ...(recorded ? { model: recorded } : {}),
+      ...(binary ? { binary } : {}),
+      ...(record.pluginVersion ? { pluginVersion: record.pluginVersion } : {}),
+      ...(record.cliVersion ? { cliVersion: record.cliVersion } : {}),
+      ...(record.builtAt ? { builtAt: record.builtAt } : {}),
+      ...(stats ? { documents: stats.count, ...(stats.passages === undefined ? {} : { passages: stats.passages }) } : {}),
+      concepts: cov.rows.length,
+      ledger: Object.keys(ledger).length,
+      current: count("current"),
+      changed: count("changed"),
+      never: count("never"),
+      orphans: cov.orphans.length,
+      digest,
+      ...(record.previous ? { previous: record.previous, ...(record.previous.digest ? { digestMatches: record.previous.digest === digest } : {}) } : {}),
+      ...(refusal ? { refusal: refusal.detail } : {}),
+    };
+  }
+
+  /**
+   * Whether the bundle can be given an index for the model the mif-cli in
+   * use embeds with, beside its active one: the store it would be, or why
+   * there is nothing to build.
+   */
+  async buildable(root: string): Promise<{ store: string; exists: boolean; binary: EmbeddingInfo; from: string } | Problem> {
+    const reg = await this.registry(root);
+    const recorded = recordedModel(reg.indexes[reg.active]);
+    const expected = this.manager.retrieval(root).values.embeddingModel;
+    if (!(await this.hasStore(root, reg.active))) return { title: "Nothing ingested yet", detail: `This bundle has no index. ${INGEST_BUNDLE} builds its first one.` };
+    if (!recorded && !expected) {
+      return { title: "The active index's model is not recorded", detail: `Nothing says ${reg.active} was built with another model than this mif-cli uses. If this mif-cli built it, run “Record the current model as this index's model”. If another model did, name that model as the expected embedding model in the settings, and run this again.` };
+    }
+    const binary = await this.binaryModel(root, true, true);
+    if (!binary) return { title: "The embedding model of mif-cli could not be found out", detail: this.probeFailure ?? "It could not be asked." };
+    if (recorded ? sameModel(recorded, binary) : binary.model === expected) return { title: "The active index is already for the current model", detail: `${reg.active} and this mif-cli both use ${modelText(binary)}. ${INGEST_BUNDLE} brings it up to date.` };
+    const store = storeNameFor(binary, reg);
+    return { store, exists: await this.hasStore(root, store), binary, from: recorded ? modelText(recorded) : expected };
+  }
+
+  /**
+   * Record, as the model of an active index that names none, the model the
+   * mif-cli in use embeds with. For a store this mif-cli built before the
+   * plugin kept a registry: the plugin cannot see that for itself.
+   */
+  async recordCurrentModel(root: string): Promise<{ store: string; model: EmbeddingInfo } | Problem> {
+    const reg = await this.registry(root);
+    const store = reg.active;
+    if (!(await this.hasStore(root, store))) return { title: "Nothing ingested yet", detail: `Run ${INGEST_BUNDLE} first.` };
+    if (reg.unreadable) return { title: "The index registry could not be read", detail: `${this.indexPath(root)} is left as it is. Fix or delete it first.` };
+    const recorded = recordedModel(reg.indexes[store]);
+    if (recorded) return { title: "The model is already recorded", detail: `${store} was built with ${modelText(recorded)}.` };
+    const binary = await this.binaryModel(root, true, true);
+    if (!binary) return { title: "The embedding model of mif-cli could not be found out", detail: this.probeFailure ?? "It could not be asked." };
+    const expected = this.manager.retrieval(root).values.embeddingModel;
+    if (expected && binary.model !== expected) {
+      return { title: "The settings expect another embedding model", detail: `This mif-cli embeds with ${modelText(binary)}, and the settings expect ${expected}. Change the expected embedding model, or use the mif-cli that matches, before recording.` };
+    }
+    await this.updateRegistry(root, (now) => void (now.indexes[store] = updatedRecord(now.indexes[store] ?? {}, { model: binary })));
+    this.changed();
+    return { store, model: binary };
+  }
+
+  /**
+   * Make another index of the bundle the active one. When the mif-cli in
+   * use cannot query it (its model is known to differ), nothing changes
+   * and `confirm` says what switching would mean; pass `force` to switch
+   * all the same.
+   */
+  async switchIndex(root: string, store: string, force = false): Promise<{ active: string } | { confirm: string } | Problem> {
+    const reg = await this.registry(root);
+    if (reg.unreadable) return { title: "The index registry could not be read", detail: `${this.indexPath(root)} is left as it is. Fix or delete it first.` };
+    if (!(store in reg.indexes) || !(await this.hasStore(root, store))) return { title: "No such index", detail: `${store} is not an index of this bundle, or its store file is missing.` };
+    if (store === reg.active) return { active: store };
+    const refusal = modelMismatch({ store, recorded: recordedModel(reg.indexes[store]), binary: await this.binaryModel(root), expected: this.manager.retrieval(root).values.embeddingModel });
+    if (refusal && !force) return { confirm: `${refusal.detail} If you switch now, search and similarity are refused in this bundle until that is so.` };
+    await this.updateRegistry(root, (now) => {
+      if (store in now.indexes) now.active = store;
+    });
+    this.changed();
+    return { active: store };
+  }
+
+  /** Delete an index that is not the active one: its store file, its ledger, and its registry entry. */
+  async removeIndex(root: string, store: string): Promise<{ removed: string[] } | Problem> {
+    const reg = await this.registry(root);
+    if (reg.unreadable) return { title: "The index registry could not be read", detail: `${this.indexPath(root)} is left as it is. Fix or delete it first.` };
+    if (!validStoreName(store) || !(store in reg.indexes)) return { title: "No such index", detail: `${store} is not an index of this bundle.` };
+    if (store === reg.active) return { title: "The active index is not removed", detail: `${store} is the index that is searched. Switch to another one first.` };
+    const adapter = this.app.vault.adapter as { exists: (p: string) => Promise<boolean>; remove?: (p: string) => Promise<void> };
+    if (typeof adapter.remove !== "function") return { title: "Files cannot be deleted here" };
+    const removed: string[] = [];
+    // No mif-cli command may be using the store while its file goes.
+    await (this.queues.get(this.abs(this.dbPath(root, store))) ?? Promise.resolve());
+    for (const path of [this.dbPath(root, store), `${this.dbPath(root, store)}-wal`, `${this.dbPath(root, store)}-shm`, `${this.dbPath(root, store)}-journal`, this.ledgerPath(root, store)]) {
+      if (!(await adapter.exists(path))) continue;
+      await adapter.remove(path);
+      removed.push(path);
+    }
+    this.ledgers.delete(this.ledgerPath(root, store));
+    await this.updateRegistry(root, (now) => {
+      if (now.active !== store) delete now.indexes[store];
+    });
+    this.changed();
+    return { removed };
   }
 
   // --- search ---------------------------------------------------------------------
 
   async search(root: string, query: string, options: SearchOptions | number = {}): Promise<Hit[] | Problem> {
     const o = typeof options === "number" ? { limit: options } : options;
-    if (!(await this.hasStore(root))) return { title: "Nothing ingested yet", detail: "Run “Ingest this bundle into the vector store” first." };
-    const args = ["search", query, "--db-path", this.abs(this.dbPath(root)), "--limit", String(o.limit ?? 10)];
-    if (o.semantic) args.push("--mode", "semantic");
-    if (o.entityType) args.push("--entity-type", o.entityType);
-    const folder = o.folder === undefined ? undefined : this.manager.toBundlePath(root, o.folder).replace(/^\/+|\/+$/g, "");
-    if (folder) args.push("--source-prefix", `${folder}/`);
-    const r = await this.run(args);
+    const begun = await this.prepare(root, async () => {
+      const found = await this.queryStore(root, o.index);
+      if ("title" in found) return found;
+      const args = ["search", query, "--db-path", this.abs(this.dbPath(root, found.store)), "--limit", String(o.limit ?? 10)];
+      if (o.semantic) args.push("--mode", "semantic");
+      if (o.entityType) args.push("--entity-type", o.entityType);
+      const folder = o.folder === undefined ? undefined : this.manager.toBundlePath(root, o.folder).replace(/^\/+|\/+$/g, "");
+      if (folder) args.push("--source-prefix", `${folder}/`);
+      return this.queued(args);
+    });
+    if ("title" in begun) return begun;
+    const r = await begun.run;
     if (r.code !== 0) return this.fail(r);
     const matches = parseMatches(r.stdout);
     if (!matches) return { title: "Unexpected mif-cli output", detail: r.stdout.slice(0, 200) };
     return this.resolve(root, matches);
   }
 
-  async similar(file: TFile, limit = 10): Promise<Hit[] | Problem> {
+  async similar(file: TFile, limit = 10, index?: string): Promise<Hit[] | Problem> {
     const root = this.manager.rootFor(file.path);
     const id = this.manager.get(file.path)?.frontmatter?.id;
     if (root === null || typeof id !== "string") return { title: "Not a MIF concept" };
-    if (!(await this.hasStore(root))) return { title: "Nothing ingested yet", detail: "Ingest this note or its bundle first." };
-    const r = await this.run(["find-similar", `urn:mif:${id}`, "--db-path", this.abs(this.dbPath(root)), "--limit", String(limit)]);
+    const begun = await this.prepare(root, async () => {
+      const found = await this.queryStore(root, index);
+      if ("title" in found) return found.title === "Nothing ingested yet" ? { title: found.title, detail: "Ingest this note or its bundle first." } : found;
+      return this.queued(["find-similar", `urn:mif:${id}`, "--db-path", this.abs(this.dbPath(root, found.store)), "--limit", String(limit)]);
+    });
+    if ("title" in begun) return begun;
+    const r = await begun.run;
     if (r.code !== 0) return this.fail(r);
     // find-similar ranks by cosine similarity, so its score is one.
     return this.resolve(root, parseScored(r.stdout).map((m) => ({ ...m, cosine: m.score })));
@@ -790,15 +1526,16 @@ export class MifCli {
   async gaps(root: string, progress?: (done: number, total: number) => void): Promise<GapReport | Problem> {
     const index = this.manager.bundleInfo(root)?.index;
     if (!index) return { title: "Not a MIF bundle" };
-    if (!(await this.hasStore(root))) return { title: "Nothing ingested yet", detail: "Run “Ingest this bundle into the vector store” first." };
-    const stats = await this.stats(root);
+    const found = await this.queryStore(root);
+    if ("title" in found) return found;
+    const stats = await this.stats(root, found.store);
     if (!stats) return { title: "mif-cli could not read the vector store" };
     const idOf = new Map<string, string>();
     for (const [id, path] of index.byId) idOf.set(path, id);
     const similar = new Map<string, Map<string, number>>();
     const ids = [...index.concepts.values()].map((c) => c.frontmatter.id).filter((id): id is string => typeof id === "string");
     for (let i = 0; i < ids.length; i++) {
-      const r = await this.run(["find-similar", `urn:mif:${ids[i]}`, "--db-path", this.abs(this.dbPath(root)), "--limit", String(Math.max(stats.count, 1))]);
+      const r = await this.run(["find-similar", `urn:mif:${ids[i]}`, "--db-path", this.abs(this.dbPath(root, found.store)), "--limit", String(Math.max(stats.count, 1))]);
       // A concept that was never ingested has no row; that is the coverage view's business.
       if (r.code === 0) similar.set(ids[i]!.toLowerCase(), new Map(parseScored(r.stdout).map((m) => [idFromUrn(m.id).toLowerCase(), m.score])));
       else if (r.code === -1) return this.fail(r);
@@ -940,6 +1677,44 @@ export class SearchModal extends Modal {
   override onClose() {
     this.contentEl.empty();
   }
+}
+
+/** One index in a few words: its model, what it holds, and when it was built. */
+export function indexLineText(i: IndexLine): string {
+  const r = i.record;
+  return [
+    `model ${modelText(recordedModel(r))}`,
+    r.documents === undefined ? `${i.entries} in its ledger` : `${r.documents} documents${r.passages === undefined ? "" : `, ${r.passages} passages`}`,
+    r.builtAt ? `built ${r.builtAt.slice(0, 10)}` : "",
+    i.exists ? "" : "store file missing",
+  ].filter(Boolean).join(" · ");
+}
+
+/** Choose one of a bundle's indexes. */
+export class IndexPicker extends FuzzySuggestModal<IndexLine> {
+  constructor(app: App, private readonly lines: IndexLine[], placeholder: string, private readonly onPick: (line: IndexLine) => void) {
+    super(app);
+    this.setPlaceholder(placeholder);
+  }
+  override getItems(): IndexLine[] {
+    return this.lines;
+  }
+  override getItemText(line: IndexLine): string {
+    return `${line.store} · ${indexLineText(line)}`;
+  }
+  override onChooseItem(line: IndexLine): void {
+    this.onPick(line);
+  }
+}
+
+/** How a bundle's ingest went, for a notice. */
+export function bundleIngestText(root: string, r: BundleIngest): string {
+  if (r.problem && !r.stored && !r.unchanged) return `MIF: nothing was ingested. ${problemText(r.problem)}`;
+  if (r.problem) return `MIF: the ingest ended early. ${problemText(r.problem)} mif-cli had stored ${r.stored} concept${r.stored === 1 ? "" : "s"} in ${root ? `${root}/` : ""}.mif/${r.store} by then, and ${r.unchanged} were already current.`;
+  const refused = r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : "";
+  const beside = r.active ? "" : " This is not the active index: this mif-cli embeds with another model than the active one was built with. Search still uses the active index until you run “Switch the active index”.";
+  const blocks = r.blocks ? ` The embedding block was written to ${r.blocks} note${r.blocks === 1 ? "" : "s"}.` : "";
+  return `MIF: ${r.stopped ? "stopped. " : ""}${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/${r.store}, ${r.unchanged} already current${refused}.${beside}${blocks}`;
 }
 
 /** Notice for an ingest result. */

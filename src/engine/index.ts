@@ -98,6 +98,11 @@ export {
   parseStats, parseVersion, passageLine, relationshipGaps, snippet, versionAtLeast,
   type Coverage, type CoverageState, type EmbeddingInfo, type GapPair, type IngestResult, type Ledger, type LedgerEntry, type Match, type Problem, type ScoredId, type StoreStats,
 } from "./cli";
+export {
+  blockCleanLines, DEFAULT_LEDGER, DEFAULT_STORE, embeddingBlockState, emptyRegistry, INDEX_FILE, ledgerDigest, ledgerNameFor, modelMismatch, modelSlug, modelText, parseRegistry, recordedModel,
+  sameModel, serializeRegistry, snapshot, storeNameFor, updatedRecord, validStoreName, verificationLines,
+  type BlockCleanResult, type BlockCleanRow, type BlockCounts, type BlockState, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexUpdate, type IndexVerification, type ModelCheck,
+} from "./index-registry";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,

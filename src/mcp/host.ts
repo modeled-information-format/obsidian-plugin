@@ -77,6 +77,53 @@ export interface StoreView {
   refused: Array<{ path: string; reason: string }>;
   /** Stored documents whose note is gone. */
   orphans: number;
+  /** What is recorded about the bundle's vector indexes; absent from a host that keeps no record. */
+  index?: StoreIndexView;
+}
+
+/** One vector index of a bundle, as its registry records it. A missing `model` means the model is not recorded. */
+export interface IndexView {
+  /** The store's file name in the bundle's `.mif` folder. */
+  store: string;
+  active: boolean;
+  /** The store file is there. */
+  exists: boolean;
+  model?: string;
+  model_version?: string;
+  dimensions?: number;
+  normalized?: boolean;
+  plugin_version?: string;
+  cli_version?: string;
+  built_at?: string;
+  updated_at?: string;
+  /** Documents and passages mif-cli counted at the last bundle ingest or verification. */
+  documents?: number;
+  passages?: number;
+  /** SHA-256 over the index's ledger: one sorted line per concept, its id and content hash. */
+  digest?: string;
+  /** Entries in the index's ledger now. */
+  ledger_entries: number;
+  /** What the index held before it was built again, or what the index it follows held. */
+  previous?: { store?: string; documents?: number; passages?: number; digest?: string; built_at?: string; digest_matches?: boolean };
+}
+
+export interface StoreIndexView {
+  /** Vault path of the registry file. */
+  file: string;
+  /** The registry file exists. Without it the store is used as it is and its model is not recorded. */
+  recorded: boolean;
+  active: string;
+  indexes: IndexView[];
+  /** The model the mif-cli in use embeds with, when this device knows it. */
+  cli_model?: { model: string; model_version?: string; dimensions: number };
+  /** The model name the settings expect, when they name one. */
+  expected_model?: string;
+  /** Why semantic search of the active index is refused now. */
+  search_refused?: string;
+  /** How the concepts the active index holds carry their `embedding` block. */
+  embedding_blocks: { written: boolean; held: number; match: number; missing: number; differs: number; unjudged: number; carried: number };
+  /** What to do about what is not as it should be. */
+  notes: string[];
 }
 
 export interface GapPairView {

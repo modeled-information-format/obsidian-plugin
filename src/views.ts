@@ -2,7 +2,7 @@
 
 import { ItemView, MarkdownView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 
-import { retrievalLine, TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
+import { modelText, recordedModel, retrievalLine, TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
 import type { MifCli, StoreStatus } from "./cliBridge";
 import type { FileAnalysis, MifManager } from "./manager";
 import type { MifSettings } from "./settings";
@@ -191,14 +191,18 @@ export class ReportView extends ItemView {
       this.store = { revision, byRoot };
     } else {
       // Notes change far more often than the store: recount coverage, keep what mif-cli said.
-      for (const [root, status] of this.store.byRoot) status.coverage = await cli.coverage(root);
+      for (const [root, status] of this.store.byRoot) {
+        status.coverage = await cli.coverage(root);
+        status.index = await cli.indexStatus(root);
+      }
     }
     if (run !== this.storeRun || !this.store) return;
     el.empty();
     for (const [root, s] of this.store.byRoot) {
       const n = (state: string) => s.coverage.rows.filter((r) => r.state === state).length;
       const p = el.createEl("p", { cls: "mif-store-line" });
-      p.createSpan({ text: `Vector store${root ? ` (${root})` : ""}: ${s.stats?.count ?? "?"} documents` });
+      const active = s.index.indexes.find((i) => i.active);
+      p.createSpan({ text: `Vector store${root ? ` (${root})` : ""}: ${s.stats?.count ?? "?"} documents${s.stats?.passages === undefined ? "" : `, ${s.stats.passages} passages`} in ${s.index.active} · model ${modelText(recordedModel(active?.record))}` });
       const flag = (count: number, text: string) => {
         if (count) p.createSpan({ cls: "mif-warning-text", text: ` · ${count} ${text}` });
       };
@@ -207,6 +211,10 @@ export class ReportView extends ItemView {
       flag(cli.refusals(root).length, "refused");
       flag(s.prunable.length, "to prune");
       flag(s.stats?.withoutText ?? 0, "need re-ingest for snippets");
+      flag(s.index.indexes.length - 1, "other index(es)");
+      if (s.index.refusal) p.createSpan({ cls: "mif-error-text", text: " · search refused: model mismatch" });
+      // What is not as it should be with the index, and what to do about it.
+      for (const note of s.index.notes) el.createEl("p", { cls: "mif-warning-text mif-store-line", text: note });
       const actions = p.createSpan({ cls: "mif-row-actions" });
       actions.createEl("a", { text: "Coverage", href: "#" }).onclick = (e) => {
         e.preventDefault();

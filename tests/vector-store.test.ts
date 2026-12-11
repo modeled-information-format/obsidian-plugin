@@ -91,7 +91,7 @@ describe("mif-cli 0.13.0 output", () => {
   it("parses prune and stats", () => {
     expect(parsePrune(REAL.pruneDry)).toEqual(["urn:mif:c0000000-0000-4000-8000-0000000000ff"]);
     expect(parsePrune(REAL.pruned)).toEqual(["urn:mif:c0000000-0000-4000-8000-0000000000ff"]);
-    expect(parseStats(REAL.stats)).toEqual({ count: 4, dim: 384, withoutText: 2 });
+    expect(parseStats(REAL.stats)).toEqual({ count: 4, dim: 384, passages: 21, withoutText: 2 });
   });
 });
 

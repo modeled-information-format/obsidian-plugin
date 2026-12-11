@@ -4,13 +4,13 @@
 // mcpWrites.ts.
 
 import type { App } from "obsidian";
-import type { MifCli } from "./cliBridge";
+import type { IndexStatus, MifCli } from "./cliBridge";
 import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { AccessView, ClaimsView, DependentView, RetrievalSettingsView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -345,6 +345,53 @@ export class VaultMcpHost implements McpHost {
       never: at("never"),
       refused: this.cli.refusals(bundle).map((r) => ({ path: r.path, reason: [r.problem.title, r.problem.detail].filter(Boolean).join(": ") })),
       orphans: status.prunable.length,
+      index: this.indexView(status.index),
+    };
+  }
+
+  private indexView(s: IndexStatus): StoreIndexView {
+    return {
+      file: s.file,
+      recorded: s.recorded,
+      active: s.active,
+      indexes: s.indexes.map((i) => {
+        const r = i.record;
+        const p = r.previous;
+        return {
+          store: i.store,
+          active: i.active,
+          exists: i.exists,
+          ...(r.model ? { model: r.model } : {}),
+          ...(r.modelVersion ? { model_version: r.modelVersion } : {}),
+          ...(r.dimensions === undefined ? {} : { dimensions: r.dimensions }),
+          ...(r.normalized === undefined ? {} : { normalized: r.normalized }),
+          ...(r.pluginVersion ? { plugin_version: r.pluginVersion } : {}),
+          ...(r.cliVersion ? { cli_version: r.cliVersion } : {}),
+          ...(r.builtAt ? { built_at: r.builtAt } : {}),
+          ...(r.updatedAt ? { updated_at: r.updatedAt } : {}),
+          ...(r.documents === undefined ? {} : { documents: r.documents }),
+          ...(r.passages === undefined ? {} : { passages: r.passages }),
+          ...(r.digest ? { digest: r.digest } : {}),
+          ledger_entries: i.entries,
+          ...(p
+            ? {
+                previous: {
+                  ...(p.store ? { store: p.store } : {}),
+                  ...(p.documents === undefined ? {} : { documents: p.documents }),
+                  ...(p.passages === undefined ? {} : { passages: p.passages }),
+                  ...(p.digest ? { digest: p.digest } : {}),
+                  ...(p.builtAt ? { built_at: p.builtAt } : {}),
+                  ...(p.digest && r.digest ? { digest_matches: p.digest === r.digest } : {}),
+                },
+              }
+            : {}),
+        };
+      }),
+      ...(s.binary ? { cli_model: { model: s.binary.model, ...(s.binary.modelVersion ? { model_version: s.binary.modelVersion } : {}), dimensions: s.binary.dimensions } } : {}),
+      ...(s.expected ? { expected_model: s.expected } : {}),
+      ...(s.refusal ? { search_refused: s.refusal } : {}),
+      embedding_blocks: { written: s.blocks.writes, held: s.blocks.held, match: s.blocks.match, missing: s.blocks.missing, differs: s.blocks.differs, unjudged: s.blocks.unjudged, carried: s.blocks.carried },
+      notes: s.notes,
     };
   }
 

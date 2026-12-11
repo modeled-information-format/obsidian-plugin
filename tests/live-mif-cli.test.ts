@@ -90,4 +90,57 @@ describe.skipIf(!BIN)("mif-cli bridge, live", () => {
     const r = await cli.gaps("");
     expect(r).toMatchObject({ compared: 3 });
   }, 120_000);
+
+  it("names its model when asked through a throwaway store, and the index it built records the same", async () => {
+    // A bundle of its own, whose `.mif` folder is read and written on disk.
+    const own = join(dir, "own");
+    mkdirSync(join(own, ".mif"), { recursive: true });
+    for (const f of ["cited.md", "uncited.md"]) writeFileSync(join(own, f), files[f]!);
+    const v = memoryApp({ "cited.md": files["cited.md"]!, "uncited.md": files["uncited.md"]! });
+    Object.assign(v.app.vault.adapter, {
+      getFullPath: (p: string) => join(own, p),
+      exists: async (p: string) => existsSync(join(own, p)),
+      read: async (p: string) => readFileSync(join(own, p), "utf8"),
+      write: async (p: string, d: string) => writeFileSync(join(own, p), d),
+      mkdir: async (p: string) => void mkdirSync(join(own, p), { recursive: true }),
+      remove: async (p: string) => rmSync(join(own, p), { force: true }),
+    });
+    const settings = { ...DEFAULT_SETTINGS, mifCliPath: BIN, writeEmbeddingReference: false };
+    const manager = new MifManager(v.app as never, () => settings);
+    await manager.loadBundles();
+    await manager.scanAll();
+    manager.rebuildIndexes();
+    const cli = new MifCli(v.app as never, manager, () => settings, execFile as never);
+    cli.pluginVersion = "0.0.0-test";
+
+    const asked = await cli.binaryModel("");
+    expect(asked).toMatchObject({ dimensions: 384, normalized: true });
+    expect(asked!.model).toMatch(/MiniLM/);
+    expect(asked!.modelVersion).toMatch(/^[0-9a-f]{40}$/);
+    // The probe left nothing but what it learned.
+    expect(existsSync(join(own, ".mif/local/model-probe.md"))).toBe(false);
+    expect(existsSync(join(own, ".mif/local/model-probe.db"))).toBe(false);
+    expect(existsSync(join(own, ".mif/local/binary-model.json"))).toBe(true);
+    expect(existsSync(join(own, ".mif/vectors.db"))).toBe(false);
+
+    expect(await cli.ingestBundle("")).toMatchObject({ stored: 2, store: "vectors.db", active: true });
+    const registry = JSON.parse(readFileSync(join(own, ".mif/index.json"), "utf8")) as { active: string; indexes: Record<string, Record<string, unknown>> };
+    expect(registry.active).toBe("vectors.db");
+    expect(registry.indexes["vectors.db"]).toMatchObject({ model: asked!.model, modelVersion: asked!.modelVersion, dimensions: 384, documents: 2, pluginVersion: "0.0.0-test" });
+    expect(registry.indexes["vectors.db"]!.passages).toBeGreaterThan(0);
+
+    // A search changes neither the store nor the registry.
+    const before = [readFileSync(join(own, ".mif/vectors.db")), readFileSync(join(own, ".mif/index.json"), "utf8")] as const;
+    expect(await cli.search("", "rotation")).toBeInstanceOf(Array);
+    expect(readFileSync(join(own, ".mif/vectors.db")).equals(before[0])).toBe(true);
+    expect(readFileSync(join(own, ".mif/index.json"), "utf8")).toBe(before[1]);
+
+    const verified = await cli.verify("");
+    expect(verified).toMatchObject({ documents: 2, concepts: 2, ledger: 2, current: 2, model: asked, binary: asked });
+
+    // An index that records another model is not queried.
+    registry.indexes["vectors.db"]!.model = "example/other-model";
+    writeFileSync(join(own, ".mif/index.json"), JSON.stringify(registry));
+    expect(await cli.search("", "rotation")).toMatchObject({ title: "The index was built with a different embedding model" });
+  }, 300_000);
 });

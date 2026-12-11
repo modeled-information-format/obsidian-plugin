@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:08:07Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -122,18 +122,24 @@ there. They read the ontology chain of the active note's bundle.
 | Reload bundle configuration | Re-read `.mif/config.yaml` (namespaces, relationship types, and the retrieval settings under `obsidian_mif.retrieval`), ontologies, entities, and each bundle's access file. Run it after editing a file under `.mif/`: Obsidian reports no change there. A bundle whose file has just turned **Background ingest** on has its existing vector store caught up |
 | Rescan all bundles | Re-read every note (the bundle report's **Rescan**) |
 | Remove access fields from notes | Take `temporal.accessCount` and `temporal.lastAccessed` out of every concept that carries them, after saying how many and asking. With **Track access** on, each note's values are first merged into the bundle's `.mif/local/access.json` (the larger count, the later time); with it off they are not kept. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged |
+| Remove embedding blocks from notes | Take the `embedding` block out of every concept that carries one, after saying how many and asking. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged. The vector store, its ledger, and the index registry are not touched, and no note reads as changed since ingest because of it. While **Write the embedding reference into notes** is on for a bundle, the next ingest of that bundle you start writes the blocks again: turn it off first to keep them out |
 | Write retrieval settings to the vault configuration | Write the retrieval settings now in force for a bundle (the two freshness bands, the three similarity thresholds, access tracking and whether it keeps concepts fresh, background ingest, the embedding reference, and the expected embedding model when one is known) into `obsidian_mif.retrieval` of that bundle's `.mif/config.yaml`, after saying what will be written and asking. The bundle is the active note's; with no note open and several bundles, it asks which. The file and its folder are created if they are not there; every other key, comment, and line of the file stays as it is. A file that is not valid YAML, or whose `obsidian_mif` block is written between braces on one line, is left untouched and the report says why. Afterwards the configuration is reloaded and a report lists what was written. From then on those values hold on every device that reads the vault. See [Settings](settings.md#retrieval-settings-in-the-vault-configuration-file) |
 
 ## mif-cli (desktop, when mif-cli 0.13.0 or later is found)
 
 | Command | What it does |
 |---|---|
-| Ingest this note into the vector store | *Concept.* Embed it into the bundle's `.mif/vectors.db` |
-| Ingest this bundle into the vector store | Embed every new or changed concept of the bundle; concepts the store already holds unchanged are skipped |
+| Ingest this note into the vector store | *Concept.* Embed it into the bundle's index for the model mif-cli uses (`.mif/vectors.db` unless the model has changed). Refused, with nothing stored, when that index does not exist yet beside an active index of another model |
+| Ingest this bundle into the vector store | Embed every new or changed concept of the bundle; concepts the store already holds unchanged are skipped. Records the model, the versions, the counts, and the digest in `.mif/index.json`. When mif-cli embeds with another model than the active index was built with, the concepts go into a second index for that model, the active index is left as it is, and the notice says so. With **Write the embedding reference into notes** on, and the active index the one ingested into, it then writes the `embedding` block on every concept that index holds |
 | Semantic search | Rank ingested concepts against a query, show the passage that matched, and open the note there; filter by entity type and folder |
 | Undo bulk relationship changes | List the last bulk changes and decisions made from the relationship gap report, by you or an agent, and undo any of them |
 | Find concepts similar to this note | *Concept.* Rank ingested concepts by similarity to it |
-| Prune the vector store | List the stored documents whose note is gone and, once confirmed, remove them from the store |
+| Prune the vector store | List the documents in the active index whose note is gone and, once confirmed, remove them from the store |
+| Verify the vector index | Report on the active index of the active note's bundle: the model it was built with and the one mif-cli uses now, plugin and mif-cli versions, documents and passages mif-cli counts in the store, the bundle's concepts, ledger entries, how many are current, changed, never ingested, or gone, and the index digest; and, against the index as it was before it was last built again (or the index it was built beside), whether the digest matches and how the counts moved. Records the counts and the digest in `.mif/index.json`. Writes no note. See [Content hash and index digest](content-hash.md) |
+| Build an index for the current model | When mif-cli embeds with another model than the active index was built with (or than **Expected embedding model** names for an index that records none): after asking, ingest every concept of the bundle into a second index, `.mif/vectors.<model>.db`, with its own ledger. The active index is not changed and stays the one searched. Writes no note |
+| Switch the active index | List the bundle's other indexes and make the one you pick the active one: the index search, similarity, coverage, the gap report, and background ingest use. Asks first when the mif-cli in use cannot query it. Changes `active` in `.mif/index.json` and nothing else |
+| Remove an inactive index | List the bundle's inactive indexes and, once confirmed, delete the one you pick: its store file, its ledger, and its entry in `.mif/index.json`. The active index is never removed |
+| Record the current model as this index's model | For an active index built before models were recorded: after asking, record the model the mif-cli in use embeds with as that index's model. Do it only when that mif-cli, or one with the same model, built the index; the plugin cannot check. Refused when the index already names a model, or when **Expected embedding model** names a different one |
 | Open vector store coverage | Open the panel of concepts never ingested or changed since they were ingested |
 | Open relationship gap report | Open the panel of similar concepts with no relationship, and related concepts that are unalike |
 

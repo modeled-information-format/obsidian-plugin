@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:08:57Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -84,7 +84,7 @@ Always offered.
 | `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
 | `mif_vault_list_entities` | Lists the entities concepts refer to. | `type`, `name_contains`, `bundle`, `referenced_by`, `include_references`, `group_by_type` |
-| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (vector store coverage), `settings` (per bundle, each retrieval setting in force with its value and its source: `vault` for the bundle's `.mif/config.yaml`, `device` for this device's settings, `default` for the built-in value; and what is wrong with the file's block, if anything), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
+| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (per bundle: vector store coverage, and under `index` the bundle's vector indexes as `.mif/index.json` records them: for each its store file, whether it is the active one, embedding model, model version, dimensions, plugin and mif-cli versions, when it was built and last written, documents and passages when last counted, ledger entries, the index digest, and what it held before it was built again with whether the digest matches; the model of the mif-cli in use when this device knows it; the expected model; why search is refused, if it is; and how many concepts the active index holds carry a matching `embedding` block, none, or one of another model), `settings` (per bundle, each retrieval setting in force with its value and its source: `vault` for the bundle's `.mif/config.yaml`, `device` for this device's settings, `default` for the built-in value; and what is wrong with the file's block, if anything), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
@@ -149,7 +149,7 @@ Offered only while **Allow MCP writes** is on.
 | `mif_vault_write_relationship` | `add`, `update` (type, strength), `remove`. | Which type, when `add` gives none. Before `update` and `remove`. |
 | `mif_vault_write_reference` | `add_citation`, `create_entity`, `add_entity_reference` (by urn or by name). | Which entity, when a name matches several. |
 | `mif_vault_resolve_gaps` | `preview`: what an action would do to the pairs of the gap report that a threshold and scope keep, at most 100; writes nothing. `apply`: makes that plan once. Actions: `relate` and `decide` for similar pairs with no relationship, `retype`, `remove` and `decide` for relationships between unalike concepts. Each pair counts as a write. `all` with `min_cosine` relates every similar pair at or above the threshold, without the cap, except those decided on; it counts as one write, because you confirm its counts; past the **Bulk add limit** you must type the number of relationships. | Before every `apply`, by elicitation. A client that cannot ask cannot apply. |
-| `mif_vault_ingest_concepts` | Embeds a bundle's new and changed concepts. Changes the vector store and no note. | No. |
+| `mif_vault_ingest_concepts` | Embeds a bundle's new and changed concepts. Changes the vector store, its ledger, and `.mif/index.json`, and no note. Returns an error and stores nothing when the mif-cli in use embeds with another model than the active index and the bundle has no index for that model yet: a second index is begun only from Obsidian. | No. |
 
 ## Prompts
 
@@ -190,8 +190,13 @@ No MCP tool writes `.mif/config.yaml`.
 
 ## Reading and access tracking
 
-No read tool and no resource read writes a note, the ingest ledger, or any
-other file a vault keeps under version control. With **Track access** on,
+No read tool and no resource read writes a note, the ingest ledger, the
+index registry, or any other file a vault keeps under version control.
+`mif_vault_search_concepts` returns an error, and mif-cli is not run, when
+the active index was built with another embedding model than the mif-cli in
+use or than the settings expect; the error names both models. The first
+search after mif-cli is installed or replaced asks it for its model once,
+which writes `.mif/local/binary-model.json` on this device. With **Track access** on,
 `mif_vault_get_concept` and reading a concept as a resource count as a read
 of that concept: at most one an hour per concept, kept in the bundle's
 `.mif/local/access.json` on this device. A search hit, a line in a listing,

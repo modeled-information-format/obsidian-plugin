@@ -2,7 +2,7 @@
 id: 891e20cd-9ff9-43b1-ae85-0422def9cbd5
 type: semantic
 created: 2026-12-11T22:24:40Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:08:57Z
 namespace: _semantic/reference
 title: Files the plugin writes
 tags:
@@ -28,6 +28,10 @@ relationships:
   target: mcp.md
 - type: relates-to
   target: ../how-to/freshness.md
+- type: relates-to
+  target: content-hash.md
+- type: relates-to
+  target: ../how-to/semantic-search.md
 citations:
 - "@type": Citation
   citationType: specification
@@ -81,9 +85,13 @@ and status reports), writes no note, no file under `.mif/` other than
 | `<bundle>/.mif/local/access.json` | **Track access** is on |
 | `<plugin>/debug.log` | **Developer commands** is on |
 
-Search and the `store` and `gaps` reports run `mif-cli` against
-`<bundle>/.mif/vectors.db`. The plugin changes nothing there on a read; what
-SQLite does to the file when it is opened is mif-cli's.
+| `<bundle>/.mif/local/binary-model.json`, and for a moment `model-probe.md` and `model-probe.db` beside it | A search, similarity query, or gap report needs the model of a mif-cli this device has not asked yet |
+
+Search and the `store` and `gaps` reports run `mif-cli` against the bundle's
+active index, `<bundle>/.mif/vectors.db` unless another was made active. The
+plugin changes nothing there on a read, and never writes
+`<bundle>/.mif/index.json` or a ledger on one. A `mif-cli search` leaves the
+store file byte for byte as it was (observed with mif-cli 0.13.0).
 
 ## Notes
 
@@ -100,7 +108,7 @@ started it in that note.
 | `## Relationships` section, and an existing `## Citations` section, rebuilt from frontmatter | With the `modified` stamp | **Mode** is Sync |
 | Relationship targets (frontmatter and body) that pointed at a moved concept, and a moved concept's own relative targets | After a note or folder is renamed or moved, once Obsidian's own link update has settled | always |
 | A relationship line damaged by a rename | A few seconds after the rename is handled | always |
-| `embedding` block | After an ingest you start stores the concept, once you have left the note | **Write the embedding reference into notes** is on |
+| `embedding` block | After an ingest of the bundle you start, on every concept the active index holds that lacks the block or names another model; after you ingest one note, on that note. Once you have left the note. Not while the index's model is not recorded | **Write the embedding reference into notes** is on |
 
 Background ingest, access tracking, validation, search, and every panel write
 no note.
@@ -122,6 +130,7 @@ no note.
 | Promote in the agent review panel | `provenance.trustLevel` |
 | Reject in the agent review panel | The note goes to the trash; a concept it superseded has its validity reopened |
 | Remove access fields from notes | `temporal.accessCount` and `temporal.lastAccessed` are removed |
+| Remove embedding blocks from notes | The `embedding` block is removed |
 | MCP write tools, while **Allow MCP writes** is on | New concepts; edits to text, relationships, citations, and entity references; `temporal.validUntil` of a superseded or merged concept |
 
 ## In a bundle's `.mif/` folder
@@ -133,8 +142,13 @@ no note.
 | `<bundle>/.mif/gap-decisions.json` | plugin | You or an MCP client decide on a pair in the relationship gap report, or undo that | Shared record |
 | `<bundle>/.mif/agent-review.json` | plugin | **Review notes agents write into files** is turned on (a first record of the notes there now), and each time you accept, promote, or reject a note in review | Shared record |
 | `<bundle>/.mif/vectors.db`, and any files SQLite keeps beside it | mif-cli | An ingest (a command, an MCP ingest, or background ingest) and a prune | Rebuildable: ingest the bundle again |
-| `<bundle>/.mif/ingest-ledger.json` | plugin | After each ingest batch and each prune. Never on a read | Rebuildable: ingest the bundle again |
+| `<bundle>/.mif/ingest-ledger.json` | plugin | After each ingest batch and each prune. Emptied when the store file is gone and the index is built again. Never on a read | Rebuildable: ingest the bundle again |
+| `<bundle>/.mif/vectors.<model>.db`, and any files SQLite keeps beside it | mif-cli | **Build an index for the current model**, and every later ingest while mif-cli embeds with that model. `<model>` is the model's name in lower case with every run of other characters than letters and digits made a hyphen; the first 8 characters of the model version, or the dimensions, are added when the name alone is taken by an index of another version. Deleted by **Remove an inactive index** | Rebuildable: build the index again |
+| `<bundle>/.mif/ingest-ledger.<model>.json` | plugin | As `ingest-ledger.json`, for the index `vectors.<model>.db` | Rebuildable |
+| `<bundle>/.mif/index.json` | plugin | After an ingest that stored or recorded something, a prune, **Verify the vector index**, **Switch the active index**, **Remove an inactive index**, and **Record the current model as this index's model**. Never on a read, a search, or a status report. A file that is not a valid registry is left as it is and reported | Rebuildable, apart from what it remembers of earlier builds. It describes the store files beside it: version or sync it exactly as you do them |
 | `<bundle>/.mif/local/.gitignore` | plugin | Once, when the plugin creates `.mif/local/`. Holds `*`, so git ignores the folder | Device-local |
+| `<bundle>/.mif/local/binary-model.json` | plugin | The plugin learns which model a mif-cli binary embeds with: from an ingest that stored a document, or by asking a binary it has not asked, once for each binary (its path, version, file size, and modification time) | Device-local: deleting it makes the plugin ask again |
+| `<bundle>/.mif/local/model-probe.md`, `model-probe.db` | plugin, mif-cli | While mif-cli is asked for its model: a one-line note is ingested into a throwaway store, and both are deleted when it answers. mif-cli has no command that names its model | Device-local, temporary |
 | `<bundle>/.mif/local/access.json` | plugin | **Track access** is on and a concept was read: about ten seconds after the first read not yet written, and when the plugin unloads. One write covers every read in between. Also by **Remove access fields from notes** while tracking is on | Device-local |
 
 The plugin reads and never writes `<bundle>/.mif/ontologies/` and
@@ -145,6 +159,59 @@ comment, and line of the file is left byte for byte as it was. Nothing
 writes that file on a read, in the background, or through the MCP server.
 [Settings](settings.md#retrieval-settings-in-the-vault-configuration-file)
 describes the block.
+
+### `index.json`
+
+The registry of a bundle's vector indexes: which store is searched, and for
+each store what built it.
+
+```json
+{
+ "version": 1,
+ "active": "vectors.db",
+ "indexes": {
+  "vectors.db": {
+   "model": "example/mini-embed",
+   "modelVersion": "0123456789abcdef0123456789abcdef01234567",
+   "dimensions": 384,
+   "normalized": true,
+   "pluginVersion": "0.6.1",
+   "cliVersion": "0.13.0",
+   "builtAt": "2026-12-01T09:30:00.000Z",
+   "updatedAt": "2026-12-08T17:02:11.000Z",
+   "documents": 412,
+   "passages": 1903,
+   "digest": "b78411bb6af01b3908990e90cec8d22a76b1d92c97f35455b6144125c640cc37",
+   "previous": {"documents": 409, "passages": 1890, "digest": "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab", "builtAt": "2026-10-10T08:00:00.000Z"}
+  }
+ }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | number | `1` |
+| `active` | string | The store file search, similarity, coverage, the gap report, prune, and background ingest use. A file name in `.mif/`, never a path |
+| `indexes` | object | One record per store file. Every field of a record is optional |
+| `model`, `modelVersion`, `dimensions`, `normalized` | string, string, integer, boolean | The embedding model the store's vectors were made with, as mif-cli names it on each document it stores. Recorded once and never changed: a store is never given vectors of another model. Absent: not recorded |
+| `pluginVersion`, `cliVersion` | string | The plugin and mif-cli versions of the last ingest or prune that wrote to the index |
+| `builtAt` | string | When the store file was created by an ingest, ISO 8601 UTC. Absent for a store that was there before the registry |
+| `updatedAt` | string | When an ingest or prune last changed the index |
+| `documents`, `passages` | integer | What `mif-cli corpus-stats` counted in the store at the last ingest of the bundle or verification |
+| `digest` | string | The [index digest](content-hash.md#index-digest) of the index's ledger, as of the last ingest, prune, or verification |
+| `previous` | object | `documents`, `passages`, `digest`, and `builtAt` of this index before its store file was deleted and built again; or, for an index built beside another, those of that other index with its file name in `store` |
+
+A bundle whose `vectors.db` was built before the registry existed has no
+`index.json`. The store is then used as it is, as the active index with no
+model recorded, and search is not refused. The file is written at the next
+ingest, prune, or verification. Its model is recorded by the first ingest you
+start that stores a document, or by **Record the current model as this
+index's model**; a background ingest does not record the model of a store
+that was already there.
+
+While an index records a model, a search with a mif-cli that embeds with
+another name, version, or dimensions is refused, and an ingest with it goes
+to that model's own index.
 
 ### `access.json`
 
@@ -205,3 +272,5 @@ cannot be read is left as it is and reported in the bundle report.
 - relates-to [Commands](commands.md)
 - relates-to [MCP server](mcp.md)
 - relates-to [Track freshness and validity](../how-to/freshness.md)
+- relates-to [Content hash and index digest](content-hash.md)
+- relates-to [Search concepts by meaning with mif-cli](../how-to/semantic-search.md)

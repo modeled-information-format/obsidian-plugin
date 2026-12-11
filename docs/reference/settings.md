@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:08:57Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -78,8 +78,8 @@ vault and wins: see
 | JSON-LD export folder | `exportFolder` | `dist/jsonld` | Where JSON-LD exports go |
 | mif-cli path (desktop) | `mifCliPath` | empty (search) | Absolute path to mif-rs's `mif-cli` (0.13.0 or later), used as given. Empty: the first `mif-cli` found on `PATH`, then in `~/.cargo/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` (Windows: `mif-cli.exe` on `PATH`, then `~\.cargo\bin`); relative `PATH` entries are skipped. **Test** runs it and shows which binary |
 | Background ingest | `backgroundIngest` | off | Desktop, with mif-cli and an existing vector store: ingest a concept a few seconds after it is added or changed, and catch up on everything new or changed when Obsidian starts. Updates the store only; never writes a note and never starts a store |
-| Write the embedding reference into notes | `writeEmbeddingReference` | on | After an ingest you start, write the `embedding` block (model, version, dimensions, vector address) into the note, once you have left it. Off leaves notes untouched. Background ingest never writes it. Blocks already written are left as they are |
-| Expected embedding model | `embeddingModel` | empty | The embedding model the vault's vector store is expected to be built with, as mif-cli names it (for example the `model` in a note's `embedding` block). Empty: whatever the installed mif-cli uses. mif-cli has no model option, so this names a model and does not choose one |
+| Write the embedding reference into notes | `writeEmbeddingReference` | on | The rule for the `embedding` block (model, version, dimensions, vector address). On: every concept the active vector index holds carries the block, naming that index's model. An ingest of the bundle that you start writes it on every such note that lacks it or names another model, whether the note was stored in that run or was already in the store; ingesting one note writes that note's. A note is written once you have left it. Background ingest and an MCP ingest never write a note, so notes they stored are without the block until your next ingest of the bundle; the bundle report and the coverage panel count them. Nothing is written while the index's model is not recorded, or into notes for an index that is not the active one. Off: no block is ever written. Blocks already in notes stay until you run **Remove embedding blocks from notes**. The store is the same either way, and the block does not count as a change to the note. mif-cli itself embeds a note once more after its block is written or removed |
+| Expected embedding model | `embeddingModel` | empty | The embedding model the vault's vector index is expected to be built with, as mif-cli names it (for example the `model` in a note's `embedding` block, or in `.mif/index.json`). When set, search, similarity, the duplicate check, and the gap report are refused while the active index records another model or the installed mif-cli embeds with another, and an ingest with another model goes to a second index, never into the active one. Empty: the model the index records is the one that holds. mif-cli has no model option, so this names a model and does not choose one |
 | Duplicate threshold | `duplicateThreshold` | 0.55 | Cosine similarity at or above which a new concept is reported as a likely duplicate |
 | Similar threshold | `similarThreshold` | 0.55 | Cosine similarity at or above which two unrelated concepts are a relationship gap |
 | Mislink threshold | `mislinkThreshold` | 0.1 | Cosine similarity at or below which a typed relationship is reported as a possible mislink |
