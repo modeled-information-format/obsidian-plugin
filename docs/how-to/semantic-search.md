@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T15:10:00Z
+modified: 2026-12-11T22:42:09Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -21,7 +21,7 @@ ontology:
 entity:
   name: Search concepts by meaning with mif-cli
   entity_type: how-to-guide
-description: Connect mif-rs's mif-cli, ingest concepts, search by meaning, keep the vector store current, and find duplicates and missing relationships (desktop only).
+description: Connect mif-rs's mif-cli, ingest concepts, search by meaning, keep the vector store current, find duplicates and missing relationships, and make every computer that opens the vault search it the same way (desktop only).
 diataxis_type: how-to
 ---
 
@@ -130,7 +130,8 @@ holds. A note ingested by another tool shows as never ingested until you run
 
 The three thresholds are cosine similarities in **Settings → MIF**. The
 defaults (0.55, 0.55, 0.1) are starting values: adjust them to what the
-reports show for your notes.
+reports show for your notes. A bundle can carry its own in its
+configuration file; see step 7.
 
 ## 6. Act on relationship gaps
 
@@ -194,3 +195,38 @@ history** there, or run **MIF: Undo bulk relationship changes**:
 
 What you decide is kept in the bundle, in `.mif/gap-decisions.json`, and
 changes no note. **Show decided pairs** lists them again, with **Undecide**.
+
+## 7. Make two computers search one vault the same way
+
+Settings are kept per computer. Two computers that open the same vault with
+different thresholds report different duplicates, gaps, and freshness. To
+give both the same answers, put the settings in the vault:
+
+1. On the computer whose settings you want, open a note of the bundle and
+   run **MIF: Write retrieval settings to the vault configuration**. It
+   lists what it will write and asks first.
+2. It writes the settings into the bundle's `.mif/config.yaml`, under
+   `obsidian_mif.retrieval`, and leaves the rest of the file as it was.
+3. Commit or sync `.mif/config.yaml` with the notes, as you do the rest of
+   the vault.
+4. On the other computer, once the file has arrived, run **MIF: Reload
+   bundle configuration**. Obsidian does not report changes under `.mif/`,
+   so the plugin reads the file again only then, or at the next start.
+
+From then on the file's values are used on both, whatever each computer's
+own settings say. **Settings → MIF** shows them as set by the file and does
+not let you change them there. To change one, edit the file and reload.
+
+To check, open the bundle report on each computer: its line of retrieval
+settings should say *vault file* beside every value and show the same
+values. An agent can check with `mif_vault_get_status` and
+`report: "settings"`.
+
+This makes the settings the same. It does not make the two vector stores the
+same: unless you sync `.mif/vectors.db` itself, each computer ingests into
+its own with the `mif-cli` it has installed. Ingest the bundle on both, and
+use the same `mif-cli` version on both. The path to `mif-cli`, the MCP port and token,
+and the bundle roots stay per computer.
+[Settings](../reference/settings.md#retrieval-settings-in-the-vault-configuration-file)
+lists which settings the file can hold and what happens to a value it gets
+wrong.

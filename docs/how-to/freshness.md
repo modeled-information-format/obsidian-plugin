@@ -2,7 +2,7 @@
 id: 4df67b8b-b376-55ec-beb8-9a306ab4029c
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:24:40Z
+modified: 2026-12-11T22:42:09Z
 namespace: _procedural/learning
 title: Track freshness and validity
 tags:
@@ -91,6 +91,18 @@ opens the new note for you to write. It is also a command,
 **Settings → MIF → Freshness → Thresholds** set the strength for *fresh*
 (default 0.75) and *ageing* (default 0.5); below that a concept is *stale*.
 The spec defines no bands.
+
+These, **Track access**, and **Access keeps concepts fresh** are kept per
+device. To have every device that opens the vault use the same ones, put
+them in the bundle's `.mif/config.yaml` with **MIF: Write retrieval settings
+to the vault configuration**; the file's values then win over each device's
+own.
+
+These, **Track access**, and **Access keeps concepts fresh** are kept per
+device. To have every device that opens the vault use the same ones, put
+them in the bundle's `.mif/config.yaml` with **MIF: Write retrieval settings
+to the vault configuration**; the file's values then win over each device's
+own.
 
 **Track access** (off by default) counts how often and how lately each
 concept is read: when you open it, and when an MCP client reads it. At most
