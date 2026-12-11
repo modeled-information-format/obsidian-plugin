@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T23:26:48Z
+modified: 2026-12-11T23:50:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -245,6 +245,12 @@ A client that fills arguments from words typed after a command may split a
 topic of several words across them, or pass only the first. `recall` takes a
 filter that names nothing in the vault back into its topic, and every prompt
 that takes free text tells the model to use all of what was typed.
+
+## What is not a tool
+
+The [retrieval evaluation](evaluation.md) is not an MCP tool. It is run from
+Obsidian, and its questions, runs, and results are not readable through the
+server.
 
 ## Retrieval settings and where they come from
 

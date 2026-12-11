@@ -17,7 +17,7 @@ import {
   storeNameFor, updatedRecord, validStoreName,
   type BlockCounts, type Coverage, type EmbeddingInfo, type GapPair, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexVerification, type IngestResult, type Ledger, type Match,
   type Problem, type StoreStats,
-  fillPage, foldHits, supersededExcerpt, validityText, type FilledPage, type Standing, type ValidRow,
+  fillPage, foldHits, supersededExcerpt, validityText, type FilledPage, type RetrievalOverrides, type RetrievalValues, type Standing, type ValidRow,
 } from "./engine";
 import { localPath, readLocalFile, writeLocalFile, type LocalAdapter } from "./localState";
 import type { MifManager } from "./manager";
@@ -147,6 +147,8 @@ export interface SearchOptions {
   semantic?: boolean;
   /** Search this index of the bundle (its store file name) and not the active one. */
   index?: string;
+  /** Retrieval settings to use for this search in place of those in force; the configuration is not changed. */
+  retrieval?: RetrievalOverrides;
 }
 
 export interface BundleIngest {
@@ -568,7 +570,8 @@ export class MifCli {
     return r.stdout.trim();
   }
 
-  private cliVersion(): string | undefined {
+  /** The version of the mif-cli in use, once it has been asked; undefined before. */
+  cliVersion(): string | undefined {
     const found = this.lookup();
     const v = "bin" in found ? this.versions.get(found.bin) : undefined;
     return v ? versionText(v) : undefined;
@@ -732,13 +735,13 @@ export class MifCli {
    * An index with no model recorded and no expectation is searched as it
    * always was: nothing is known to differ, and nothing is asked of mif-cli.
    */
-  private async queryStore(root: string, index?: string): Promise<{ store: string } | Problem> {
+  private async queryStore(root: string, index?: string, settings: RetrievalValues = this.manager.retrieval(root).values): Promise<{ store: string } | Problem> {
     const reg = await this.registry(root);
     const store = index ?? reg.active;
     if (index !== undefined && !(index in reg.indexes)) return { title: "No such index", detail: `${index} is not an index of this bundle. It has: ${Object.keys(reg.indexes).join(", ") || "none"}.` };
     if (!(await this.app.vault.adapter.exists(this.dbPath(root, store)))) return { title: "Nothing ingested yet", detail: `Run ${INGEST_BUNDLE} first.` };
     const recorded = recordedModel(reg.indexes[store]);
-    const expected = store === reg.active ? this.manager.retrieval(root).values.embeddingModel : "";
+    const expected = store === reg.active ? settings.embeddingModel : "";
     if (!recorded && !expected) return { store };
     const binary = await this.binaryModel(root);
     return modelMismatch({ store, recorded, binary, expected }) ?? { store };
@@ -1470,8 +1473,10 @@ export class MifCli {
 
   async search(root: string, query: string, options: SearchOptions | number = {}): Promise<Hit[] | Problem> {
     const o = typeof options === "number" ? { limit: options } : options;
+    // Every retrieval setting the search honours is read from here, so one given for this search alone takes effect.
+    const settings = this.manager.retrievalWith(root, o.retrieval).values;
     const begun = await this.prepare(root, async () => {
-      const found = await this.queryStore(root, o.index);
+      const found = await this.queryStore(root, o.index, settings);
       if ("title" in found) return found;
       const args = ["search", query, "--db-path", this.abs(this.dbPath(root, found.store)), "--limit", String(o.limit ?? 10)];
       if (o.semantic) args.push("--mode", "semantic");

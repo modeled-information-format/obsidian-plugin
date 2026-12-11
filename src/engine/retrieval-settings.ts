@@ -186,6 +186,59 @@ export function resolveRetrieval(device: Partial<Record<RetrievalKey, unknown>>,
   return { values, settings, problems };
 }
 
+/** Retrieval settings given for one search or one run, in place of those in force. */
+export type RetrievalOverrides = Partial<Record<RetrievalKey, RetrievalValue>>;
+
+export interface OverriddenRetrieval {
+  /** The value in force for each setting, with the overrides applied. */
+  values: RetrievalValues;
+  /** As a resolution's, with "run" as the source of a setting that was overridden. */
+  settings: { [K in RetrievalKey]: { value: RetrievalValues[K]; source: RetrievalSource | "run" } };
+  /** The overrides that were applied. */
+  applied: RetrievalOverrides;
+  /** Overrides that were not applied, and why: a key that is not a retrieval setting, or a value it cannot take. */
+  problems: string[];
+}
+
+/**
+ * A bundle's retrieval settings with some of them replaced for one search
+ * or one run, the configuration left as it is. Any setting in
+ * `RETRIEVAL_KEYS` can be overridden. An override that is not a setting, or
+ * not a value the setting accepts, is reported and the value in force is
+ * used.
+ */
+export function overrideRetrieval(resolution: RetrievalResolution, overrides: Record<string, unknown> | undefined): OverriddenRetrieval {
+  const settings: Record<string, { value: RetrievalValue; source: RetrievalSource | "run" }> = Object.fromEntries(RETRIEVAL_KEY_NAMES.map((k) => [k, { ...resolution.settings[k] }]));
+  const applied: RetrievalOverrides = {};
+  const problems: string[] = [];
+  for (const [key, raw] of Object.entries(overrides ?? {})) {
+    if (raw === undefined) continue;
+    if (!isRetrievalKey(key)) {
+      problems.push(`${key} is not a retrieval setting; the settings are ${RETRIEVAL_KEY_NAMES.join(", ")}`);
+      continue;
+    }
+    const problem = retrievalValueProblem(key, raw);
+    if (problem) {
+      problems.push(`${key} ${problem}`);
+      continue;
+    }
+    const value = typeof raw === "string" ? raw.trim() : (raw as RetrievalValue);
+    settings[key] = { value, source: "run" };
+    applied[key] = value;
+  }
+  const fresh = settings.freshThreshold!.value as number;
+  const ageing = settings.ageingThreshold!.value as number;
+  if (ageing >= fresh && (applied.freshThreshold !== undefined || applied.ageingThreshold !== undefined)) {
+    problems.push(`ageingThreshold (${ageing}) must be below freshThreshold (${fresh})`);
+    for (const key of ["freshThreshold", "ageingThreshold"] as const) {
+      settings[key] = { ...resolution.settings[key] };
+      delete applied[key];
+    }
+  }
+  const values = Object.fromEntries(RETRIEVAL_KEY_NAMES.map((k) => [k, settings[k]!.value])) as unknown as RetrievalValues;
+  return { values, settings: settings as unknown as OverriddenRetrieval["settings"], applied, problems };
+}
+
 /** `obsidian_mif` of a parsed configuration file, or undefined when it has none. */
 export function vaultBlockOf(config: unknown): unknown {
   return isRecord(config) && Object.prototype.hasOwnProperty.call(config, VAULT_BLOCK) ? config[VAULT_BLOCK] : undefined;

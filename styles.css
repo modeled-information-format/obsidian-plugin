@@ -415,3 +415,10 @@ body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([
 .mif-find-row { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-bottom: var(--size-4-2); }
 .mif-find-row > .mif-search { flex: 1; min-width: 8em; }
 .mif-find-actions { display: flex; gap: var(--size-4-2); justify-content: flex-end; }
+
+/* Retrieval evaluation: the report is tables, which need the width. */
+.mif-eval-modal { width: min(1100px, 94vw); max-width: 94vw; }
+.mif-eval-report { overflow-x: auto; }
+.mif-eval-note { color: var(--text-muted); }
+.mif-eval-problems { border-left: 3px solid var(--text-error); padding-left: var(--size-4-3); margin-bottom: var(--size-4-3); }
+.mif-eval-overrides { margin: var(--size-4-3) 0; }

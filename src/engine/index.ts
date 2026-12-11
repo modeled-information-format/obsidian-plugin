@@ -79,9 +79,9 @@ export {
   type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
 } from "./access";
 export {
-  isRetrievalKey, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
+  isRetrievalKey, overrideRetrieval, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
   VAULT_BLOCK, VAULT_BLOCK_KEYS, vaultBlockOf, vaultOverride, writeRetrievalBlock,
-  type BundleSetting, type VaultOverride,
+  type BundleSetting, type OverriddenRetrieval, type RetrievalOverrides, type VaultOverride,
   type ResolvedSetting, type RetrievalKey, type RetrievalKeySpec, type RetrievalProblem, type RetrievalResolution, type RetrievalSource, type RetrievalValue, type RetrievalValues,
   type RetrievalWrite,
 } from "./retrieval-settings";
@@ -107,6 +107,12 @@ export {
   changesBetween, currentVersion, FETCH_CAP, FETCH_FACTOR, fillPage, foldHits, isHistory, MAX_SUPERSEDED_NOTES, memoSource, standingOf, SUPERSEDED_EXCERPT, supersededExcerpt, validityOf, validityText,
   type Change, type ChangeInput, type ConceptValidity, type Fetched, type FilledPage, type Folded, type RankedHit, type Standing, type ValidRow, type ValiditySource,
 } from "./validity";
+export {
+  compareEvaluations, comparisonMarkdown, DEFAULT_K, evaluationMarkdown, MAX_K, normalizeExact, parseQuestionSet, parseRun, questionProblemText, QUESTIONS_FILE, QUESTIONS_TEMPLATE, runEvaluation, runFileName,
+  RUNS_DIR, scoreQuestion, serializeRun, summarize,
+  type EvalComparison, type EvalHeader, type EvalHit, type EvalMetric, type EvalQuestion, type EvalRun, type EvalSearch, type EvalSummary, type Flip, type QuestionProblem, type QuestionResult, type QuestionSet,
+  type RunOptions, type RunOutcome, type SummaryDelta,
+} from "./evaluation";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,

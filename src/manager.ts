@@ -66,11 +66,13 @@ import {
   semanticDiagnostics,
   freshness,
   temporalDiagnostics,
+  overrideRetrieval,
   resolveRetrieval,
   RETRIEVAL_KEY_NAMES,
   vaultBlockOf,
   writeRetrievalBlock,
   type RetrievalKey,
+  type OverriddenRetrieval,
   type RetrievalResolution,
   type RetrievalValue,
   type RetrievalValues,
@@ -418,6 +420,15 @@ export class MifManager extends Events {
    */
   retrieval(root: string | null | undefined): RetrievalResolution {
     return resolveRetrieval(this.settings(), root === null || root === undefined ? undefined : this.bundles.get(root)?.vaultBlock);
+  }
+
+  /**
+   * A bundle's retrieval settings with some replaced for one search or one
+   * run. The search path reads its settings here, so that a setting can be
+   * tried without changing the vault's or the device's configuration.
+   */
+  retrievalWith(root: string | null | undefined, overrides?: Record<string, unknown>): OverriddenRetrieval {
+    return overrideRetrieval(this.retrieval(root), overrides);
   }
 
   /** The retrieval settings in force for the bundle a vault path is in. */

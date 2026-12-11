@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:08:07Z
+modified: 2026-12-11T23:50:00Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -142,6 +142,17 @@ there. They read the ontology chain of the active note's bundle.
 | Record the current model as this index's model | For an active index built before models were recorded: after asking, record the model the mif-cli in use embeds with as that index's model. Do it only when that mif-cli, or one with the same model, built the index; the plugin cannot check. Refused when the index already names a model, or when **Expected embedding model** names a different one |
 | Open vector store coverage | Open the panel of concepts never ingested or changed since they were ingested |
 | Open relationship gap report | Open the panel of similar concepts with no relationship, and related concepts that are unalike |
+
+## Retrieval evaluation
+
+Each works on the active note's bundle; with no note open and several
+bundles, it asks which. See [Retrieval evaluation](evaluation.md).
+
+| Command | What it does |
+|---|---|
+| Create the evaluation question file | Write `.mif/eval/questions.yaml` in the bundle, with the format explained in comments and no question yet. A file that is already there is not changed |
+| Run the retrieval evaluation | *Desktop, with mif-cli.* Ask for the options of a run (the question file, the result count, the index, the ranking, the not-recorded threshold, and retrieval settings to use for this run only), then put every question through the same search the **Semantic search** dialog uses, with progress and a **Stop** button. A question file or an option with a problem runs nothing, and every problem is listed. The report gives recall, hit rate, MRR, exact match, and the not-recorded rate per stratum, and a row per question. The run is saved on this device under `.mif/local/eval/`; **Save as a note** in the report writes it as a note. Nothing is sent anywhere, and no note, ledger, registry, configuration, or store is changed |
+| Compare two evaluation runs | Pick two of the bundle's saved runs and show the second against the first: what differs between them besides the results, every number per stratum before and after, and each question that got better or worse |
 
 ## Developer (when **Developer commands** is on)
 

@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:08:57Z
+modified: 2026-12-11T23:50:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -153,6 +153,10 @@ Obsidian looks stay on the device.
 `accessTracking` in the file turns counting on or off for everyone who opens
 the vault; the counts themselves stay on each device, in
 `.mif/local/access.json`.
+
+To try a value without changing the file or this device's settings, give it
+to one run of the [retrieval evaluation](evaluation.md): any setting in the
+table above can be set for a single run, which records it.
 
 ### Which value wins
 

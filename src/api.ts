@@ -1,8 +1,11 @@
-// A read-only API for other plugins and scripts (DataviewJS,
-// Templater, …): `app.plugins.plugins.mif.api`. Values are computed live,
-// the same as the panels show; nothing here writes.
+// An API for other plugins and scripts (DataviewJS, Templater, …):
+// `app.plugins.plugins.mif.api`. Values are computed live, the same as the
+// panels show, and nothing here writes a note. The one thing that writes at
+// all is `evaluation.run`, which saves its run in the bundle's device-local
+// state unless told not to.
 
-import { compressionState, trustOf, type Level } from "./engine";
+import { compressionState, trustOf, type EvalComparison, type EvalRun, type Level } from "./engine";
+import type { Evaluation, EvaluationOptions, EvaluationResult, LoadedQuestions, SavedRun } from "./evaluation";
 import type { MifManager } from "./manager";
 
 export interface MifConceptInfo {
@@ -28,9 +31,33 @@ export interface MifRelation {
   target: string;
 }
 
+/** The retrieval evaluation of a bundle, named by its folder in the vault ("" for the vault itself). */
+export interface MifEvaluationApi {
+  /** Read and check a bundle's question file (or the one at `file`): its problems, and the questions when there are none. */
+  questions(bundle: string, file?: string): Promise<LoadedQuestions>;
+  /** Run the questions through search and score them. Desktop only: it searches with mif-cli. */
+  run(bundle: string, options?: EvaluationOptions): Promise<EvaluationResult>;
+  /** The runs saved on this device, the latest first. */
+  runs(bundle: string): Promise<SavedRun[]>;
+  /** The second run set against the first. */
+  compare(a: EvalRun, b: EvalRun): EvalComparison;
+}
+
 export class MifApi {
   readonly version = 1;
-  constructor(private readonly manager: MifManager) {}
+  /** Present when the plugin was given its evaluation; absent in a bare test double. */
+  readonly evaluation?: MifEvaluationApi;
+
+  constructor(private readonly manager: MifManager, evaluation?: Evaluation) {
+    if (evaluation) {
+      this.evaluation = {
+        questions: (bundle, file) => evaluation.questions(bundle, file),
+        run: (bundle, options) => evaluation.evaluate(bundle, options),
+        runs: (bundle) => evaluation.runs(bundle),
+        compare: (a, b) => evaluation.compare(a, b),
+      };
+    }
+  }
 
   /** MIF facts about one note, or undefined when it is not a concept in a bundle. */
   concept(path: string): MifConceptInfo | undefined {

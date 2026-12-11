@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-11T23:27:37Z
+modified: 2026-12-11T23:50:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -108,6 +108,18 @@ tree.
   `similarCurrent`). `MifCli.search`, `similar`, and `duplicatesOf` return
   the store's own list, expired concepts included: duplicate checks and the
   gap report depend on that.
+- The retrieval evaluation (`src/engine/evaluation.ts` scores,
+  `src/evaluation.ts` runs) puts a bundle's `.mif/eval/questions.yaml`
+  through `MifCli.searchCurrent`, the search users get, and saves each run
+  under `.mif/local/eval/`. It is deterministic, sends nothing anywhere,
+  and is not an MCP tool. A run can replace any setting in
+  `RETRIEVAL_KEYS` for itself: `SearchOptions.retrieval` carries the
+  overrides, and `MifCli.search` reads its settings once through
+  `MifManager.retrievalWith(root, overrides)`. A retrieval setting the
+  search path honours must be read from those values, never from
+  `retrieval(root)` directly, or a run cannot try it on and off.
+  `docs/reference/evaluation.md` defines every metric; change it with the
+  scoring.
 - Ingest must not race edits. Every mif-cli command against a store goes
   through `MifCli.run`, which runs one at a time per store (SQLite, no busy
   timeout). The ledger records the hash taken before mif-cli starts, never

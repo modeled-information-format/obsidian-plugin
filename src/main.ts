@@ -3,7 +3,7 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { accessCleanLines, blockCleanLines, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -27,6 +27,8 @@ import { FOLD_MODES, FrontmatterFold, keepNativeFold, SETTLE_MS, type FoldView }
 import { NestedProperties } from "./nestedProperties";
 import { NestedSearch } from "./nestedSearch";
 import { bundleIngestText, indexLineText, IndexPicker, indexStatusLines, ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
+import { Evaluation } from "./evaluation";
+import { EvaluationModal, EvaluationReportModal, RunPicker } from "./evaluationView";
 import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
@@ -44,6 +46,8 @@ export default class MifPlugin extends Plugin {
   /** Read-only API for other plugins and DataviewJS: app.plugins.plugins.mif.api */
   api!: MifApi;
   cli!: MifCli;
+  /** The retrieval evaluation: question files, runs, and comparisons. */
+  evaluation!: Evaluation;
   mcp!: McpService;
   mcpHost!: VaultMcpHost;
   /** The ontology views: health board, atlas, Lens, and diagrams. */
@@ -107,9 +111,10 @@ export default class MifPlugin extends Plugin {
     };
     this.ontologyViews = new OntologyViewsControls(ontologyHost);
     for (const spec of ONTOLOGY_VIEWS) view(spec.type, (leaf) => new OntologyTabView(leaf, spec, ontologyHost, this.ontologyViews));
-    this.api = new MifApi(this.manager);
     this.cli = new MifCli(this.app, this.manager, () => this.settings);
     this.cli.pluginVersion = this.manifest.version;
+    this.evaluation = new Evaluation(this.app, this.manager, this.cli, () => this.manifest.version);
+    this.api = new MifApi(this.manager, this.evaluation);
     this.register(() => this.cli.dispose());
     // The MCP server: desktop only, off until this vault turns it on. Node's
     // http is reached lazily, so the plugin still loads on mobile.
@@ -800,6 +805,19 @@ export default class MifPlugin extends Plugin {
     this.addCommand({ id: "cli-switch-index", name: "Switch the active index", checkCallback: forBundle((root) => this.switchIndex(root)) });
     this.addCommand({ id: "cli-remove-index", name: "Remove an inactive index", checkCallback: forBundle((root) => this.removeIndex(root)) });
     this.addCommand({ id: "cli-record-index-model", name: "Record the current model as this index's model", checkCallback: forBundle((root) => this.recordIndexModel(root)) });
+    /** A command about one bundle's evaluation: the active note's bundle, the only bundle, or the one picked. */
+    const forEvaluation = (question: string, run: (root: string) => void) => () => {
+      const roots = this.manager.bundleRoots();
+      const active = this.app.workspace.getActiveFile();
+      const own = active ? this.manager.rootFor(active.path) : null;
+      if (own !== null) run(own);
+      else if (roots.length === 1) run(roots[0]!);
+      else if (roots.length === 0) new Notice("MIF: there is no MIF bundle to evaluate.");
+      else new BundlePicker(this.app, roots, question, run).open();
+    };
+    this.addCommand({ id: "eval-run", name: "Run the retrieval evaluation", callback: forEvaluation("Evaluate retrieval in which bundle?", (root) => void this.runEvaluation(root)) });
+    this.addCommand({ id: "eval-compare", name: "Compare two evaluation runs", callback: forEvaluation("Compare evaluation runs of which bundle?", (root) => void this.compareEvaluations(root)) });
+    this.addCommand({ id: "eval-template", name: "Create the evaluation question file", callback: forEvaluation("Create the question file of which bundle?", (root) => void this.createQuestionFile(root)) });
     this.addCommand({
       id: "cli-search",
       name: "Semantic search",
@@ -1123,6 +1141,49 @@ export default class MifPlugin extends Plugin {
       off();
       window.clearInterval(beat);
       notice.hide();
+    }
+  }
+
+  /** Ask for the options of an evaluation run of a bundle, run it, and show its report. */
+  async runEvaluation(root: string): Promise<void> {
+    const why = this.cli.unavailable();
+    if (why) {
+      new Notice(`MIF: ${why}`);
+      return;
+    }
+    const status = await this.cli.indexStatus(root);
+    const indexes = status.indexes.filter((i) => i.exists).map((i) => ({ store: i.store, active: i.active, label: `${i.store}${i.active ? " (active)" : ""}: ${indexLineText(i)}` }));
+    new EvaluationModal(this.app, this.evaluation, this.manager, root, indexes, ({ run, file }) => {
+      const stamp = run.header.ranAt.replace(/:/g, "");
+      new EvaluationReportModal(this.app, "Retrieval evaluation", evaluationMarkdown(run), file ? [`Saved on this device as ${file}.`] : [], () => this.evaluation.saveNote(root, `Retrieval evaluation ${stamp}`, evaluationMarkdown(run))).open();
+    }).open();
+  }
+
+  /** Pick two of a bundle's saved runs and show the second against the first. */
+  async compareEvaluations(root: string): Promise<void> {
+    const runs = await this.evaluation.runs(root);
+    if (runs.length < 2) {
+      new Notice(`MIF: comparing needs two saved runs, and ${this.evaluation.runsPath(root)} holds ${runs.length === 0 ? "none" : "one"}. “Run the retrieval evaluation” saves one.`, 10_000);
+      return;
+    }
+    new RunPicker(this.app, runs, "The first run (A): the one to compare from", (a) => {
+      new RunPicker(this.app, runs.filter((r) => r !== a), "The second run (B): the one to compare to", (b) => {
+        const markdown = comparisonMarkdown(this.evaluation.compare(a.run, b.run));
+        const stamp = b.run.header.ranAt.replace(/:/g, "");
+        new EvaluationReportModal(this.app, "Evaluation runs compared", markdown, [`A is ${a.path}; B is ${b.path}.`], () => this.evaluation.saveNote(root, `Retrieval evaluation comparison ${stamp}`, markdown)).open();
+      }).open();
+    }).open();
+  }
+
+  /** Write the commented question file of a bundle when it has none, and say where it is. */
+  async createQuestionFile(root: string): Promise<void> {
+    try {
+      const out = await this.evaluation.writeTemplate(root);
+      new ReportModal(this.app, "Evaluation question file", out.created
+        ? [`Created ${out.path}.`, "It explains the format and holds no question yet. It is in a folder Obsidian does not show: edit it with a text editor, then run “Run the retrieval evaluation”.", "The file is meant to be kept with the vault, so every device measures with the same questions."]
+        : [`${out.path} is already there and was not changed.`]).open();
+    } catch (err) {
+      new Notice(`MIF: the question file was not written: ${(err as Error).message}`, 10_000);
     }
   }
 

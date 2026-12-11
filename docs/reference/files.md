@@ -2,7 +2,7 @@
 id: 891e20cd-9ff9-43b1-ae85-0422def9cbd5
 type: semantic
 created: 2026-12-11T22:24:40Z
-modified: 2026-12-11T23:08:57Z
+modified: 2026-12-11T23:50:00Z
 namespace: _semantic/reference
 title: Files the plugin writes
 tags:
@@ -32,6 +32,8 @@ relationships:
   target: content-hash.md
 - type: relates-to
   target: ../how-to/semantic-search.md
+- type: relates-to
+  target: evaluation.md
 citations:
 - "@type": Citation
   citationType: specification
@@ -110,8 +112,8 @@ started it in that note.
 | A relationship line damaged by a rename | A few seconds after the rename is handled | always |
 | `embedding` block | After an ingest of the bundle you start, on every concept the active index holds that lacks the block or names another model; after you ingest one note, on that note. Once you have left the note. Not while the index's model is not recorded | **Write the embedding reference into notes** is on |
 
-Background ingest, access tracking, validation, search, and every panel write
-no note.
+Background ingest, access tracking, validation, search, the retrieval
+evaluation, and every panel write no note.
 
 ### Written when you ask
 
@@ -131,6 +133,7 @@ no note.
 | Reject in the agent review panel | The note goes to the trash; a concept it superseded has its validity reopened |
 | Remove access fields from notes | `temporal.accessCount` and `temporal.lastAccessed` are removed |
 | Remove embedding blocks from notes | The `embedding` block is removed |
+| **Save as a note** in a retrieval evaluation report or comparison | A new markdown note in the bundle's folder, holding the report. It has no frontmatter, so it is not a concept |
 | MCP write tools, while **Allow MCP writes** is on | New concepts; edits to text, relationships, citations, and entity references; `temporal.validUntil` of a superseded or merged concept |
 
 ## In a bundle's `.mif/` folder
@@ -139,6 +142,7 @@ no note.
 |---|---|---|---|
 | `<bundle>/.mif/entities/<type>/<slug>.yaml` | plugin | You create an entity (panel, quick fix, or an MCP client with writes on) | Content |
 | `<bundle>/.mif/config.yaml` | plugin | You run **Write retrieval settings to the vault configuration** and confirm. Created, with `.mif/`, if it is not there. Only `obsidian_mif.retrieval` is written | Content: the bundle's configuration, shared by every device |
+| `<bundle>/.mif/eval/questions.yaml` | plugin | You run **Create the evaluation question file** and the file is not there. Never changed afterwards: you edit it | Content: the questions every device measures retrieval with. See [Retrieval evaluation](evaluation.md) |
 | `<bundle>/.mif/gap-decisions.json` | plugin | You or an MCP client decide on a pair in the relationship gap report, or undo that | Shared record |
 | `<bundle>/.mif/agent-review.json` | plugin | **Review notes agents write into files** is turned on (a first record of the notes there now), and each time you accept, promote, or reject a note in review | Shared record |
 | `<bundle>/.mif/vectors.db`, and any files SQLite keeps beside it | mif-cli | An ingest (a command, an MCP ingest, or background ingest) and a prune | Rebuildable: ingest the bundle again |
@@ -150,6 +154,8 @@ no note.
 | `<bundle>/.mif/local/binary-model.json` | plugin | The plugin learns which model a mif-cli binary embeds with: from an ingest that stored a document, or by asking a binary it has not asked, once for each binary (its path, version, file size, and modification time) | Device-local: deleting it makes the plugin ask again |
 | `<bundle>/.mif/local/model-probe.md`, `model-probe.db` | plugin, mif-cli | While mif-cli is asked for its model: a one-line note is ingested into a throwaway store, and both are deleted when it answers. mif-cli has no command that names its model | Device-local, temporary |
 | `<bundle>/.mif/local/access.json` | plugin | **Track access** is on and a concept was read: about ten seconds after the first read not yet written, and when the plugin unloads. One write covers every read in between. Also by **Remove access fields from notes** while tracking is on | Device-local |
+
+| `<bundle>/.mif/local/eval/<UTC time>-<index>.json` | plugin | A run of **Run the retrieval evaluation** (or of the API's `evaluation.run`) ends: one file per run, holding its header, numbers, and a row per question. A stopped or failed run writes nothing | Device-local: copy a file elsewhere to keep it with the vault |
 
 The plugin reads and never writes `<bundle>/.mif/ontologies/` and
 `<bundle>/.mif/shared-agreements/`. It writes `<bundle>/.mif/config.yaml`
@@ -274,3 +280,4 @@ cannot be read is left as it is and reported in the bundle report.
 - relates-to [Track freshness and validity](../how-to/freshness.md)
 - relates-to [Content hash and index digest](content-hash.md)
 - relates-to [Search concepts by meaning with mif-cli](../how-to/semantic-search.md)
+- relates-to [Retrieval evaluation](evaluation.md)
