@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:09:39Z
+modified: 2026-12-11T23:27:26Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -92,6 +92,28 @@ Search ranks by meaning and by exact terms together, so an identifier finds
 the passage that holds it. The number beside a result is the cosine
 similarity of its best passage, from 0 to 1.
 
+Both dialogs list what holds now:
+
+- A concept's row shows the validity dates it states, for example
+  `valid from 2026-01-01, recorded 2026-01-01`.
+- When a concept that has been superseded matches, it is not a row of its
+  own. It appears under the concept that replaced it, as a muted line that
+  starts **Superseded version**, with its validity dates and the start of
+  the passage that matched. Click it to open the old note. A concept that
+  matched only through a version it replaced has no number beside it.
+- A concept that has expired with nothing replacing it, or is not valid
+  yet, is left out. The line under the results counts what was folded and
+  what was left out.
+- Tick **Include expired, superseded, and not-yet-valid concepts** to see
+  every match as a row of its own, in the store's order. Rows that are not
+  current are marked `expired`, `superseded`, or `not yet valid`, and name
+  the concept that replaced them.
+
+The store keeps old versions on purpose: that is how a match in an old
+version still leads you to the current one. To see how a concept came to be
+superseded, open it and look at the related panel, or read
+[Track freshness and validity](freshness.md).
+
 ## 4. Keep the store current
 
 - Turn on **Settings → MIF → Background ingest**. A concept is then
@@ -146,9 +168,11 @@ compare with.
 
 - **MIF: New concept** lists existing concepts that resemble the title as
   you type it, and a notice names any concept a new note closely resembles
-  the first time it is ingested. Both use **Duplicate threshold**.
+  the first time it is ingested. Both use **Duplicate threshold**. Both
+  compare against every stored concept, expired and superseded ones
+  included, so a new note that repeats an old version is still caught.
 - The **MIF related** panel has a **Semantically related** section: the
-  open concept's nearest neighbours in the store. **Add as relationship**
+  open concept's nearest neighbours in the store, expired ones included. **Add as relationship**
   opens the relationship dialog with that neighbour as the target.
 - **MIF: Open relationship gap report**, then **Compare**: pairs of concepts
   at or above **Similar threshold** with no typed relationship in either

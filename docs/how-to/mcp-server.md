@@ -2,7 +2,7 @@
 id: ea1df436-4f66-4229-acbe-321b20c7d603
 type: procedural
 created: 2026-11-27T06:30:00Z
-modified: 2026-11-30T14:16:11Z
+modified: 2026-12-11T23:27:48Z
 namespace: _procedural/learning
 title: Give an AI agent your vault as memory over MCP
 tags:
@@ -81,6 +81,17 @@ Ask in your own words; the agent has tools to read a concept by its title,
 follow relationships, list concepts by their facts, and search by meaning.
 Every answer from the vault states the concept's freshness and trust, so
 the agent can tell you how far to rely on it.
+
+A search returns what holds now. When an old version of a fact matches, the
+agent gets the concept that replaced it, with the old version as a note
+under it, so it does not repeat a value that was superseded. You can also
+ask about time directly:
+
+- "What was our returns policy last March?" The agent searches with
+  `as_of` and gets the version valid then.
+- "What changed since June?" The agent calls `mif_vault_list_changes` and
+  gets each concept that was superseded, what replaced it and when, and
+  each concept that ended with nothing replacing it.
 
 The server also offers prompts, which Claude Code shows as commands:
 

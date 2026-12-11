@@ -2,7 +2,7 @@
 id: 4df67b8b-b376-55ec-beb8-9a306ab4029c
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:42:09Z
+modified: 2026-12-11T23:27:26Z
 namespace: _procedural/learning
 title: Track freshness and validity
 tags:
@@ -86,17 +86,40 @@ the title — ends the old concept's validity now if it was still open, and
 opens the new note for you to write. It is also a command,
 **MIF: Supersede this concept with a new one**, for any concept.
 
+## Find what holds now, what held then, and what changed
+
+A superseded concept stays in the vault and in the vector store. Search
+uses its validity so that it reads as history:
+
+- **MIF: Semantic search** and **MIF: Find concepts similar to this note**
+  list current concepts. A match in a superseded concept is shown under the
+  concept that replaced it; an expired concept that nothing replaced, and
+  one that is not valid yet, are left out unless you tick the box to
+  include them. See [Search concepts by meaning](semantic-search.md#3-search).
+- An AI agent connected over MCP gets the same from
+  `mif_vault_search_concepts`. With `as_of` it gets the version that was
+  valid on a past date, and `mif_vault_list_changes` lists what was
+  superseded or ended since a date. See the [MCP reference](../reference/mcp.md#what-search-returns-for-expired-and-superseded-concepts).
+
+For this to work a concept needs its dates. **Supersede with a new concept**
+writes them for you. If you write a `supersedes` relationship by hand:
+
+1. Give the new concept `temporal.validFrom`, the date it takes effect.
+   Without it the plugin takes the concept to begin when it was recorded
+   (`temporal.recordedAt`), or failing that created.
+2. Give the old concept `temporal.validUntil`, the same date. Without it
+   the old concept still counts as superseded from the moment the new one
+   begins, but a search with the box ticked shows it as `superseded`, not
+   `expired`, and the freshness panel does not list it.
+
+A concept that replaces nothing and states no `validFrom` has no beginning:
+a search about a past date returns it even if it was written later.
+
 ## Tune it
 
 **Settings → MIF → Freshness → Thresholds** set the strength for *fresh*
 (default 0.75) and *ageing* (default 0.5); below that a concept is *stale*.
 The spec defines no bands.
-
-These, **Track access**, and **Access keeps concepts fresh** are kept per
-device. To have every device that opens the vault use the same ones, put
-them in the bundle's `.mif/config.yaml` with **MIF: Write retrieval settings
-to the vault configuration**; the file's values then win over each device's
-own.
 
 These, **Track access**, and **Access keeps concepts fresh** are kept per
 device. To have every device that opens the vault use the same ones, put
