@@ -3,10 +3,10 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { accessCleanLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, retrievalWriteLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
-import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
+import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
 import { DEFAULT_SETTINGS, loadSettings, type MifSettings } from "./settings";
 import { MifSettingTab } from "./settingTab";
 import { runFidelitySpike } from "./spikes/fidelity";
@@ -224,9 +224,7 @@ export default class MifPlugin extends Plugin {
       // Learn the mif-cli version once, so its commands can say when it is too old;
       // then catch up on what was added or changed while the plugin was not running.
       if (Platform.isDesktopApp && "bin" in this.cli.lookup()) {
-        void this.cli.checkVersion().then(() => {
-          if (this.settings.backgroundIngest) return this.cli.reconcile();
-        });
+        void this.cli.checkVersion().then(() => this.reconcileStores());
       }
     });
   }
@@ -282,8 +280,8 @@ export default class MifPlugin extends Plugin {
         if (file.path.endsWith(".mif/config.yaml")) return this.reloadBundles();
         const a = await this.manager.analyzeFile(file);
         this.manager.scheduleStamp(file);
-        // Keeps an existing vector store in step with the note; the note itself is not written.
-        if (this.settings.backgroundIngest && a?.isConcept) this.cli.scheduleIngest(file);
+        // Keeps an existing vector store in step with the note, while the note's bundle has background ingest on; the note itself is not written.
+        if (a?.isConcept && this.manager.retrievalFor(file.path).backgroundIngest) this.cli.scheduleIngest(file);
       }),
     );
     this.registerEvent(
@@ -291,7 +289,7 @@ export default class MifPlugin extends Plugin {
         if (!(file instanceof TFile)) return;
         const a = await this.manager.analyzeFile(file);
         // A note that arrives whole (copied in, written by another tool) gets no later edit to trigger on.
-        if (this.settings.backgroundIngest && a?.isConcept) this.cli.scheduleIngest(file);
+        if (a?.isConcept && this.manager.retrievalFor(file.path).backgroundIngest) this.cli.scheduleIngest(file);
       }),
     );
     this.registerEvent(vault.on("delete", (file) => {
@@ -305,10 +303,20 @@ export default class MifPlugin extends Plugin {
   }
 
   async reloadBundles(): Promise<void> {
+    const ingesting = (root: string) => this.manager.retrieval(root).values.backgroundIngest;
+    const before = new Set(this.manager.bundleRoots().filter(ingesting));
     await this.manager.loadBundles();
     await this.manager.scanAll();
     await this.mcpHost.fileReview?.load();
     void this.manager.ensureOntologies();
+    // A configuration file that has just turned background ingest on for a bundle: catch that bundle's store up, as turning the setting on does.
+    const turnedOn = this.manager.bundleRoots().filter((root) => ingesting(root) && !before.has(root));
+    if (turnedOn.length && Platform.isDesktopApp && "bin" in this.cli.lookup()) void this.cli.reconcile((root) => turnedOn.includes(root));
+  }
+
+  /** Bring up to date the existing vector store of every bundle that has background ingest on. */
+  reconcileStores(): Promise<void> {
+    return this.cli.reconcile((root) => this.manager.retrieval(root).values.backgroundIngest);
   }
 
   /** Turn review of directly written notes on or off; on, it begins with the next note. */
@@ -690,6 +698,7 @@ export default class MifPlugin extends Plugin {
       },
     });
     this.addCommand({ id: "remove-access-fields", name: "Remove access fields from notes", callback: () => this.removeAccessFields() });
+    this.addCommand({ id: "write-retrieval-settings", name: "Write retrieval settings to the vault configuration", callback: () => this.writeRetrievalSettings() });
     this.addCommand({
       id: "supersede",
       name: "Supersede this concept with a new one",
@@ -1111,17 +1120,70 @@ export default class MifPlugin extends Plugin {
       new Notice("MIF: no concept carries temporal.accessCount or temporal.lastAccessed. There is nothing to remove.");
       return;
     }
-    const kept = this.settings.accessTracking;
+    // Access tracking is a bundle's own setting: its configuration file may set it.
+    const roots = [...new Set(paths.map((p) => this.manager.rootFor(p) ?? ""))];
+    const tracked = roots.filter((root) => this.manager.retrieval(root).values.accessTracking);
+    const kept = tracked.length === roots.length;
+    const name = (root: string) => (root ? `"${root}"` : "the vault bundle");
     new ConfirmModal(this.app, "Remove access fields from notes", [
       `${paths.length} concept${paths.length === 1 ? " carries" : "s carry"} temporal.accessCount or temporal.lastAccessed in ${paths.length === 1 ? "its" : "their"} frontmatter. This removes those two fields from ${paths.length === 1 ? "it" : "each of them"} and changes nothing else in the note.`,
       kept
         ? "Access tracking is on, so each note's values are first merged into its bundle's .mif/local/access.json (the larger count and the later time), and nothing is lost."
-        : "Access tracking is off, so the values are not kept anywhere. To keep them, cancel, turn on Track access in the settings, and run this again.",
+        : tracked.length === 0
+          ? "Access tracking is off, so the values are not kept anywhere. To keep them, cancel, turn on Track access in the settings, and run this again."
+          : `Access tracking is on for ${tracked.map(name).join(", ")}: there, each note's values are first merged into the bundle's .mif/local/access.json. It is off for ${roots.filter((r) => !tracked.includes(r)).map(name).join(", ")}: there, the values are not kept anywhere. To keep them, cancel, turn tracking on for those bundles, and run this again.`,
       "A note that is open for editing is skipped. You get a report of every note when it is done.",
       paths.slice(0, 8).join(", ") + (paths.length > 8 ? ", …" : ""),
     ], "Remove", async () => {
       const rows = await this.manager.removeAccessFields();
       new ReportModal(this.app, "Access fields removed from notes", accessCleanLines(rows, kept)).open();
+    }).open();
+  }
+
+  /**
+   * Write the retrieval settings in force into a bundle's `.mif/config.yaml`, so that every device reading the
+   * vault uses the same ones: the active note's bundle, or the only bundle, or the one the user picks.
+   */
+  writeRetrievalSettings(): void {
+    const roots = this.manager.bundleRoots();
+    const active = this.app.workspace.getActiveFile();
+    const own = active ? this.manager.rootFor(active.path) : null;
+    if (own !== null) return this.confirmRetrievalWrite(own);
+    if (roots.length === 1) return this.confirmRetrievalWrite(roots[0]!);
+    if (roots.length === 0) {
+      new Notice("MIF: there is no MIF bundle to write settings for.");
+      return;
+    }
+    new BundlePicker(this.app, roots, "Write retrieval settings for which bundle?", (root) => this.confirmRetrievalWrite(root)).open();
+  }
+
+  private confirmRetrievalWrite(root: string): void {
+    const path = this.manager.configPath(root);
+    const values = this.manager.retrievalToWrite(root);
+    const model = this.manager.knownEmbeddingModel(root);
+    const lines = retrievalWriteLines(values);
+    new ConfirmModal(this.app, "Write retrieval settings to the vault configuration", [
+      `This writes the retrieval settings now in force for ${root ? `bundle "${root}"` : "the vault bundle"} into ${path}, under obsidian_mif.retrieval. Nothing else in the file changes, and the file is created if it is not there.`,
+      "From then on these values hold on every device that reads this vault, whatever its own settings say, and the settings tab shows them as set by the file. To change one later, edit the file and run “Reload bundle configuration”.",
+      lines.join(", "),
+      model
+        ? model.from === "notes"
+          ? `embeddingModel is written as ${model.model}: the one model this bundle's notes say they were embedded with.`
+          : ""
+        : "embeddingModel is left out: no expected model is set, and the notes do not name a single one.",
+    ].filter(Boolean), "Write", async () => {
+      const out = await this.manager.writeRetrieval(root);
+      if ("refused" in out) {
+        new ReportModal(this.app, "Retrieval settings were not written", [`${out.path} was not changed.`, out.refused]).open();
+        return;
+      }
+      await this.reloadBundles();
+      new ReportModal(this.app, "Retrieval settings written", [
+        out.created ? `Created ${out.path}.` : out.changed ? `Updated ${out.path}.` : `${out.path} already held these values; it was not changed.`,
+        ...retrievalWriteLines(out.written),
+        "The bundle configuration was reloaded.",
+        ...(this.manager.bundleInfo(root)?.configIssues ?? []),
+      ]).open();
     }).open();
   }
 

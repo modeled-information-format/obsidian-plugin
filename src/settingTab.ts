@@ -4,7 +4,7 @@
 import { Notice, Platform, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
 
 import { BUILD_ID } from "./build";
-import { slugify } from "./engine";
+import { slugify, vaultOverride, type RetrievalKey, type VaultOverride } from "./engine";
 import type MifPlugin from "./main";
 import { newToken } from "./mcp/guard";
 import { mcpServing, SwitchMirror } from "./mcpHost";
@@ -61,17 +61,39 @@ export class MifSettingTab extends PluginSettingTab {
   private sections(): Section[] {
     const s = this.plugin.settings;
     const status = this.plugin.store.status;
+    // A retrieval setting a bundle's .mif/config.yaml sets is shown as the file has it, says so, and cannot be changed here.
+    const held = (key: RetrievalKey): VaultOverride => vaultOverride(this.plugin.manager.retrievalAcross(key));
+    const says = (desc: string, ...keys: RetrievalKey[]) => [desc, ...keys.map((key) => (keys.length > 1 && held(key).note ? `${key}: ${held(key).note}` : held(key).note))].filter(Boolean).join(" ");
+    /** What a text control shows for a setting: the file's value when every bundle's file agrees, nothing when they differ, else this device's. */
+    const shown = (key: RetrievalKey, o: VaultOverride) => (o.locked ? (o.value === undefined ? "" : String(o.value)) : String(s[key]));
+    const DIFFERS = "Differs by bundle";
     const threshold = (name: string, desc: string, key: "duplicateThreshold" | "similarThreshold" | "mislinkThreshold"): Row => ({
       name,
-      desc,
+      desc: says(desc, key),
       render: (setting) => {
+        const o = held(key);
         setting.addText((t) =>
-          t.setValue(String(s[key])).onChange(async (v) => {
+          t.setPlaceholder(o.locked && o.value === undefined ? DIFFERS : "").setValue(shown(key, o)).setDisabled(o.locked).onChange(async (v) => {
             const n = Number(v);
-            if (v.trim() !== "" && n >= 0 && n <= 1) {
+            if (!o.locked && v.trim() !== "" && n >= 0 && n <= 1) {
               s[key] = n;
               await this.plugin.saveSettings();
             }
+          }),
+        );
+      },
+    });
+    const retrievalToggle = (name: string, desc: string, key: "accessTracking" | "accessReinforcesFreshness" | "backgroundIngest" | "writeEmbeddingReference", after?: (on: boolean) => Promise<void> | void): Row => ({
+      name,
+      desc: says(desc, key),
+      render: (setting) => {
+        const o = held(key);
+        setting.addToggle((t) =>
+          t.setValue(o.locked && typeof o.value === "boolean" ? o.value : s[key]).setDisabled(o.locked).onChange(async (v) => {
+            if (o.locked) return;
+            s[key] = v;
+            await this.plugin.saveSettings();
+            await after?.(v);
           }),
         );
       },
@@ -212,12 +234,14 @@ export class MifSettingTab extends PluginSettingTab {
       { heading: "Freshness", rows: [
         {
           name: "Thresholds",
-          desc: "Decay strength for “fresh” and “ageing”; below the second is “stale”. The spec defines no bands.",
+          desc: says("Decay strength for “fresh” and “ageing”; below the second is “stale”. The spec defines no bands.", "freshThreshold", "ageingThreshold"),
           render: (setting) => {
+            const fresh = held("freshThreshold");
+            const ageing = held("ageingThreshold");
             setting.addText((t) =>
-              t.setValue(String(s.freshThreshold)).onChange(async (v) => {
+              t.setPlaceholder(fresh.locked && fresh.value === undefined ? DIFFERS : "").setValue(shown("freshThreshold", fresh)).setDisabled(fresh.locked).onChange(async (v) => {
                 const n = Number(v);
-                if (n > 0 && n <= 1) {
+                if (!fresh.locked && n > 0 && n <= 1) {
                   s.freshThreshold = n;
                   await this.plugin.saveSettings();
                   this.plugin.manager.trigger("changed", null);
@@ -225,9 +249,9 @@ export class MifSettingTab extends PluginSettingTab {
               }),
             )
               .addText((t) =>
-              t.setValue(String(s.ageingThreshold)).onChange(async (v) => {
+              t.setPlaceholder(ageing.locked && ageing.value === undefined ? DIFFERS : "").setValue(shown("ageingThreshold", ageing)).setDisabled(ageing.locked).onChange(async (v) => {
                 const n = Number(v);
-                if (n >= 0 && n < s.freshThreshold) {
+                if (!ageing.locked && n >= 0 && n < s.freshThreshold) {
                   s.ageingThreshold = n;
                   await this.plugin.saveSettings();
                   this.plugin.manager.trigger("changed", null);
@@ -326,32 +350,9 @@ export class MifSettingTab extends PluginSettingTab {
             );
           },
         },
-        {
-          name: "Track access",
-          desc: "Count how often and how lately each concept is read: when you open it, and when an MCP client reads it. At most once an hour per concept. The counts are kept on this device in each bundle's .mif/local/access.json, which git ignores; no note is written. Off records nothing.",
-          render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.accessTracking).onChange(async (v) => {
-                s.accessTracking = v;
-                await this.plugin.saveSettings();
-              }),
-            );
-          },
-        },
-        {
-          name: "Access keeps concepts fresh",
-          desc: "A concept with a decay model decays from the last time it was read on this device, as it does from temporal.lastAccessed in the note. Off, recorded reads never change freshness. Fields already in a note are read either way.",
-          render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.accessReinforcesFreshness).onChange(async (v) => {
-                s.accessReinforcesFreshness = v;
-                await this.plugin.saveSettings();
-                // Freshness is computed from the setting: analyse again so that every view and diagnostic agrees.
-                await this.plugin.manager.scanAll();
-              }),
-            );
-          },
-        },
+        retrievalToggle("Track access", "Count how often and how lately each concept is read: when you open it, and when an MCP client reads it. At most once an hour per concept. The counts are kept on this device in each bundle's .mif/local/access.json, which git ignores; no note is written. Off records nothing.", "accessTracking"),
+        // Freshness is computed from the setting: analyse again so that every view and diagnostic agrees.
+        retrievalToggle("Access keeps concepts fresh", "A concept with a decay model decays from the last time it was read on this device, as it does from temporal.lastAccessed in the note. Off, recorded reads never change freshness. Fields already in a note are read either way.", "accessReinforcesFreshness", () => this.plugin.manager.scanAll()),
       ] },
       { heading: "Export and interoperability", rows: [
         {
@@ -396,26 +397,19 @@ export class MifSettingTab extends PluginSettingTab {
             if (!Platform.isDesktopApp) setting.setDisabled(true);
           },
         },
+        retrievalToggle("Background ingest", "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.", "backgroundIngest", (on) => {
+          if (on) void this.plugin.reconcileStores();
+        }),
+        retrievalToggle("Write the embedding reference into notes", "After an ingest you start, record the model, its version, the dimensions, and the vector's address in the note's `embedding` block, once you have left the note. Off leaves notes untouched; the vector store is the same either way. Background ingest never writes it.", "writeEmbeddingReference"),
         {
-          name: "Background ingest",
-          desc: "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.",
+          name: "Expected embedding model",
+          desc: says("The embedding model this vault's vector store is expected to be built with, as mif-cli names it. Empty expects whatever the installed mif-cli uses. mif-cli has no model option, so this names a model and does not choose one.", "embeddingModel"),
           render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.backgroundIngest).onChange(async (v) => {
-                s.backgroundIngest = v;
-                await this.plugin.saveSettings();
-                if (v) void this.plugin.cli.reconcile();
-              }),
-            );
-          },
-        },
-        {
-          name: "Write the embedding reference into notes",
-          desc: "After an ingest you start, record the model, its version, the dimensions, and the vector's address in the note's `embedding` block, once you have left the note. Off leaves notes untouched; the vector store is the same either way. Background ingest never writes it.",
-          render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.writeEmbeddingReference).onChange(async (v) => {
-                s.writeEmbeddingReference = v;
+            const o = held("embeddingModel");
+            setting.addText((t) =>
+              t.setPlaceholder(o.locked && o.value === undefined ? DIFFERS : "Empty: whatever mif-cli uses").setValue(shown("embeddingModel", o)).setDisabled(o.locked).onChange(async (v) => {
+                if (o.locked || v.trim().length > 200) return;
+                s.embeddingModel = v.trim();
                 await this.plugin.saveSettings();
               }),
             );

@@ -378,7 +378,7 @@ describe("removing access fields from notes", () => {
     };
     const rows = await v.manager.removeAccessFields();
     expect(rows).toEqual([
-      { path: "widgets/gadget.md", result: "removed", detail: "accessCount 7, lastAccessed 2026-03-01T00:00:00Z" },
+      { path: "widgets/gadget.md", result: "removed", detail: "accessCount 7, lastAccessed 2026-03-01T00:00:00Z", kept: true },
       { path: "widgets/widget.md", result: "unchanged" },
     ]);
     expect(v.texts.get("widgets/gadget.md")).toBe(decaying(GADGET_ID, "Gadget"));

@@ -225,7 +225,7 @@ export function registerWriteTools(server: McpServer, host: McpHost): void {
       if (!old && args.on_duplicate !== "create") {
         const found = await host.search({ query: [args.title, args.summary].filter(Boolean).join(". "), bundle, limit: 5, semantic: true });
         if (Array.isArray(found)) {
-          const floor = host.thresholds().duplicate;
+          const floor = host.thresholds(bundle).duplicate;
           duplicates = found.flatMap((h) => (h.concept && (h.cosine ?? 0) >= floor ? [{ path: h.concept.path, title: h.concept.title, cosine: h.cosine! }] : []));
         } else {
           warnings.push(`The duplicate check was not run: ${found.unavailable}`);

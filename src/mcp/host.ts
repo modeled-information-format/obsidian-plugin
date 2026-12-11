@@ -264,11 +264,29 @@ export interface TypedLinksView {
   unstated_pairs: Array<{ from: string; to: string; count: number; options: string[] }>;
 }
 
-/** Access tracking on this device: whether reads are counted, whether they count towards freshness, and where each bundle keeps them. */
+/**
+ * Access tracking on this device: whether reads are counted, whether they count towards freshness, and where each
+ * bundle keeps them. A bundle's configuration file may set either, so each bundle says for itself; the two at the
+ * top are true when they hold for any of the bundles.
+ */
 export interface AccessView {
   tracking: boolean;
   reinforces_freshness: boolean;
-  bundles: Array<{ bundle: string; file: string; concepts: number; problem?: string }>;
+  bundles: Array<{ bundle: string; tracking: boolean; reinforces_freshness: boolean; file: string; concepts: number; problem?: string }>;
+}
+
+/**
+ * The settings that change what search, similarity, freshness, ingest and access tracking return, as one bundle has
+ * them. `source` says where a value comes from: "vault" is the bundle's configuration file, which every device
+ * reading the vault shares; "device" is this device's own settings; "default" is the built-in value.
+ */
+export interface RetrievalSettingsView {
+  bundle: string;
+  /** Vault path of the bundle's configuration file, whether or not it exists. */
+  file: string;
+  settings: Record<string, { value: number | boolean | string; source: "vault" | "device" | "default" }>;
+  /** What is wrong with the retrieval settings in the file; a setting named here takes this device's value. */
+  problems: string[];
 }
 
 /** Why a request could not be served, in words an agent can act on. */
@@ -415,6 +433,8 @@ export interface McpHost {
   noteAccess(path: string): void;
   /** How access tracking stands for these bundles. */
   accessStatus(bundles: string[]): AccessView;
+  /** The retrieval settings in force for each of these bundles, and where each value comes from. */
+  retrievalSettings(bundles: string[]): RetrievalSettingsView[];
 
   // --- writes (plan, Phase 2). Offered only while the vault's "Allow writes" setting is on. ---
   // Every write: is refused while its note is open with unsaved edits or is the active editor;
@@ -459,6 +479,6 @@ export interface McpHost {
   ingest(bundle: string, author: Author, progress?: (done: number, total: number) => void): Promise<IngestView | Unavailable>;
   /** Concepts an agent wrote or edited that nobody has reviewed since: trustLevel uncertain, and either sourceType agent_inferred or sourceRef "mcp:mif-vault". */
   reviewQueue(): ConceptRef[];
-  /** The vault's cosine thresholds for duplicates, relationship gaps and mislinks. */
-  thresholds(): { duplicate: number; similar: number; mislink: number };
+  /** A bundle's cosine thresholds for duplicates, relationship gaps and mislinks. */
+  thresholds(bundle: string): { duplicate: number; similar: number; mislink: number };
 }

@@ -1,6 +1,6 @@
 // Dialogs for creating a concept and promoting a note to one.
 
-import { Modal, Notice, Setting, type App } from "obsidian";
+import { FuzzySuggestModal, Modal, Notice, Setting, type App } from "obsidian";
 
 import { BASE_TYPES, type BaseType } from "./engine";
 
@@ -231,6 +231,23 @@ export class ConfirmModal extends Modal {
   }
   override onClose() {
     this.contentEl.empty();
+  }
+}
+
+/** Choose one of the vault's bundles, for an action that cannot tell which is meant. */
+export class BundlePicker extends FuzzySuggestModal<string> {
+  constructor(app: App, private readonly roots: string[], placeholder: string, private readonly onPick: (root: string) => void) {
+    super(app);
+    this.setPlaceholder(placeholder);
+  }
+  override getItems(): string[] {
+    return this.roots;
+  }
+  override getItemText(root: string): string {
+    return root || "(vault root)";
+  }
+  override onChooseItem(root: string): void {
+    this.onPick(root);
   }
 }
 

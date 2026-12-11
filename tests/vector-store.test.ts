@@ -217,10 +217,43 @@ describe("search", () => {
     expect(calls[0]).toContain("semantic");
     expect(await cli.duplicatesOf("", "  ")).toEqual([]);
   });
+
+  it("judges a duplicate by the bundle's configuration file when that sets the threshold", async () => {
+    // The closest hit has cosine 0.65: a duplicate by this device's 0.55, not by the vault file's 0.7.
+    const { cli, manager, disk } = await bridge(() => ({ code: 0, stdout: REAL.search }));
+    expect(await cli.duplicatesOf("", "Key rotation runbook")).toHaveLength(1);
+    disk.set(".mif/config.yaml", "obsidian_mif:\n  retrieval:\n    duplicateThreshold: 0.7\n");
+    await manager.reloadBundleFiles();
+    expect(await cli.duplicatesOf("", "Key rotation runbook")).toEqual([]);
+    disk.set(".mif/config.yaml", "obsidian_mif:\n  retrieval:\n    duplicateThreshold: 0.2\n");
+    await manager.reloadBundleFiles();
+    expect((await cli.duplicatesOf("", "Key rotation runbook")).map((h) => h.path)).toEqual(["long.md", "cited.md"]);
+  });
 });
 
 describe("ingest, the embedding reference, and the ledger", () => {
   beforeEach(() => void (notices.length = 0));
+
+  it("leaves the embedding reference out when the bundle's configuration file turns it off, whatever this device says", async () => {
+    const off = await bridge(storing);
+    off.disk.set(".mif/config.yaml", "obsidian_mif:\n  retrieval:\n    writeEmbeddingReference: false\n");
+    await off.manager.reloadBundleFiles();
+    expect(await off.cli.ingest(off.file("cited.md"))).toMatchObject({ stored: true });
+    expect(await off.text("cited.md")).not.toContain("vectorUri");
+    const on = await bridge(storing, { writeEmbeddingReference: false });
+    on.disk.set(".mif/config.yaml", "obsidian_mif:\n  retrieval:\n    writeEmbeddingReference: true\n");
+    await on.manager.reloadBundleFiles();
+    expect(await on.cli.ingest(on.file("cited.md"))).toMatchObject({ stored: true });
+    expect(await on.text("cited.md")).toContain("vectorUri: urn:mif:vector:c0000000-0000-4000-8000-000000000001");
+  });
+
+  it("catches up only the bundles it is asked to", async () => {
+    const { cli, calls } = await bridge(storing);
+    await cli.reconcile(() => false);
+    expect(calls).toEqual([]);
+    await cli.reconcile((root) => root === "");
+    expect(calls.filter((c) => c[0] === "ingest")).toHaveLength(1);
+  });
 
   it("writes the embedding reference by default and records the ingest in the ledger", async () => {
     const { cli, text, file, disk } = await bridge(storing);
@@ -677,6 +710,20 @@ describe("prune and the gap report", () => {
     });
     expect(calls.filter((c) => c[0] === "find-similar")).toHaveLength(3);
     expect(calls.find((c) => c[0] === "find-similar")!.slice(-2)).toEqual(["--limit", "4"]);
+  });
+
+  it("takes its thresholds from the bundle's configuration file when that sets them", async () => {
+    const row: Record<string, string> = {
+      [ID.cited]: `0.9000  ${urn("uncited")}\n0.0400  ${urn("long")}\n`,
+      [ID.uncited]: `0.9000  ${urn("cited")}\n0.7000  ${urn("long")}\n`,
+      [ID.long]: `0.0400  ${urn("cited")}\n0.7000  ${urn("uncited")}\n`,
+    };
+    // This device would report both pairs; the vault file asks for more before a pair is similar, and less before one is a mislink.
+    const b = await bridge((a) => (a[0] === "corpus-stats" ? { code: 0, stdout: REAL.stats } : { code: 0, stdout: row[a[1]!.slice("urn:mif:".length)] ?? "" }), { similarThreshold: 0.5, mislinkThreshold: 0.3 });
+    expect(await b.cli.gaps("")).toMatchObject({ unlinked: [{ cosine: 0.7 }], mislinks: [{ cosine: 0.04 }] });
+    b.disk.set(".mif/config.yaml", "obsidian_mif:\n  retrieval:\n    similarThreshold: 0.8\n    mislinkThreshold: 0.01\n");
+    await b.manager.reloadBundleFiles();
+    expect(await b.cli.gaps("")).toMatchObject({ compared: 3, unlinked: [], mislinks: [] });
   });
 
   it("leaves out concepts that were never ingested", async () => {

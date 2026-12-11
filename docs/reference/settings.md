@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:24:40Z
+modified: 2026-12-11T22:42:09Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -48,6 +48,12 @@ diataxis_type: reference
 
 `npm run check:docs` fails if this table and the plugin's settings disagree.
 
+Settings are kept per device, in the plugin's `data.json`. The ones that
+change what search, similarity, freshness, ingest, and access tracking return
+can also be set in a bundle's own `.mif/config.yaml`, which travels with the
+vault and wins: see
+[Retrieval settings in the vault configuration file](#retrieval-settings-in-the-vault-configuration-file).
+
 | Setting | Key | Default | What it does |
 |---|---|---|---|
 | Mode | `mode` | Observe | Both modes update `modified` on a concept you edited, once you leave it (never while you are typing in it). Observe otherwise validates and fixes on request; Sync also updates the `## Relationships` mirror and an existing `## Citations` section then |
@@ -73,6 +79,7 @@ diataxis_type: reference
 | mif-cli path (desktop) | `mifCliPath` | empty (search) | Absolute path to mif-rs's `mif-cli` (0.13.0 or later), used as given. Empty: the first `mif-cli` found on `PATH`, then in `~/.cargo/bin`, `/opt/homebrew/bin`, and `/usr/local/bin` (Windows: `mif-cli.exe` on `PATH`, then `~\.cargo\bin`); relative `PATH` entries are skipped. **Test** runs it and shows which binary |
 | Background ingest | `backgroundIngest` | off | Desktop, with mif-cli and an existing vector store: ingest a concept a few seconds after it is added or changed, and catch up on everything new or changed when Obsidian starts. Updates the store only; never writes a note and never starts a store |
 | Write the embedding reference into notes | `writeEmbeddingReference` | on | After an ingest you start, write the `embedding` block (model, version, dimensions, vector address) into the note, once you have left it. Off leaves notes untouched. Background ingest never writes it. Blocks already written are left as they are |
+| Expected embedding model | `embeddingModel` | empty | The embedding model the vault's vector store is expected to be built with, as mif-cli names it (for example the `model` in a note's `embedding` block). Empty: whatever the installed mif-cli uses. mif-cli has no model option, so this names a model and does not choose one |
 | Duplicate threshold | `duplicateThreshold` | 0.55 | Cosine similarity at or above which a new concept is reported as a likely duplicate |
 | Similar threshold | `similarThreshold` | 0.55 | Cosine similarity at or above which two unrelated concepts are a relationship gap |
 | Mislink threshold | `mislinkThreshold` | 0.1 | Cosine similarity at or below which a typed relationship is reported as a possible mislink |
@@ -88,3 +95,109 @@ diataxis_type: reference
 | Vault purpose | `mcpPurpose` | empty | One line telling an agent what this vault's memory is for |
 | Pinned actions | `pinnedActions` | none | Actions pinned in the action box, in the order pinned. Set with the pin on each action. How often you use each action is kept on this device only, not in the settings |
 | Developer commands | `showDevCommands` | off | Show the spike commands and write a developer log to the plugin folder |
+
+## Retrieval settings in the vault configuration file
+
+Two devices that open the same vault with different settings get different
+answers from it: other freshness, other duplicates, another gap report. To
+make the answers the same everywhere, a bundle can carry its retrieval
+settings in its own configuration file, `<bundle>/.mif/config.yaml`, the file
+that already holds its relationship types. It is part of the vault, so it is
+versioned and synced with the notes.
+
+The settings go under the plugin's own key, `obsidian_mif`, in a `retrieval`
+map. The names are the keys in the table above:
+
+```yaml
+# <bundle>/.mif/config.yaml
+namespaces:
+  wd: https://example.test/widgets#
+
+obsidian_mif:
+  retrieval:
+    freshThreshold: 0.8
+    ageingThreshold: 0.5
+    duplicateThreshold: 0.6
+    similarThreshold: 0.55
+    mislinkThreshold: 0.1
+    accessTracking: false
+    accessReinforcesFreshness: true
+    backgroundIngest: true
+    writeEmbeddingReference: true
+    embeddingModel: "all-MiniLM-L6-v2"
+```
+
+Every key is optional. The MIF configuration schema allows other top-level
+keys, so the block does not make the file invalid for other MIF tools, which
+ignore it.
+
+### Which settings
+
+| Key | Accepts |
+|---|---|
+| `freshThreshold` | A number above 0, at most 1 |
+| `ageingThreshold` | A number from 0 to 1, below `freshThreshold` |
+| `duplicateThreshold` | A number from 0 to 1 |
+| `similarThreshold` | A number from 0 to 1 |
+| `mislinkThreshold` | A number from 0 to 1 |
+| `accessTracking` | `true` or `false` |
+| `accessReinforcesFreshness` | `true` or `false` |
+| `backgroundIngest` | `true` or `false` |
+| `writeEmbeddingReference` | `true` or `false` |
+| `embeddingModel` | Text, at most 200 characters; empty for no expectation |
+
+No other setting is read from the file. The MCP token and port, the mif-cli
+path, the bundle roots and excluded folders, and everything about how
+Obsidian looks stay on the device.
+
+`accessTracking` in the file turns counting on or off for everyone who opens
+the vault; the counts themselves stay on each device, in
+`.mif/local/access.json`.
+
+### Which value wins
+
+For each setting, per bundle:
+
+1. The value in the bundle's `.mif/config.yaml`, when it sets one. The
+   reports call this source *vault file* (`vault`).
+2. Otherwise this device's setting (`device`).
+3. A device setting that was never changed is the built-in value (`default`).
+
+Each bundle has its own file, so two bundles in one vault can differ. A note
+is judged by the settings of the bundle it is in. With nothing in the file,
+everything behaves as it did before the file could hold settings.
+
+In **Settings → MIF**, a setting the file sets shows the file's value, says
+which file sets it, and cannot be changed there. When several bundles
+disagree, the row says what each bundle uses and shows no single value. When
+one bundle's file sets a value and another bundle has none, the control stays
+open, because it still sets the value for that other bundle.
+
+### A value the file gets wrong
+
+A value of the wrong type or out of range, a key that is not a retrieval
+setting, or an `ageingThreshold` that is not below `freshThreshold`, is
+reported with the bundle's other configuration problems: in the bundle
+report, and in the MCP `settings` report. That setting then takes this
+device's value. The bundle's relationship types are not affected.
+
+### Seeing what is in force
+
+- The bundle report (**MIF: Open bundle report**) has a line per bundle with
+  every retrieval setting, its value, and its source.
+- An MCP client gets the same from `mif_vault_get_status` with
+  `report: "settings"`. See [MCP server](mcp.md).
+
+### Changing the file
+
+Edit `.mif/config.yaml` in any editor, then run **MIF: Reload bundle
+configuration** (or **Rescan all bundles**, or restart Obsidian). Obsidian
+does not report changes inside folders whose names start with a dot, so the
+plugin does not see an edit until then.
+
+**MIF: Write retrieval settings to the vault configuration** writes the
+settings now in force for a bundle into its file, creating the file if it is
+not there, and reloads. It changes nothing else in the file. It writes
+`embeddingModel` only when a model is known: the expected model is set, or
+the bundle's notes name a single model in their `embedding` blocks. See
+[Commands](commands.md).

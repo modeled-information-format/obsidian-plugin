@@ -2,7 +2,7 @@
 
 import { ItemView, MarkdownView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 
-import { TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
+import { retrievalLine, TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
 import type { MifCli, StoreStatus } from "./cliBridge";
 import type { FileAnalysis, MifManager } from "./manager";
 import type { MifSettings } from "./settings";
@@ -340,11 +340,13 @@ export class ReportView extends ItemView {
       }
     }
     for (const root of this.host.manager.bundleRoots()) {
+      // Each setting in force for the bundle, and whether its configuration file, this device, or the default gives it.
+      this.summaryEl.createEl("p", { cls: "mif-muted", text: `Retrieval settings of ${root ? `bundle "${root}"` : "the vault bundle"} (${this.host.manager.configPath(root)}): ${retrievalLine(this.host.manager.retrieval(root))}.` });
       const access = this.host.manager.accessStatus(root);
       const where = `${access.concepts} concept${access.concepts === 1 ? " has" : "s have"} access data in ${access.file}`;
       this.summaryEl.createEl("p", {
         cls: access.problem ? "mif-error-text" : "mif-muted",
-        text: access.problem ?? `Access tracking is ${access.tracking ? "on" : "off"} on this device; ${where}${access.reinforcesFreshness ? ", and it counts towards freshness" : ", and it does not count towards freshness"}. No note is written.`,
+        text: access.problem ?? `Access tracking is ${access.tracking ? "on" : "off"} for this bundle on this device; ${where}${access.reinforcesFreshness ? ", and it counts towards freshness" : ", and it does not count towards freshness"}. No note is written.`,
       });
     }
 

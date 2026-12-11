@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T22:24:40Z
+modified: 2026-12-11T22:42:09Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -119,9 +119,10 @@ there. They read the ontology chain of the active note's bundle.
 | Command | What it does |
 |---|---|
 | Download all ontologies from the spec catalog | Download and verify every ontology from mif-spec.dev |
-| Reload bundle configuration | Re-read `.mif/config.yaml`, ontologies, entities, and each bundle's access file |
+| Reload bundle configuration | Re-read `.mif/config.yaml` (namespaces, relationship types, and the retrieval settings under `obsidian_mif.retrieval`), ontologies, entities, and each bundle's access file. Run it after editing a file under `.mif/`: Obsidian reports no change there. A bundle whose file has just turned **Background ingest** on has its existing vector store caught up |
 | Rescan all bundles | Re-read every note (the bundle report's **Rescan**) |
 | Remove access fields from notes | Take `temporal.accessCount` and `temporal.lastAccessed` out of every concept that carries them, after saying how many and asking. With **Track access** on, each note's values are first merged into the bundle's `.mif/local/access.json` (the larger count, the later time); with it off they are not kept. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged |
+| Write retrieval settings to the vault configuration | Write the retrieval settings now in force for a bundle (the two freshness bands, the three similarity thresholds, access tracking and whether it keeps concepts fresh, background ingest, the embedding reference, and the expected embedding model when one is known) into `obsidian_mif.retrieval` of that bundle's `.mif/config.yaml`, after saying what will be written and asking. The bundle is the active note's; with no note open and several bundles, it asks which. The file and its folder are created if they are not there; every other key, comment, and line of the file stays as it is. A file that is not valid YAML, or whose `obsidian_mif` block is written between braces on one line, is left untouched and the report says why. Afterwards the configuration is reloaded and a report lists what was written. From then on those values hold on every device that reads the vault. See [Settings](settings.md#retrieval-settings-in-the-vault-configuration-file) |
 
 ## mif-cli (desktop, when mif-cli 0.13.0 or later is found)
 

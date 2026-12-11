@@ -2,7 +2,7 @@
 id: 891e20cd-9ff9-43b1-ae85-0422def9cbd5
 type: semantic
 created: 2026-12-11T22:24:40Z
-modified: 2026-12-11T22:24:40Z
+modified: 2026-12-11T22:42:09Z
 namespace: _semantic/reference
 title: Files the plugin writes
 tags:
@@ -129,6 +129,7 @@ no note.
 | File | Written by | When | Kind |
 |---|---|---|---|
 | `<bundle>/.mif/entities/<type>/<slug>.yaml` | plugin | You create an entity (panel, quick fix, or an MCP client with writes on) | Content |
+| `<bundle>/.mif/config.yaml` | plugin | You run **Write retrieval settings to the vault configuration** and confirm. Created, with `.mif/`, if it is not there. Only `obsidian_mif.retrieval` is written | Content: the bundle's configuration, shared by every device |
 | `<bundle>/.mif/gap-decisions.json` | plugin | You or an MCP client decide on a pair in the relationship gap report, or undo that | Shared record |
 | `<bundle>/.mif/agent-review.json` | plugin | **Review notes agents write into files** is turned on (a first record of the notes there now), and each time you accept, promote, or reject a note in review | Shared record |
 | `<bundle>/.mif/vectors.db`, and any files SQLite keeps beside it | mif-cli | An ingest (a command, an MCP ingest, or background ingest) and a prune | Rebuildable: ingest the bundle again |
@@ -136,8 +137,14 @@ no note.
 | `<bundle>/.mif/local/.gitignore` | plugin | Once, when the plugin creates `.mif/local/`. Holds `*`, so git ignores the folder | Device-local |
 | `<bundle>/.mif/local/access.json` | plugin | **Track access** is on and a concept was read: about ten seconds after the first read not yet written, and when the plugin unloads. One write covers every read in between. Also by **Remove access fields from notes** while tracking is on | Device-local |
 
-The plugin reads and never writes `<bundle>/.mif/config.yaml`,
-`<bundle>/.mif/ontologies/`, and `<bundle>/.mif/shared-agreements/`.
+The plugin reads and never writes `<bundle>/.mif/ontologies/` and
+`<bundle>/.mif/shared-agreements/`. It writes `<bundle>/.mif/config.yaml`
+only when you run **Write retrieval settings to the vault configuration**,
+and then only the `obsidian_mif.retrieval` settings: every other key,
+comment, and line of the file is left byte for byte as it was. Nothing
+writes that file on a read, in the background, or through the MCP server.
+[Settings](settings.md#retrieval-settings-in-the-vault-configuration-file)
+describes the block.
 
 ### `access.json`
 

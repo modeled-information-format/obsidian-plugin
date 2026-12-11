@@ -10,7 +10,7 @@ import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { AccessView, ClaimsView, DependentView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, RetrievalSettingsView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -300,8 +300,8 @@ export class VaultMcpHost implements McpHost {
     return out.sort((a, b) => a.urn.localeCompare(b.urn));
   }
 
-  thresholds() {
-    return this.manager.similarity();
+  thresholds(bundle: string) {
+    return this.manager.similarity(bundle);
   }
 
   private async cliProblem(): Promise<Unavailable | undefined> {
@@ -451,15 +451,25 @@ export class VaultMcpHost implements McpHost {
   }
 
   accessStatus(bundles: string[]): AccessView {
-    const s = this.settings();
+    const each = bundles.map((bundle) => {
+      const a = this.manager.accessStatus(bundle);
+      return { bundle, tracking: a.tracking, reinforces_freshness: a.reinforcesFreshness, file: a.file, concepts: a.concepts, ...(a.problem ? { problem: a.problem } : {}) };
+    });
+    // With no bundle to ask, this device's own settings answer.
+    const device = this.manager.retrieval(undefined).values;
     return {
-      tracking: s.accessTracking,
-      reinforces_freshness: s.accessReinforcesFreshness,
-      bundles: bundles.map((bundle) => {
-        const a = this.manager.access.summary(bundle);
-        return { bundle, file: a.file, concepts: a.concepts, ...(a.problem ? { problem: a.problem } : {}) };
-      }),
+      tracking: each.length ? each.some((b) => b.tracking) : device.accessTracking,
+      reinforces_freshness: each.length ? each.some((b) => b.reinforces_freshness) : device.accessReinforcesFreshness,
+      bundles: each,
     };
+  }
+
+  retrievalSettings(bundles: string[]): RetrievalSettingsView[] {
+    return bundles.map((bundle) => {
+      const r = this.manager.retrieval(bundle);
+      const file = this.manager.configPath(bundle);
+      return { bundle, file, settings: { ...r.settings }, problems: r.problems.map((p) => `${file}${p.path}: ${p.message}`) };
+    });
   }
 
   /** The ontology catalog says where ontologies are published; learn it before serving, when the user allows downloads. */

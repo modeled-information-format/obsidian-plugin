@@ -484,7 +484,7 @@ export class MifCli {
     for (const [file, result, hash] of results) {
       if (!result.id || (!result.stored && !result.unchanged)) continue;
       // The store knows the vector; the concept records what it was embedded with.
-      if (result.stored && result.embedding && !background && this.settings().writeEmbeddingReference) {
+      if (result.stored && result.embedding && !background && this.manager.retrieval(root).values.writeEmbeddingReference) {
         await this.manager.recordEmbedding(file, embeddingReference(result.embedding, result.id));
       }
       if ((await this.record(root, file, result.id, hash)) && result.stored) fresh.push(file);
@@ -612,11 +612,13 @@ export class MifCli {
   /**
    * Bring every existing store up to date with its bundle: what was added
    * or changed while the plugin was not running, or by another tool. Never
-   * starts a store and never writes a note.
+   * starts a store and never writes a note. With `wanted`, only the bundles
+   * it accepts.
    */
-  async reconcile(): Promise<void> {
+  async reconcile(wanted?: (root: string) => boolean): Promise<void> {
     if (this.unavailable() || (await this.checkVersion())) return;
     for (const root of this.manager.bundleRoots()) {
+      if (wanted && !wanted(root)) continue;
       if (!(await this.hasStore(root))) continue;
       const r = await this.ingestBundle(root, undefined, { background: true });
       this.manager.debug("reconcile", { root, stored: r.stored, unchanged: r.unchanged, failed: r.failed.length });
@@ -766,14 +768,16 @@ export class MifCli {
   async duplicatesOf(root: string, text: string): Promise<Hit[]> {
     if (this.unavailable() || !text.trim() || !(await this.hasStore(root))) return [];
     const hits = await this.search(root, text, { limit: 5, semantic: true });
-    return Array.isArray(hits) ? hits.filter((h) => (h.cosine ?? 0) >= this.settings().duplicateThreshold) : [];
+    const floor = this.manager.similarity(root).duplicate;
+    return Array.isArray(hits) ? hits.filter((h) => (h.cosine ?? 0) >= floor) : [];
   }
 
   /** After a concept's first ingest, say so when an existing concept is very similar. */
   private async warnIfDuplicate(file: TFile): Promise<void> {
     const hits = await this.similar(file, 3);
     if (!Array.isArray(hits)) return;
-    const close = hits.filter((h) => (h.cosine ?? 0) >= this.settings().duplicateThreshold);
+    const floor = this.manager.similarity(this.manager.rootFor(file.path)).duplicate;
+    const close = hits.filter((h) => (h.cosine ?? 0) >= floor);
     if (!close.length) return;
     new Notice(`MIF: ${file.basename} may duplicate ${close.map((h) => `${h.title ?? h.path ?? h.id} (${(h.cosine ?? 0).toFixed(2)})`).join(", ")}.`, 12_000);
   }
@@ -808,8 +812,8 @@ export class MifCli {
         if (a && b && a !== b) related.add(pairKey(a, b));
       }
     }
-    const s = this.settings();
-    const { unlinked, mislinks } = relationshipGaps(similar, related, s.similarThreshold, s.mislinkThreshold);
+    const s = this.manager.similarity(root);
+    const { unlinked, mislinks } = relationshipGaps(similar, related, s.similar, s.mislink);
     const place = (p: GapPair) => {
       const a = index.byId.get(p.a);
       const b = index.byId.get(p.b);

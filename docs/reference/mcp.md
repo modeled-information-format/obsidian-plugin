@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T22:24:40Z
+modified: 2026-12-11T22:42:09Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -84,7 +84,7 @@ Always offered.
 | `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
 | `mif_vault_list_entities` | Lists the entities concepts refer to. | `type`, `name_contains`, `bundle`, `referenced_by`, `include_references`, `group_by_type` |
-| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (vector store coverage), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
+| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (vector store coverage), `settings` (per bundle, each retrieval setting in force with its value and its source: `vault` for the bundle's `.mif/config.yaml`, `device` for this device's settings, `default` for the built-in value; and what is wrong with the file's block, if anything), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
@@ -166,6 +166,27 @@ A client that fills arguments from words typed after a command may split a
 topic of several words across them, or pass only the first. `recall` takes a
 filter that names nothing in the vault back into its topic, and every prompt
 that takes free text tells the model to use all of what was typed.
+
+## Retrieval settings and where they come from
+
+The settings that change what the read tools return (the freshness bands
+behind `freshness`, the cosine thresholds behind duplicates and the gap
+report, access tracking, background ingest, the embedding reference, and the
+expected embedding model) are resolved per bundle: a value in the bundle's
+`.mif/config.yaml` wins over this device's setting. `mif_vault_get_status`
+with `report: "settings"` lists them. A value whose source is `vault` is the
+same on every device that reads the vault; one whose source is `device` or
+`default` may differ on another. [Settings](settings.md#retrieval-settings-in-the-vault-configuration-file)
+describes the file.
+
+`mif_vault_search_concepts` returns `thresholds` for the bundle it searched.
+When it searched several bundles whose thresholds differ, `thresholds` is the
+first bundle's and `thresholds_by_bundle` lists each. The `graph` report's
+`access` says, for each bundle, whether access is tracked and whether a read
+counts towards freshness; the two values at its top are true when they hold
+for any bundle.
+
+No MCP tool writes `.mif/config.yaml`.
 
 ## Reading and access tracking
 

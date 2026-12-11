@@ -78,6 +78,7 @@ export const COMMAND_ACTIONS: readonly Action[] = [
   command("Export and tools", "reload-bundles", "Reload configuration", "rotate-cw"),
   command("Export and tools", "rescan", "Rescan bundles", "scan-line"),
   command("Export and tools", "remove-access-fields", "Remove access fields", "eraser"),
+  command("Export and tools", "write-retrieval-settings", "Write retrieval settings", "file-cog"),
   command("Export and tools", "spike-frontmatter-fidelity", "Spike B: frontmatter", "flask-conical", { developer: true }),
   command("Export and tools", "spike-link-resolution", "Spike C: links", "flask-conical", { developer: true }),
   command("Export and tools", "toggle-mobile-emulation", "Mobile emulation", "smartphone", { developer: true, needs: "This Obsidian cannot emulate mobile." }),

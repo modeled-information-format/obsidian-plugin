@@ -139,6 +139,8 @@ export interface AccessCleanRow {
   result: AccessCleanResult;
   /** Why it was skipped; for a removed note, what was taken out. */
   detail?: string;
+  /** For a removed note: whether what was taken out went into its bundle's access file. Unset, the report's own answer holds. */
+  kept?: boolean;
 }
 
 /** The clean-up's report as lines of text: what was removed, what was skipped and why, what had nothing to remove. */
@@ -146,10 +148,19 @@ export function accessCleanLines(rows: readonly AccessCleanRow[], kept: boolean)
   const of = (r: AccessCleanResult) => rows.filter((row) => row.result === r);
   const [removed, skipped, unchanged] = [of("removed"), of("skipped"), of("unchanged")];
   const n = (count: number) => `${count} note${count === 1 ? "" : "s"}`;
+  // Bundles may differ on whether access is tracked, so each removed note can say for itself.
+  const keptOf = (r: AccessCleanRow) => r.kept ?? kept;
+  const mixed = removed.some(keptOf) && !removed.every(keptOf);
   return [
     `Removed from ${n(removed.length)}, skipped ${n(skipped.length)}, ${n(unchanged.length)} had no access fields.`,
-    removed.length ? (kept ? "What was removed is kept in the bundle's local access file." : "Access tracking is off, so what was removed was not kept.") : "",
-    ...removed.map((r) => `Removed: ${r.path}${r.detail ? ` (${r.detail})` : ""}`),
+    !removed.length
+      ? ""
+      : mixed
+        ? "Access tracking is on for some bundles and off for others. What was removed is kept in the bundle's local access file where tracking is on, and not kept where it is off; each line says which."
+        : keptOf(removed[0]!)
+          ? "What was removed is kept in the bundle's local access file."
+          : "Access tracking is off, so what was removed was not kept.",
+    ...removed.map((r) => `Removed: ${r.path}${r.detail ? ` (${r.detail})` : ""}${mixed ? (keptOf(r) ? "; kept" : "; not kept") : ""}`),
     ...skipped.map((r) => `Skipped: ${r.path}${r.detail ? ` (${r.detail})` : ""}`),
     ...unchanged.map((r) => `Unchanged: ${r.path}`),
   ].filter(Boolean);

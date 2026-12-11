@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-11-30T03:31:09Z
+modified: 2026-12-11T22:42:09Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -61,6 +61,15 @@ tree.
 - Path targets are written through `linkTarget` / `relativeTarget`, which
   percent-encode space, parentheses, angle brackets, and `%`;
   `resolveTarget` decodes them.
+- The settings that change what search, similarity, freshness, ingest, and
+  access tracking return are listed once, in `RETRIEVAL_KEYS`
+  (`src/engine/retrieval-settings.ts`). A bundle's `.mif/config.yaml` may set
+  them under `obsidian_mif.retrieval`, and that wins over the device's
+  settings. Read them through `MifManager.retrieval(root)` (or
+  `thresholds(root)`, `similarity(root)`, `retrievalFor(path)`), never from
+  `settings()`. A new retrieval setting is a key in `MifSettings`, an entry in
+  `RETRIEVAL_KEYS`, and a row in the settings tab that shows when the file
+  holds it.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.

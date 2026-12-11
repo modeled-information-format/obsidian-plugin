@@ -589,7 +589,7 @@ describe("the endpoint", () => {
       ontologies: [{ id: "gateway-ops", version: "1.0.0", uri: "urn:mif:ontology:gateway-ops", published_at: "https://example.test/ontologies/gateway-ops", address: "declared" }],
       duplicate_ids: [],
       awaiting_review: 1,
-      access: { tracking: false, reinforces_freshness: true, bundles: [{ bundle: "", file: ".mif/local/access.json", concepts: 0 }] },
+      access: { tracking: false, reinforces_freshness: true, bundles: [{ bundle: "", tracking: false, reinforces_freshness: true, file: ".mif/local/access.json", concepts: 0 }] },
     });
     expect(textOf(graph)).toContain("Access tracking is off on this device: reading a concept records nothing.");
     expect(textOf(graph)).toContain("No id is carried by more than one note.");
@@ -936,6 +936,77 @@ describe("a vault with several bundles", () => {
     await c.close();
   });
 
+  it("reports each bundle's retrieval settings and where each value comes from", async () => {
+    const v = await vault({
+      notes,
+      roots: ["a", "b"],
+      dot: { "a/.mif/vectors.db": "db", "b/.mif/vectors.db": "db", "a/.mif/config.yaml": "obsidian_mif:\n  retrieval:\n    duplicateThreshold: 0.9\n    similarThreshold: 0.8\n    accessTracking: true\n    embeddingModel: widget-embed-v1\n    freshThreshold: 7\n" },
+      search,
+      settings: { similarThreshold: 0.4 },
+    });
+    const c = await connect(v);
+    const r = await c.call("mif_vault_get_status", { report: "settings" });
+    expect(r.isError).toBeFalsy();
+    type Row = { bundle: string; file: string; settings: Record<string, { value: unknown; source: string }>; problems: string[] };
+    const [a, b] = r.structuredContent!.settings as Row[];
+    expect(a).toMatchObject({ bundle: "a", file: "a/.mif/config.yaml" });
+    expect(a!.settings).toMatchObject({
+      duplicateThreshold: { value: 0.9, source: "vault" },
+      similarThreshold: { value: 0.8, source: "vault" },
+      accessTracking: { value: true, source: "vault" },
+      embeddingModel: { value: "widget-embed-v1", source: "vault" },
+      freshThreshold: { value: 0.75, source: "default" },
+      mislinkThreshold: { value: 0.1, source: "default" },
+    });
+    expect(a!.problems).toEqual(["a/.mif/config.yaml/obsidian_mif/retrieval/freshThreshold: must be above 0 and at most 1, not 7; this device's setting is used"]);
+    expect(b).toMatchObject({ bundle: "b", file: "b/.mif/config.yaml", problems: [] });
+    expect(b!.settings).toMatchObject({ duplicateThreshold: { value: 0.55, source: "default" }, similarThreshold: { value: 0.4, source: "device" }, accessTracking: { value: false, source: "default" }, embeddingModel: { value: "", source: "default" } });
+    expect(Object.keys(a!.settings)).toEqual(Object.keys(b!.settings));
+    expect(r.structuredContent!.problems).toEqual(a!.problems);
+    const text = textOf(r);
+    expect(text).toContain('Bundle "a" (a/.mif/config.yaml): ');
+    expect(text).toContain("duplicateThreshold 0.9 (vault file)");
+    expect(text).toContain('embeddingModel "widget-embed-v1" (vault file)');
+    expect(text).toContain("similarThreshold 0.4 (this device)");
+    expect(text).toContain("embeddingModel not set (default)");
+    expect(text).toContain("Problems in the vault file");
+    // One bundle on request.
+    const one = await c.call("mif_vault_get_status", { report: "settings", bundle: "b" });
+    expect((one.structuredContent!.settings as Row[]).map((s) => s.bundle)).toEqual(["b"]);
+    expect(one.structuredContent!.problems).toEqual([]);
+
+    // Search says each bundle's thresholds when they differ, and the one bundle's when one is searched.
+    const all = await c.call("mif_vault_search_concepts", { query: "note", min_cosine: 0.1 });
+    expect(all.structuredContent!.thresholds).toEqual({ duplicate: 0.9, similar: 0.8, mislink: 0.1 });
+    expect(all.structuredContent!.thresholds_by_bundle).toEqual([{ bundle: "a", duplicate: 0.9, similar: 0.8, mislink: 0.1 }, { bundle: "b", duplicate: 0.55, similar: 0.4, mislink: 0.1 }]);
+    expect(textOf(all)).toContain('The bundles have their own thresholds: "a" treats cosine 0.9 or more as a likely duplicate and 0.8 or more as similar; "b" treats cosine 0.55 or more as a likely duplicate and 0.4 or more as similar.');
+    const inB = await c.call("mif_vault_search_concepts", { query: "note", bundle: "b", min_cosine: 0.1 });
+    expect(inB.structuredContent!.thresholds).toEqual({ duplicate: 0.55, similar: 0.4, mislink: 0.1 });
+    expect(inB.structuredContent!.thresholds_by_bundle).toBeUndefined();
+    expect(textOf(inB)).toContain("This vault treats cosine 0.55 or more as a likely duplicate and 0.4 or more as similar.");
+
+    // Access tracking is said bundle by bundle when the bundles differ.
+    const graph = await c.call("mif_vault_get_status", {});
+    expect((graph.structuredContent!.graph as { access: { tracking: boolean; bundles: Array<{ bundle: string; tracking: boolean }> } }).access).toMatchObject({ tracking: true, bundles: [{ bundle: "a", tracking: true }, { bundle: "b", tracking: false }] });
+    expect(textOf(graph)).toContain("Access tracking differs between bundles.");
+    expect(textOf(graph)).toContain('bundle "b": tracking off');
+    await c.close();
+  });
+
+  it("reports this device's settings as they are when no bundle's file sets any", async () => {
+    const c = await connect(await open());
+    const r = await c.call("mif_vault_get_status", { report: "settings" });
+    for (const s of r.structuredContent!.settings as Array<{ settings: Record<string, { source: string }>; problems: string[] }>) {
+      expect(Object.values(s.settings).every((x) => x.source === "default")).toBe(true);
+      expect(s.problems).toEqual([]);
+    }
+    expect(textOf(r)).not.toContain("Problems");
+    const all = await c.call("mif_vault_search_concepts", { query: "note", min_cosine: 0.1 });
+    expect(all.structuredContent!.thresholds).toEqual({ duplicate: 0.55, similar: 0.55, mislink: 0.1 });
+    expect(all.structuredContent!.thresholds_by_bundle).toBeUndefined();
+    await c.close();
+  });
+
   it("pages through the resource list with a cursor", async () => {
     const c = await connect(await open());
     type Page = { result: { resources: Array<{ uri: string }>; nextCursor?: string } };
@@ -1110,7 +1181,7 @@ describe("reading through the server while access is tracked", () => {
     expect(again.structuredContent!.local_access).toEqual(held.concepts[POLICY.replace("urn:mif:", "")]);
     expect(textOf(again)).toContain("Local to this device: read 1 time(s) before now");
     const graph = await c.call("mif_vault_get_status", {});
-    expect((graph.structuredContent!.graph as { access: unknown }).access).toEqual({ tracking: true, reinforces_freshness: true, bundles: [{ bundle: "", file: ACCESS, concepts: 2 }] });
+    expect((graph.structuredContent!.graph as { access: unknown }).access).toEqual({ tracking: true, reinforces_freshness: true, bundles: [{ bundle: "", tracking: true, reinforces_freshness: true, file: ACCESS, concepts: 2 }] });
     expect(textOf(graph)).toContain("Access tracking is on on this device");
     expect(textOf(graph)).toContain(`2 concept(s) have access data in ${ACCESS}`);
     await c.close();

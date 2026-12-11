@@ -340,6 +340,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         ...page,
         excluded_expired: z.number(),
         thresholds: z.object({ duplicate: z.number(), similar: z.number(), mislink: z.number() }),
+        /** Only when the bundles searched have different thresholds: each bundle's own. `thresholds` is then the first bundle's. */
+        thresholds_by_bundle: z.array(z.object({ bundle: z.string(), duplicate: z.number(), similar: z.number(), mislink: z.number() })).optional(),
         results: z.array(
           z.object({
             id: z.string(),
@@ -371,9 +373,12 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       const problems: string[] = [];
       if ((args.query === undefined) === (args.similar_to === undefined)) return fail("Give exactly one of query (what to look for) or similar_to (a concept to find neighbours of).");
       let subject = `"${args.query}"`;
+      // The bundles whose thresholds the results are judged by: the anchor's own, or every bundle searched.
+      let judged = targets;
       if (args.similar_to !== undefined) {
         const anchor = resolveOrFail(host, args.similar_to, at);
         if ("content" in anchor) return anchor;
+        judged = [anchor.bundle];
         subject = `concepts similar to ${anchor.title}`;
         const r = await host.similar(anchor.path, want);
         if (Array.isArray(r)) hits = r.filter((h) => h.concept?.path !== anchor.path);
@@ -386,7 +391,10 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         }
       }
       if (args.min_cosine !== undefined) hits = hits.filter((h) => (h.cosine ?? 0) >= args.min_cosine!);
-      const thresholds = host.thresholds();
+      // A bundle's configuration file may set its own thresholds; a vault with no bundle has this device's.
+      const each = judged.map((bundle) => ({ bundle, ...host.thresholds(bundle) }));
+      const thresholds = host.thresholds(judged[0] ?? "");
+      const differ = each.some((t) => t.duplicate !== thresholds.duplicate || t.similar !== thresholds.similar || t.mislink !== thresholds.mislink);
       if (hits.length === 0 && problems.length) {
         return fail(`Search is unavailable. ${problems.join(" ")} Until then, read a concept by its title or path with ${TOOL_NAMES[1]} and follow ${TOOL_NAMES[2]}, or ask the user to ingest the bundle in Obsidian.`);
       }
@@ -430,11 +438,15 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
           excluded ? `${excluded} expired or not-yet-valid concept(s) left out; pass include_expired: true to see them.` : "",
           problems.length ? `Not searched: ${problems.join(" ")}` : "",
           p.has_more ? `More results: call again with offset ${p.next_offset}.` : "",
-          args.min_cosine !== undefined || args.similar_to !== undefined ? `This vault treats cosine ${thresholds.duplicate} or more as a likely duplicate and ${thresholds.similar} or more as similar.` : "",
+          args.min_cosine === undefined && args.similar_to === undefined
+            ? ""
+            : differ
+              ? `The bundles have their own thresholds: ${each.map((t) => `"${t.bundle}" treats cosine ${t.duplicate} or more as a likely duplicate and ${t.similar} or more as similar`).join("; ")}.`
+              : `This vault treats cosine ${thresholds.duplicate} or more as a likely duplicate and ${thresholds.similar} or more as similar.`,
         ].filter(Boolean);
         const none = args.min_cosine === undefined ? `No concepts matched ${subject}.` : `No concepts matched ${subject} at cosine ${args.min_cosine} or more.`;
         const text = [results.length ? `Results for ${subject}:` : none, ...lines, ...notes].join("\n\n");
-        return { data: { ...p, excluded_expired: excluded, thresholds, results }, text };
+        return { data: { ...p, excluded_expired: excluded, thresholds, ...(differ ? { thresholds_by_bundle: each } : {}), results }, text };
       });
       const shown = new Set((out.data.results as Array<{ concept?: ConceptRef }>).map((r) => r.concept?.path));
       return withLinks(finish(out, args.response_format), window.filter((h) => shown.has(h.concept?.path)).map((h) => h.concept));

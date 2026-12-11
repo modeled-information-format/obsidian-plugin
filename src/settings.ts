@@ -4,6 +4,11 @@ export type SyncMode = "observe" | "sync";
 
 export type NestedMode = "fields" | "hide" | "off";
 
+/**
+ * The settings of this device, saved in the plugin's data.json. The ones that change what search, similarity,
+ * freshness, ingest and access tracking return (RETRIEVAL_KEYS in engine/retrieval-settings.ts) may also be set
+ * in a bundle's .mif/config.yaml, which wins: read those through MifManager.retrieval, never from here.
+ */
 export interface MifSettings {
   /** Both stamp `modified` once you leave a concept you edited. Observe otherwise validates and fixes on request; Sync also keeps the mirrored sections in step. */
   mode: SyncMode;
@@ -38,6 +43,8 @@ export interface MifSettings {
   backgroundIngest: boolean;
   /** After a stored ingest you start, write the EmbeddingReference into the note's frontmatter. */
   writeEmbeddingReference: boolean;
+  /** The embedding model the vector store is expected to be built with; empty for whatever mif-cli uses. */
+  embeddingModel: string;
   /** Cosine similarity at or above which a new concept is reported as a likely duplicate. */
   duplicateThreshold: number;
   /** Cosine similarity at or above which two unrelated concepts are a relationship gap. */
@@ -100,6 +107,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mifCliPath: "",
   backgroundIngest: false,
   writeEmbeddingReference: true,
+  embeddingModel: "",
   duplicateThreshold: 0.55,
   similarThreshold: 0.55,
   mislinkThreshold: 0.1,
@@ -139,6 +147,7 @@ export function loadSettings(data: unknown): MifSettings {
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
   settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
+  settings.embeddingModel = typeof settings.embeddingModel === "string" ? settings.embeddingModel.trim() : DEFAULT_SETTINGS.embeddingModel;
   // A vault that used the plugin before the fold existed keeps its frontmatter as it was; only a new install folds.
   const savedFold: unknown = saved.foldFrontmatter;
   // Earlier builds kept this as on or off.

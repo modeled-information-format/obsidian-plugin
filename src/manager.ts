@@ -62,6 +62,15 @@ import {
   semanticDiagnostics,
   freshness,
   temporalDiagnostics,
+  resolveRetrieval,
+  RETRIEVAL_KEY_NAMES,
+  vaultBlockOf,
+  writeRetrievalBlock,
+  type RetrievalKey,
+  type RetrievalResolution,
+  type RetrievalValue,
+  type RetrievalValues,
+  type BundleSetting,
   type AccessCleanRow,
   type AccessEntry,
   type Freshness,
@@ -98,6 +107,8 @@ export interface BundleInfo {
   sharedAgreements: Set<string>;
   /** Entities from .mif/entities/, by urn. */
   entities: Map<string, EntityRecord>;
+  /** `obsidian_mif` of .mif/config.yaml as it was read, when the file has it: the retrieval settings the bundle carries. */
+  vaultBlock?: unknown;
 }
 
 interface FileState {
@@ -258,6 +269,7 @@ export class MifManager extends Events {
       if (await this.app.vault.adapter.exists(configPath)) {
         try {
           const config = loadYaml(await this.app.vault.adapter.read(configPath)) as { namespaces?: Namespaces; reserved_prefixes?: unknown } | null;
+          info.vaultBlock = vaultBlockOf(config);
           if (Array.isArray(config?.reserved_prefixes)) {
             info.reservedPrefixes = config.reserved_prefixes
               .map((p) => (typeof p === "string" ? p : (p as { prefix?: unknown })?.prefix))
@@ -268,6 +280,8 @@ export class MifManager extends Events {
           // Like okf_validate: a malformed config does not opt the bundle in.
           info.registry = buildRegistry(info.configIssues.length ? null : (config as never));
           info.configIssues.push(...info.registry.errors);
+          // After the registry: a wrong retrieval setting is reported, and does not undo the bundle's relationship types.
+          info.configIssues.push(...resolveRetrieval(this.settings(), info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
         } catch (err) {
           info.configIssues = [`${configPath}: ${(err as Error).message}`];
         }
@@ -385,8 +399,83 @@ export class MifManager extends Events {
     this.trigger("changed", null);
   }
 
-  thresholds() {
-    const s = this.settings();
+  /** Where a bundle keeps its configuration, as a vault path. */
+  configPath(root: string): string {
+    return `${root ? `${root}/` : ""}.mif/config.yaml`;
+  }
+
+  /**
+   * The retrieval settings in force for a bundle, each with where its value
+   * comes from: the bundle's `.mif/config.yaml` when that sets it, otherwise
+   * this device's settings. Everything that reads a retrieval setting reads
+   * it here. A root that is not a loaded bundle gets this device's settings.
+   */
+  retrieval(root: string | null | undefined): RetrievalResolution {
+    return resolveRetrieval(this.settings(), root === null || root === undefined ? undefined : this.bundles.get(root)?.vaultBlock);
+  }
+
+  /** The retrieval settings in force for the bundle a vault path is in. */
+  retrievalFor(path: string): RetrievalValues {
+    return this.retrieval(this.rootContaining(path)).values;
+  }
+
+  /** One retrieval setting as each bundle has it, for a surface that shows a single control for the whole vault. */
+  retrievalAcross(key: RetrievalKey): BundleSetting[] {
+    return [...this.bundles.keys()].map((root) => ({ root, file: this.configPath(root), ...this.retrieval(root).settings[key] }));
+  }
+
+  /**
+   * The embedding model a bundle's index is known to be built with: the one
+   * the settings expect, or else the one model its notes' `embedding` blocks
+   * name. Undefined when none is named, or the notes name more than one.
+   */
+  knownEmbeddingModel(root: string): { model: string; from: "settings" | "notes" } | undefined {
+    const expected = this.retrieval(root).values.embeddingModel;
+    if (expected) return { model: expected, from: "settings" };
+    const named = new Set<string>();
+    for (const state of this.files.values()) {
+      const model = state.root === root && state.analysis.isConcept ? (state.analysis.frontmatter?.embedding as { model?: unknown } | undefined)?.model : undefined;
+      if (typeof model === "string" && model.trim()) named.add(model.trim());
+    }
+    return named.size === 1 ? { model: [...named][0]!, from: "notes" } : undefined;
+  }
+
+  /** What "Write retrieval settings" would put in a bundle's configuration file: every setting in force, and the embedding model only when one is known. */
+  retrievalToWrite(root: string): Partial<RetrievalValues> {
+    const { values } = this.retrieval(root);
+    const out: Partial<Record<RetrievalKey, RetrievalValue>> = {};
+    for (const key of RETRIEVAL_KEY_NAMES) if (key !== "embeddingModel") out[key] = values[key];
+    const model = this.knownEmbeddingModel(root);
+    if (model) out.embeddingModel = model.model;
+    return out as Partial<RetrievalValues>;
+  }
+
+  /**
+   * Write the retrieval settings in force for a bundle into its
+   * `.mif/config.yaml`, as `obsidian_mif.retrieval`, creating the file and
+   * folder when they are not there. Nothing else in the file changes. The
+   * caller reloads the bundles afterwards.
+   */
+  async writeRetrieval(root: string): Promise<{ path: string; created: boolean; changed: boolean; written: Partial<RetrievalValues> } | { path: string; refused: string }> {
+    const path = this.configPath(root);
+    const adapter = this.app.vault.adapter;
+    const exists = await adapter.exists(path);
+    const before = exists ? await adapter.read(path) : undefined;
+    const out = writeRetrievalBlock(before, this.retrievalToWrite(root));
+    if ("refused" in out) return { path, refused: out.refused };
+    const changed = out.text !== (before ?? "");
+    if (changed) {
+      const dir = path.slice(0, path.lastIndexOf("/"));
+      if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+      await adapter.write(path, out.text);
+    }
+    this.debug("write-retrieval", { path, created: !exists, changed, keys: Object.keys(out.written) });
+    return { path, created: !exists, changed, written: out.written };
+  }
+
+  /** The freshness bands in force for a bundle. */
+  thresholds(root: string | null | undefined) {
+    const s = this.retrieval(root).values;
     return { fresh: s.freshThreshold, ageing: s.ageingThreshold };
   }
 
@@ -394,7 +483,7 @@ export class MifManager extends Events {
   freshnessOf(path: string, now = new Date()): Freshness | undefined {
     const state = this.files.get(path);
     const fm = state?.analysis.frontmatter;
-    return fm && state.analysis.isConcept ? freshness(fm, now, this.thresholds(), this.reinforcement(state.root, fm.id)) : undefined;
+    return fm && state.analysis.isConcept ? freshness(fm, now, this.thresholds(state.root), this.reinforcement(state.root, fm.id)) : undefined;
   }
 
   /**
@@ -403,7 +492,7 @@ export class MifManager extends Events {
    * that computes freshness, decay or a temporal diagnostic takes it from here.
    */
   private reinforcement(root: string, id: unknown): LocalAccess {
-    if (!this.settings().accessReinforcesFreshness) return {};
+    if (!this.retrieval(root).values.accessReinforcesFreshness) return {};
     const key = accessKey(id);
     const last = key ? this.access.entry(root, key)?.last : undefined;
     return last ? { lastAccessed: last } : {};
@@ -418,7 +507,7 @@ export class MifManager extends Events {
 
   /** Whether access is tracked, whether it counts towards freshness, and where a bundle keeps it. */
   accessStatus(root: string): AccessSummary & { tracking: boolean; reinforcesFreshness: boolean } {
-    const s = this.settings();
+    const s = this.retrieval(root).values;
     return { tracking: s.accessTracking, reinforcesFreshness: s.accessReinforcesFreshness, ...this.access.summary(root) };
   }
 
@@ -428,11 +517,13 @@ export class MifManager extends Events {
    * written in batches; the note is never written. True when it was counted.
    */
   noteAccess(path: string, now = new Date()): boolean {
-    if (!this.settings().accessTracking) return false;
     const state = this.files.get(path);
-    const key = state?.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
-    if (!state || !key || !this.access.record(state.root, key, now)) return false;
-    if (this.settings().accessReinforcesFreshness) void this.refreshAfterAccess(path);
+    if (!state) return false;
+    const s = this.retrieval(state.root).values;
+    if (!s.accessTracking) return false;
+    const key = state.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
+    if (!key || !this.access.record(state.root, key, now)) return false;
+    if (s.accessReinforcesFreshness) void this.refreshAfterAccess(path);
     return true;
   }
 
@@ -457,7 +548,10 @@ export class MifManager extends Events {
    * Returns what was done with every concept, by path.
    */
   async removeAccessFields(): Promise<AccessCleanRow[]> {
-    const keep = this.settings().accessTracking;
+    // Each bundle answers for itself: its configuration file may set access tracking.
+    const keeps = new Map([...this.bundles.keys()].map((root) => [root, this.retrieval(root).values.accessTracking]));
+    const keep = (root: string | undefined) => (root === undefined ? false : (keeps.get(root) ?? false));
+    const any = [...keeps.values()].some(Boolean);
     const rows: AccessCleanRow[] = [];
     const todo: TFile[] = [];
     for (const [path, state] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
@@ -477,11 +571,11 @@ export class MifManager extends Events {
         continue;
       }
       const key = accessKey(state.analysis.frontmatter?.id);
-      if (keep && key) this.access.fold(state.root, key, fields);
+      if (keep(state.root) && key) this.access.fold(state.root, key, fields);
       todo.push(file);
     }
     // On disk before the first note loses its fields.
-    if (keep) await this.access.flush();
+    if (any) await this.access.flush();
     for (const file of todo) {
       const state = this.files.get(file.path);
       let removed: { count?: number; last?: string } | undefined;
@@ -502,13 +596,13 @@ export class MifManager extends Events {
       }
       // The note may have changed since it was read: what was actually removed is what is kept.
       const key = accessKey(state?.analysis.frontmatter?.id);
-      if (keep && key && state && removed) this.access.fold(state.root, key, removed);
+      if (keep(state?.root) && key && state && removed) this.access.fold(state.root, key, removed);
       const what = [removed?.count === undefined ? "" : `accessCount ${removed.count}`, removed?.last === undefined ? "" : `lastAccessed ${removed.last}`].filter(Boolean).join(", ");
-      rows.push(removed ? { path: file.path, result: "removed", ...(what ? { detail: what } : {}) } : { path: file.path, result: "unchanged" });
+      rows.push(removed ? { path: file.path, result: "removed", ...(what ? { detail: what } : {}), kept: keep(state?.root) } : { path: file.path, result: "unchanged" });
       await this.analyzeFile(file, { quiet: true });
     }
-    if (keep) await this.access.flush();
-    this.debug("remove-access-fields", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length, kept: keep });
+    if (any) await this.access.flush();
+    this.debug("remove-access-fields", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length, kept: any });
     this.rebuildIndexes();
     return rows.sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -600,7 +694,7 @@ export class MifManager extends Events {
         ...state.analysis.diagnostics,
         ...(this.bundleDiags.get(path) ?? []),
         ...(state.semantic?.diagnostics ?? []),
-        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds(), this.reinforcement(state.root, state.analysis.frontmatter.id)) : []),
+        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds(state.root), this.reinforcement(state.root, state.analysis.frontmatter.id)) : []),
       ],
       path,
       root: state.root,
@@ -1139,9 +1233,9 @@ export class MifManager extends Events {
     }, { background: true });
   }
 
-  /** The similarity thresholds from settings. */
-  similarity(): { duplicate: number; similar: number; mislink: number } {
-    const s = this.settings();
+  /** The similarity thresholds in force for a bundle. */
+  similarity(root: string | null | undefined): { duplicate: number; similar: number; mislink: number } {
+    const s = this.retrieval(root).values;
     return { duplicate: s.duplicateThreshold, similar: s.similarThreshold, mislink: s.mislinkThreshold };
   }
 

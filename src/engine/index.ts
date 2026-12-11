@@ -79,6 +79,13 @@ export {
   type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
 } from "./access";
 export {
+  isRetrievalKey, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
+  VAULT_BLOCK, VAULT_BLOCK_KEYS, vaultBlockOf, vaultOverride, writeRetrievalBlock,
+  type BundleSetting, type VaultOverride,
+  type ResolvedSetting, type RetrievalKey, type RetrievalKeySpec, type RetrievalProblem, type RetrievalResolution, type RetrievalSource, type RetrievalValue, type RetrievalValues,
+  type RetrievalWrite,
+} from "./retrieval-settings";
+export {
   adoptCitations, authorText, bodyCitations, citationAuthors, citationDiagnostics, citationMirrorDiagnostics, CITATION_ROLES, CITATION_TYPES,
   hasCitationSection, moveNoteToBody, syncCitations, type BodyCitation,
 } from "./citations";

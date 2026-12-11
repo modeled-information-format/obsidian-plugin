@@ -10,7 +10,7 @@
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import * as z from "zod/v4";
-import type { ConceptSummary, EdgeView, McpHost, Weighing } from "./host";
+import type { AccessView, ConceptSummary, EdgeView, McpHost, Weighing } from "./host";
 import { asOf, cautious, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, resolveOrFail, responseFormat, suggest, TOOL_NAMES, unknownValue, weighingLine, weighingSchema, withLinks, type ToolResult } from "./tools";
 
 const tally = (values: Array<string | undefined>): Record<string, number> => {
@@ -22,6 +22,19 @@ const tallyLine = (t: Record<string, number>, top = 20) => {
   const all = Object.entries(t);
   return all.slice(0, top).map(([k, n]) => `${k} ${n}`).join(", ") + (all.length > top ? `, and ${all.length - top} more` : "") || "none";
 };
+/** How access tracking stands, in words. Bundles say so one by one only when they differ, since a bundle's configuration file may set it. */
+function accessText(access: AccessView): string {
+  const where = (b: AccessView["bundles"][number]) => b.problem ?? `${b.concepts} concept(s) have access data in ${b.file}`;
+  const same = access.bundles.every((b) => b.tracking === access.tracking && b.reinforces_freshness === access.reinforces_freshness);
+  const counted = `reading a concept with ${TOOL_NAMES[1]} or as a resource is counted, at most hourly per concept, in a local file beside the bundle; no note is written`;
+  if (same) {
+    return `Access tracking is ${access.tracking ? "on" : "off"} on this device${access.tracking ? `: ${counted}` : ": reading a concept records nothing"}. ${access.reinforces_freshness ? "A recorded read counts towards a concept's freshness, as temporal.lastAccessed in a note does." : "Recorded reads do not count towards freshness."}\n${access.bundles.map((b) => `  - bundle "${b.bundle}": ${where(b)}`).join("\n")}`;
+  }
+  return `Access tracking differs between bundles. Where it is on, ${counted}. Where a recorded read counts towards freshness, it does so as temporal.lastAccessed in a note does.\n${access.bundles
+    .map((b) => `  - bundle "${b.bundle}": tracking ${b.tracking ? "on" : "off"}, recorded reads ${b.reinforces_freshness ? "count" : "do not count"} towards freshness; ${where(b)}`)
+    .join("\n")}`;
+}
+
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.indexOf("/")) : "(vault root)");
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -282,11 +295,12 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         "Report on this vault's MIF memory as a whole. report \"graph\": how many concepts, relationships and entities there are, by type, " +
         "how many concepts have no typed relationship, how many relationship targets do not resolve, how fresh and trusted the concepts are, and whether this device tracks access and where it keeps that. " +
         "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused. " +
+        "report \"settings\": the settings that change what search, similarity, freshness, ingest and access tracking return, per bundle, each with its value and whether it comes from the bundle's own configuration file (shared by every device that reads the vault), this device's settings, or the built-in default. Two devices give the same answers from one vault when those settings come from the file. " +
         "report \"links\": the generic relates-to links against the typed relationships the ontology offers: which of them the linking document itself states as a typed relationship (safe to type, each listed with the sentence that states it), and how many merely have a type on offer for their pair of entity types (a person must judge those; a type existing is not a statement). " +
         "report \"gaps\": pairs of similar concepts with no typed relationship, and typed relationships whose two ends are unalike; it compares every concept of a bundle, so pass scope to report on one kind of concept (an entity type, a namespace, a folder). It reports progress, and a client that declares the Tasks extension gets it as a task to poll. " +
         `Use it to judge how far to rely on the vault before answering from it, and as evidence when you report on its health. List concepts behind a number with ${TOOL_NAMES[3]}.`,
       inputSchema: z.object({
-        report: z.enum(["graph", "store", "links", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "links" for relates-to links a document states as typed and those a type is only on offer for, "gaps" for missing and doubtful relationships (slow).'),
+        report: z.enum(["graph", "store", "settings", "links", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "settings" for the retrieval settings in force and where each comes from, "links" for relates-to links a document states as typed and those a type is only on offer for, "gaps" for missing and doubtful relationships (slow).'),
         bundle: z.string().optional().describe('Only this bundle root; omit for every bundle. "" is the vault root. "gaps" needs one bundle when the vault has several.').meta(suggest(vocab.bundles)),
         scope: z
           .object({
@@ -327,9 +341,20 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             access: z.object({
               tracking: z.boolean(),
               reinforces_freshness: z.boolean(),
-              bundles: z.array(z.object({ bundle: z.string(), file: z.string(), concepts: z.number(), problem: z.string().optional() })),
+              bundles: z.array(z.object({ bundle: z.string(), tracking: z.boolean(), reinforces_freshness: z.boolean(), file: z.string(), concepts: z.number(), problem: z.string().optional() })),
             }),
           })
+          .optional(),
+        /** Per bundle: each retrieval setting in force, and whether it comes from the bundle's configuration file ("vault"), this device's settings ("device"), or is the built-in value ("default"). */
+        settings: z
+          .array(
+            z.object({
+              bundle: z.string(),
+              file: z.string(),
+              settings: z.record(z.string(), z.object({ value: z.union([z.number(), z.boolean(), z.string()]), source: z.enum(["vault", "device", "default"]) })),
+              problems: z.array(z.string()),
+            }),
+          )
           .optional(),
         stores: z
           .array(
@@ -427,7 +452,6 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           awaiting_review: host.reviewQueue().filter((r) => concepts.some((c) => c.path === r.path)).length,
           access: host.accessStatus(targets),
         };
-        const { access } = graph;
         const text = [
           `${graph.concepts} concept(s) in ${targets.length} bundle(s), ${graph.relationships} typed relationship(s), ${graph.entities} entit${graph.entities === 1 ? "y" : "ies"}.`,
           `Concept types: ${tallyLine(graph.by_type)}.`,
@@ -441,7 +465,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           graph.duplicate_ids.length
             ? `${graph.duplicate_ids.length} id(s) are carried by more than one note, so those notes cannot be told apart by id; address them by path:\n${graph.duplicate_ids.map((d) => `  - ${d.id}: ${d.paths.join(", ")}`).join("\n")}`
             : "No id is carried by more than one note.",
-          `Access tracking is ${access.tracking ? "on" : "off"} on this device${access.tracking ? `: reading a concept with ${TOOL_NAMES[1]} or as a resource is counted, at most hourly per concept, in a local file beside the bundle; no note is written` : ": reading a concept records nothing"}. ${access.reinforces_freshness ? "A recorded read counts towards a concept's freshness, as temporal.lastAccessed in a note does." : "Recorded reads do not count towards freshness."}\n${access.bundles.map((b) => `  - bundle "${b.bundle}": ${b.problem ?? `${b.concepts} concept(s) have access data in ${b.file}`}`).join("\n")}`,
+          accessText(graph.access),
           `List the concepts behind any of these with ${TOOL_NAMES[3]}, for example freshness: ["stale"] or relationship: { min: 0, max: 0 }.`,
         ]
           .filter(Boolean)
@@ -479,6 +503,19 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         if (!links.length) return fail(`The links report is unavailable. ${problems.join(" ")}`);
         const text = [...sections, problems.length ? `Not reported: ${problems.join(" ")}` : "", `A stated link is evidence from the document's own sentence; read it with ${TOOL_NAMES[1]} before you retype the link.`].filter(Boolean).join("\n\n");
         return finish({ data: { report: "links", links, problems }, text }, args.response_format);
+      }
+
+      if (args.report === "settings") {
+        const settings = host.retrievalSettings(targets);
+        for (const s of settings) problems.push(...s.problems);
+        const text = [
+          "Retrieval settings in force. A value from the vault file is the same on every device that reads this vault; one from this device or the default may differ on another.",
+          ...settings.map((s) => `Bundle "${s.bundle}" (${s.file}): ${Object.entries(s.settings).map(([key, v]) => `${key} ${typeof v.value === "string" ? (v.value ? JSON.stringify(v.value) : "not set") : String(v.value)} (${v.source === "vault" ? "vault file" : v.source === "device" ? "this device" : "default"})`).join(", ")}.`),
+          problems.length ? `Problems in the vault file, where this device's value is used:\n${problems.map((p) => `  - ${p}`).join("\n")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return finish({ data: { report: "settings", settings, problems }, text }, args.response_format);
       }
 
       if (args.report === "store") {
@@ -559,7 +596,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       const unlinked = pairs(g.unlinked);
       const mislinks = pairs(g.mislinks);
       const has_more = args.offset + cap < Math.max(g.unlinked.length, g.mislinks.length);
-      const thresholds = host.thresholds();
+      const thresholds = host.thresholds(g.bundle);
       const gaps = { bundle: g.bundle, compared: g.compared, thresholds, unlinked_count: g.unlinked.length, mislink_count: g.mislinks.length, unscoped_unlinked_count: total.unlinked, unscoped_mislink_count: total.mislinks, decided_count: g.decided, has_more, ...(has_more ? { next_offset: args.offset + cap } : {}), unlinked, mislinks };
       const text = [
         `Compared ${g.compared} ingested concept(s) of bundle "${g.bundle}".${scopeText}`,
