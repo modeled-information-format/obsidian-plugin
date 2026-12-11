@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:27:26Z
+modified: 2026-12-11T23:50:00Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -322,7 +322,11 @@ to the new model without a gap:
    Semantic search**, and note what comes back. Set it to the new binary,
    run **MIF: Switch the active index**, pick the new index, and run the
    same questions. Judge on your own questions and the notes you know
-   should answer them.
+   should answer them. To put numbers on it, write the questions down once
+   and run **MIF: Run the retrieval evaluation** against each index, with
+   the matching binary, then **MIF: Compare two evaluation runs**: it
+   searches the index you choose without switching the active one. See
+   [Measure a retrieval change](measure-retrieval.md).
 5. Keep the index you prefer active. To go back to the old one, run
    **MIF: Switch the active index** again and set **mif-cli path** back to
    the old binary; switching to an index the binary in use cannot query
