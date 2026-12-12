@@ -54,7 +54,7 @@ fails if this list and the source disagree.
 
 | Command | What it does |
 |---|---|
-| New concept | Create a concept from a dialog (type, title, ontology, entity type, namespace, folder) |
+| New concept | Create a concept from a dialog (type, title, ontology, entity type, namespace, folder). When the chosen ontology is loaded, the concept's reference says `version: latest`: it follows the loaded definition |
 | Convert note to a concept | Add MIF frontmatter to the open note |
 | Add relationship | *Concept.* Add a typed relationship (frontmatter and body mirror) |
 | Regenerate body relationships from frontmatter | *Concept.* Rewrite the `## Relationships` section from frontmatter |

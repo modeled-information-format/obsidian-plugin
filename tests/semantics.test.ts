@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parseMarkdown } from "../src/engine/convert";
 import { entityReference, parseEntityFile, renderEntityFile, entitySlug } from "../src/engine/entities";
 import { parseOntology, type Corpus } from "../src/engine/ontology";
-import { semanticDiagnostics, usefulSuggestions, type SemanticContext } from "../src/engine/semantics";
+import { newOntologyReference, semanticDiagnostics, usefulSuggestions, type SemanticContext } from "../src/engine/semantics";
 import { updateFrontmatter } from "../src/engine/writer";
 
 const dir = join(__dirname, "fixtures/ontologies/corpus");
@@ -46,6 +46,12 @@ describe("MIF example memories", () => {
   });
   it("treat only the exact word latest as following the definition", () => {
     expect(run({ ontology: { id: "regenerative-agriculture", version: "Latest" } }).diagnostics.map((d) => d.code)).toContain("ontology-version");
+  });
+  it("give a new concept a reference that follows a loaded definition, and no version for one that is not loaded", () => {
+    expect(newOntologyReference("regenerative-agriculture", true)).toEqual({ id: "regenerative-agriculture", version: "latest" });
+    expect(newOntologyReference("nowhere", false)).toEqual({ id: "nowhere" });
+    const r = run({ ontology: newOntologyReference("regenerative-agriculture", true) });
+    expect(r.diagnostics.map((d) => d.code)).not.toContain("ontology-version");
   });
   it("flag the publishing ontology that exists nowhere", () => {
     expect(codes("publishing/state-adoption-example.md")).toEqual(["ontology-unknown"]);

@@ -3,7 +3,7 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef, newOntologyReference } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
 import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
@@ -1070,8 +1070,8 @@ export default class MifPlugin extends Plugin {
     });
     if (input.ontology) {
       const root = this.manager.rootFor(`${base}.md`) ?? "";
-      const def = this.manager.bundleInfo(root)?.corpus.get(input.ontology);
-      const extra: Record<string, unknown> = { ontology: def ? { id: input.ontology, version: def.version } : { id: input.ontology } };
+      const loaded = this.manager.bundleInfo(root)?.corpus.has(input.ontology) ?? false;
+      const extra: Record<string, unknown> = { ontology: newOntologyReference(input.ontology, loaded) };
       if (input.entityType) extra.entity = { name: input.title, entity_type: input.entityType };
       text = updateFrontmatter(text, extra);
     }

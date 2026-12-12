@@ -78,7 +78,7 @@ export {
   type RelationshipDecl,
 } from "./ontology";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
-export { semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
+export { LATEST_ONTOLOGY_VERSION, newOntologyReference, semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
 export { applyEdit, checkInput, FORM_KEYS, SECTIONS, topLevelModel, type Checked, type FieldKind, type FieldModel } from "./form";
 export { DEFAULT_THRESHOLDS, durationMs, freshness, LOCAL_ACCESS_FIELD, parseTime, temporalDiagnostics, toIsoDuration, urgency, type Freshness, type FreshnessState, type LocalAccess, type Thresholds } from "./temporal";
 export {

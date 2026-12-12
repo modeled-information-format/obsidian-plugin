@@ -22,6 +22,15 @@ import {
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
 /** An ontology reference's `version` that means "the version of the definition loaded for this id" (MIF 1.5.0, §4.3). */
 export const LATEST_ONTOLOGY_VERSION = "latest";
+
+/**
+ * The ontology reference a newly created concept carries. When the definition is loaded the reference
+ * follows it (`version: latest`), so it does not go stale when the definition's version rises. When it is
+ * not loaded there is nothing to follow, and the reference states no version.
+ */
+export function newOntologyReference(id: string, loaded: boolean): { id: string; version?: string } {
+  return loaded ? { id, version: LATEST_ONTOLOGY_VERSION } : { id };
+}
 export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
 
 export interface SemanticContext {
