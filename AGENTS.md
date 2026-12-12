@@ -76,7 +76,7 @@ tree.
   lists those the manager performs against the vault.
 - `src/engine/generated/` is built by `npm run validators` from `schemas/`.
   It is gitignored; never edit it by hand.
-- The desktop-only mif-cli bridge (`src/cliBridge.ts`) needs mif-cli 0.13.0
+- The desktop-only mif-cli bridge (`src/cliBridge.ts`) needs mif-cli 0.15.0
   or later (`MIN_CLI_VERSION`) and parses its `search --format json`
   matches. It ingests notes into the bundle's vector store. With
   `writeEmbeddingReference` on, an ingest the user started writes an

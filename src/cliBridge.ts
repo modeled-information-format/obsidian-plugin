@@ -1,4 +1,4 @@
-// Optional bridge to mif-rs's `mif-cli` 0.13.0 or later (desktop only; the
+// Optional bridge to mif-rs's `mif-cli` 0.15.0 or later (desktop only; the
 // binary comes from the mif-cli path setting, else from PATH and the usual
 // install folders, see `findMifCli`). `ingest` embeds a concept into the
 // bundle's `.mif/vectors.db` (the CLI downloads its embedding model from

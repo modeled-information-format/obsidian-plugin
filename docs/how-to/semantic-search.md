@@ -28,7 +28,7 @@ diataxis_type: how-to
 # Search concepts by meaning with mif-cli
 
 Desktop only. Uses [mif-rs](https://github.com/modeled-information-format/mif-rs)'s
-`mif-cli`, version 0.13.0 or later; the plugin itself sends nothing over the
+`mif-cli`, version 0.15.0 or later; the plugin itself sends nothing over the
 network.
 
 ## 1. Connect the binary
@@ -39,7 +39,7 @@ network.
    `PATH` or in `~/.cargo/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`;
    otherwise enter the absolute path to the binary. Then **Test** — a notice
    shows its version and the binary it ran. With a `mif-cli` older than
-   0.13.0 the notice says so, and the mif-cli commands stay hidden until it
+   0.15.0 the notice says so, and the mif-cli commands stay hidden until it
    is updated.
 
 ## 2. Ingest

@@ -68,7 +68,7 @@ async function rig(opts: { notes?: Record<string, string>; disk?: Record<string,
   await manager.scanAll();
   manager.rebuildIndexes();
   /** The mif-cli installed: installing another changes `stamp`, as replacing the file changes its size and time. */
-  const model = { info: MINI, version: "0.13.0", stamp: "1" };
+  const model = { info: MINI, version: "0.15.0", stamp: "1" };
   const install = (info: EmbeddingInfo, version: string) => Object.assign(model, { info, version, stamp: String(Number(model.stamp) + 1) });
   const calls: string[][] = [];
   const exec = (_file: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
@@ -127,7 +127,7 @@ describe("the registry's shape", () => {
     active: DEFAULT_STORE,
     indexes: {
       [LARGE_STORE]: { model: LARGE.model, dimensions: 768, normalized: true, builtAt: "2026-03-01T00:00:00.000Z", previous: { store: DEFAULT_STORE, digest: "d1", documents: 3 } },
-      [DEFAULT_STORE]: { digest: "d1", documents: 3, passages: 6, model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "1.0.0", cliVersion: "0.13.0", updatedAt: "2026-02-01T00:00:00.000Z" },
+      [DEFAULT_STORE]: { digest: "d1", documents: 3, passages: 6, model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "1.0.0", cliVersion: "0.15.0", updatedAt: "2026-02-01T00:00:00.000Z" },
     },
   };
 
@@ -202,8 +202,8 @@ describe("the registry's shape", () => {
   });
 
   it("records a model once, keeps what a build replaces, and leaves a count's time alone", () => {
-    const first = updatedRecord(undefined, { now: "t1", pluginVersion: "1.0.0", cliVersion: "0.13.0", model: MINI, digest: "d1" });
-    expect(first).toEqual({ model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "1.0.0", cliVersion: "0.13.0", builtAt: "t1", updatedAt: "t1", digest: "d1" });
+    const first = updatedRecord(undefined, { now: "t1", pluginVersion: "1.0.0", cliVersion: "0.15.0", model: MINI, digest: "d1" });
+    expect(first).toEqual({ model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "1.0.0", cliVersion: "0.15.0", builtAt: "t1", updatedAt: "t1", digest: "d1" });
     // A store is never given another model.
     expect(updatedRecord(first, { now: "t2", model: LARGE }).model).toBe(MINI.model);
     const counted = updatedRecord(first, { stats: parseStats("count=3 dim=384 passages=7")! });
@@ -228,7 +228,7 @@ describe("the registry's shape", () => {
   });
 
   it("puts a verification in words: the digest matching, and how the counts moved", () => {
-    const v: IndexVerification = { store: DEFAULT_STORE, active: true, model: MINI, binary: MINI, pluginVersion: "1.0.0", cliVersion: "0.13.0", documents: 4, passages: 9, concepts: 4, ledger: 4, current: 4, changed: 0, never: 0, orphans: 0, digest: "d1", previous: { documents: 3, passages: 9, digest: "d1" }, digestMatches: true };
+    const v: IndexVerification = { store: DEFAULT_STORE, active: true, model: MINI, binary: MINI, pluginVersion: "1.0.0", cliVersion: "0.15.0", documents: 4, passages: 9, concepts: 4, ledger: 4, current: 4, changed: 0, never: 0, orphans: 0, digest: "d1", previous: { documents: 3, passages: 9, digest: "d1" }, digestMatches: true };
     const lines = verificationLines(v);
     expect(lines).toContain("The digest matches: both hold the same concepts with the same content.");
     expect(lines).toContain("Documents: 4 now, 3 before (1 more)");
@@ -269,7 +269,7 @@ describe("a store from before the registry", () => {
     expect(await r.cli.ingest(r.file("widget.md"))).toMatchObject({ stored: true });
     const reg = r.registry()!;
     expect(reg.active).toBe(DEFAULT_STORE);
-    expect(reg.indexes[DEFAULT_STORE]).toMatchObject({ model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "9.9.9", cliVersion: "0.13.0" });
+    expect(reg.indexes[DEFAULT_STORE]).toMatchObject({ model: MINI.model, modelVersion: MINI.modelVersion, dimensions: 384, normalized: true, pluginVersion: "9.9.9", cliVersion: "0.15.0" });
     expect(reg.indexes[DEFAULT_STORE]!.updatedAt).toMatch(/^\d{4}-/);
     // The store was there before: nothing says when it was built.
     expect(reg.indexes[DEFAULT_STORE]!.builtAt).toBeUndefined();
@@ -321,7 +321,7 @@ describe("the model of the mif-cli in use", () => {
     expect([...r.disk.keys()].filter((k) => k.includes("model-probe"))).toEqual([]);
     expect(r.disk.get(".mif/local/.gitignore")).toBe("*\n");
     const cache = JSON.parse(r.disk.get(`.mif/local/${BINARY_FILE}`)!) as { binaries: Record<string, { model: string; cliVersion: string }> };
-    expect(cache.binaries["/bin/mif-cli"]).toMatchObject({ model: MINI.model, cliVersion: "0.13.0" });
+    expect(cache.binaries["/bin/mif-cli"]).toMatchObject({ model: MINI.model, cliVersion: "0.15.0" });
     expect(await r.cli.binaryModel("")).toEqual(MINI);
     expect(r.calls).toHaveLength(1);
     // The probe note is a document mif-cli accepts: frontmatter with id, type and created, and a body.
@@ -335,7 +335,7 @@ describe("the model of the mif-cli in use", () => {
     expect(await later.cli.binaryModel("")).toEqual(MINI);
     expect(later.calls).toEqual([]);
     const upgraded = await rig({ disk: Object.fromEntries(first.disk) });
-    upgraded.install(LARGE, "0.14.0");
+    upgraded.install(LARGE, "0.16.0");
     expect(await upgraded.cli.binaryModel("")).toEqual(LARGE);
     expect(upgraded.calls.map((c) => c[0])).toEqual(["ingest"]);
   });
@@ -358,7 +358,7 @@ describe("the model of the mif-cli in use", () => {
   it("is asked again when the binary's file is replaced, even at the same version", async () => {
     const r = await rig({ disk: { ".mif/index.json": recorded(MINI) } });
     expect(await r.cli.search("", "blue shed")).toMatchObject([{ path: "gadget.md" }]);
-    r.install(LARGE, "0.13.0");
+    r.install(LARGE, "0.15.0");
     expect(await r.cli.search("", "blue shed")).toMatchObject({ title: "The index was built with a different embedding model" });
     expect(r.calls.filter((c) => c[1] === ".mif/local/model-probe.md")).toHaveLength(2);
   });
@@ -484,7 +484,7 @@ describe("a second index beside the first", () => {
   async function changed(settings: Partial<MifSettings> = {}) {
     const r = await rig({ store: false, settings });
     await r.cli.ingestBundle("");
-    r.install(LARGE, "0.14.0");
+    r.install(LARGE, "0.16.0");
     r.calls.length = 0;
     return r;
   }
@@ -504,7 +504,7 @@ describe("a second index beside the first", () => {
     const reg = r.registry()!;
     expect(reg.active).toBe(DEFAULT_STORE);
     expect(reg.indexes[DEFAULT_STORE]).toEqual(first.record);
-    expect(reg.indexes[LARGE_STORE]).toMatchObject({ model: LARGE.model, modelVersion: LARGE.modelVersion, dimensions: 768, cliVersion: "0.14.0", documents: 3, passages: 6 });
+    expect(reg.indexes[LARGE_STORE]).toMatchObject({ model: LARGE.model, modelVersion: LARGE.modelVersion, dimensions: 768, cliVersion: "0.16.0", documents: 3, passages: 6 });
     // Its own ledger, and what the first index held to compare with.
     const ledger = JSON.parse(r.disk.get(".mif/ingest-ledger.example-large-embed.json")!) as { entries: Ledger };
     expect(Object.keys(ledger.entries).sort()).toEqual(Object.values(ID).sort());
@@ -551,7 +551,7 @@ describe("a second index beside the first", () => {
     expect(await r.cli.similar(r.file("widget.md"), 5, LARGE_STORE)).toEqual([]);
     expect(await r.cli.search("", "blue shed", { index: "vectors.nowhere.db" })).toMatchObject({ title: "No such index" });
     // The earlier mif-cli queries the first index and is refused the second.
-    r.install(MINI, "0.13.0");
+    r.install(MINI, "0.15.0");
     expect(await r.cli.search("", "blue shed", { index: DEFAULT_STORE })).toMatchObject([{ path: "gadget.md" }]);
     expect(await r.cli.search("", "blue shed", { index: LARGE_STORE })).toMatchObject({ title: "The index was built with a different embedding model" });
   });
@@ -778,7 +778,7 @@ describe("verifying an index", () => {
     await r.cli.ingest(r.file("widget.md"));
     await r.cli.ingest(r.file("gadget.md"));
     const v = (await r.cli.verify("")) as IndexVerification;
-    expect(v).toMatchObject({ store: DEFAULT_STORE, active: true, model: MINI, binary: MINI, pluginVersion: "9.9.9", cliVersion: "0.13.0", documents: 2, passages: 4, concepts: 3, ledger: 2, current: 2, changed: 0, never: 1, orphans: 0 });
+    expect(v).toMatchObject({ store: DEFAULT_STORE, active: true, model: MINI, binary: MINI, pluginVersion: "9.9.9", cliVersion: "0.15.0", documents: 2, passages: 4, concepts: 3, ledger: 2, current: 2, changed: 0, never: 1, orphans: 0 });
     expect(v.digest).toMatch(/^[0-9a-f]{64}$/);
     expect(v.previous).toBeUndefined();
     expect(v.refusal).toBeUndefined();

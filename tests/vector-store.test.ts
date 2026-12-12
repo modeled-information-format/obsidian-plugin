@@ -47,10 +47,10 @@ const REAL = {
 
 describe("mif-cli 0.13.0 output", () => {
   it("reads the version and compares it with the oldest one supported", () => {
-    expect(parseVersion("mif-cli 0.13.0\n")).toEqual([0, 13, 0]);
-    expect(versionAtLeast([0, 13, 0])).toBe(true);
+    expect(parseVersion("mif-cli 0.15.0\n")).toEqual([0, 15, 0]);
+    expect(versionAtLeast([0, 15, 0])).toBe(true);
     expect(versionAtLeast([1, 0, 0])).toBe(true);
-    expect(versionAtLeast([0, 12, 9])).toBe(false);
+    expect(versionAtLeast([0, 14, 9])).toBe(false);
     expect(parseVersion("nonsense")).toBeUndefined();
   });
 
@@ -164,7 +164,7 @@ async function bridge(answer: (args: string[]) => Answer, settings: Partial<MifS
   const finished: string[][] = [];
   const exec = (_file: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
     const a = args.slice(2);
-    if (a[0] === "--version") return cb(null, "mif-cli 0.13.0\n", "");
+    if (a[0] === "--version") return cb(null, "mif-cli 0.15.0\n", "");
     calls.push(a);
     const finish = () => {
       finished.push(a);
@@ -351,7 +351,7 @@ describe("following an ingest", () => {
     const calls: Call[] = [];
     (b.cli as unknown as { exec: unknown }).exec = (_f: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
       const a = args.slice(2);
-      if (a[0] === "--version") return cb(null, "mif-cli 0.13.0\n", "");
+      if (a[0] === "--version") return cb(null, "mif-cli 0.15.0\n", "");
       if (a[0] !== "ingest") return cb(null, "", "");
       const on: Record<string, (t: string) => void> = {};
       let out = "";

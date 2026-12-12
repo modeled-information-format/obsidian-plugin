@@ -398,7 +398,7 @@ export class MifSettingTab extends PluginSettingTab {
         },
         {
           name: "mif-cli path (desktop)",
-          desc: "Optional. Absolute path to mif-rs's mif-cli, version 0.13.0 or later, for ingest, semantic search, find-similar, the coverage panel, and the gap report. When empty, the plugin looks for mif-cli on the system search path, then in ~/.cargo/bin, /opt/homebrew/bin, and /usr/local/bin, and the mif-cli commands stay hidden until it is found. Test shows which binary is used. On first ingest mif-cli downloads its embedding model (all-MiniLM-L6-v2) from Hugging Face.",
+          desc: "Optional. Absolute path to mif-rs's mif-cli, version 0.15.0 or later, for ingest, semantic search, find-similar, the coverage panel, and the gap report. When empty, the plugin looks for mif-cli on the system search path, then in ~/.cargo/bin, /opt/homebrew/bin, and /usr/local/bin, and the mif-cli commands stay hidden until it is found. Test shows which binary is used. On first ingest mif-cli downloads its embedding model (all-MiniLM-L6-v2) from Hugging Face.",
           render: (setting) => {
             setting.addText((t) =>
               t.setPlaceholder("Empty: look it up").setValue(s.mifCliPath).onChange(async (v) => {

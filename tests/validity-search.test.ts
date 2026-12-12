@@ -101,7 +101,7 @@ async function vault(opts: { ranked?: Array<[string, number]>; specs?: Spec[]; s
   const calls: string[][] = [];
   const exec = (_file: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
     const a = args.slice(2);
-    if (a[0] === "--version") return cb(null, "mif-cli 0.13.0\n", "");
+    if (a[0] === "--version") return cb(null, "mif-cli 0.15.0\n", "");
     calls.push(a);
     const top = ranked.slice(0, limitOf(a));
     if (a[0] === "search") {
