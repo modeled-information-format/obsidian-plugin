@@ -3,10 +3,10 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
-import { ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
+import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
 import { DEFAULT_SETTINGS, loadSettings, type MifSettings } from "./settings";
 import { MifSettingTab } from "./settingTab";
 import { runFidelitySpike } from "./spikes/fidelity";
@@ -26,7 +26,9 @@ import { FindByPropertyModal, writeConceptsBase } from "./nestedBases";
 import { FOLD_MODES, FrontmatterFold, keepNativeFold, SETTLE_MS, type FoldView } from "./frontmatterFold";
 import { NestedProperties } from "./nestedProperties";
 import { NestedSearch } from "./nestedSearch";
-import { ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
+import { bundleIngestText, indexLineText, IndexPicker, indexStatusLines, ingestNotice, ingestText, MifCli, problemText, SearchModal, type BundleIngest, type SearchFilters } from "./cliBridge";
+import { Evaluation } from "./evaluation";
+import { EvaluationModal, EvaluationReportModal, RunPicker } from "./evaluationView";
 import { GAPS_VIEW, GapsView, UndoModal } from "./gapsView";
 import { COVERAGE_VIEW, CoverageView } from "./storeViews";
 import { GRAPH_VIEW, GraphView } from "./graphView";
@@ -44,6 +46,8 @@ export default class MifPlugin extends Plugin {
   /** Read-only API for other plugins and DataviewJS: app.plugins.plugins.mif.api */
   api!: MifApi;
   cli!: MifCli;
+  /** The retrieval evaluation: question files, runs, and comparisons. */
+  evaluation!: Evaluation;
   mcp!: McpService;
   mcpHost!: VaultMcpHost;
   /** The ontology views: health board, atlas, Lens, and diagrams. */
@@ -107,8 +111,10 @@ export default class MifPlugin extends Plugin {
     };
     this.ontologyViews = new OntologyViewsControls(ontologyHost);
     for (const spec of ONTOLOGY_VIEWS) view(spec.type, (leaf) => new OntologyTabView(leaf, spec, ontologyHost, this.ontologyViews));
-    this.api = new MifApi(this.manager);
     this.cli = new MifCli(this.app, this.manager, () => this.settings);
+    this.cli.pluginVersion = this.manifest.version;
+    this.evaluation = new Evaluation(this.app, this.manager, this.cli, () => this.manifest.version);
+    this.api = new MifApi(this.manager, this.evaluation);
     this.register(() => this.cli.dispose());
     // The MCP server: desktop only, off until this vault turns it on. Node's
     // http is reached lazily, so the plugin still loads on mobile.
@@ -224,9 +230,7 @@ export default class MifPlugin extends Plugin {
       // Learn the mif-cli version once, so its commands can say when it is too old;
       // then catch up on what was added or changed while the plugin was not running.
       if (Platform.isDesktopApp && "bin" in this.cli.lookup()) {
-        void this.cli.checkVersion().then(() => {
-          if (this.settings.backgroundIngest) return this.cli.reconcile();
-        });
+        void this.cli.checkVersion().then(() => this.reconcileStores());
       }
     });
   }
@@ -245,7 +249,8 @@ export default class MifPlugin extends Plugin {
     this.registerEvent(workspace.on("file-open", (file) => {
       this.refreshStatus();
       this.scheduleFold();
-      if (file) void this.manager.trackAccess(file);
+      // Counted in the bundle's access file while access is tracked; the note is not written.
+      if (file) this.manager.noteAccess(file.path);
       void this.manager.flushPendingStamps();
     }));
     // An edited note is stamped once you have left it (see MifManager.scheduleStamp).
@@ -281,8 +286,8 @@ export default class MifPlugin extends Plugin {
         if (file.path.endsWith(".mif/config.yaml")) return this.reloadBundles();
         const a = await this.manager.analyzeFile(file);
         this.manager.scheduleStamp(file);
-        // Keeps an existing vector store in step with the note; the note itself is not written.
-        if (this.settings.backgroundIngest && a?.isConcept) this.cli.scheduleIngest(file);
+        // Keeps an existing vector store in step with the note, while the note's bundle has background ingest on; the note itself is not written.
+        if (a?.isConcept && this.manager.retrievalFor(file.path).backgroundIngest) this.cli.scheduleIngest(file);
       }),
     );
     this.registerEvent(
@@ -290,7 +295,7 @@ export default class MifPlugin extends Plugin {
         if (!(file instanceof TFile)) return;
         const a = await this.manager.analyzeFile(file);
         // A note that arrives whole (copied in, written by another tool) gets no later edit to trigger on.
-        if (this.settings.backgroundIngest && a?.isConcept) this.cli.scheduleIngest(file);
+        if (a?.isConcept && this.manager.retrievalFor(file.path).backgroundIngest) this.cli.scheduleIngest(file);
       }),
     );
     this.registerEvent(vault.on("delete", (file) => {
@@ -304,10 +309,20 @@ export default class MifPlugin extends Plugin {
   }
 
   async reloadBundles(): Promise<void> {
+    const ingesting = (root: string) => this.manager.retrieval(root).values.backgroundIngest;
+    const before = new Set(this.manager.bundleRoots().filter(ingesting));
     await this.manager.loadBundles();
     await this.manager.scanAll();
     await this.mcpHost.fileReview?.load();
     void this.manager.ensureOntologies();
+    // A configuration file that has just turned background ingest on for a bundle: catch that bundle's store up, as turning the setting on does.
+    const turnedOn = this.manager.bundleRoots().filter((root) => ingesting(root) && !before.has(root));
+    if (turnedOn.length && Platform.isDesktopApp && "bin" in this.cli.lookup()) void this.cli.reconcile((root) => turnedOn.includes(root));
+  }
+
+  /** Bring up to date the existing vector store of every bundle that has background ingest on. */
+  reconcileStores(): Promise<void> {
+    return this.cli.reconcile((root) => this.manager.retrieval(root).values.backgroundIngest);
   }
 
   /** Turn review of directly written notes on or off; on, it begins with the next note. */
@@ -688,6 +703,9 @@ export default class MifPlugin extends Plugin {
         new Notice(`MIF: rescanned ${n} note${n === 1 ? "" : "s"}.`);
       },
     });
+    this.addCommand({ id: "remove-access-fields", name: "Remove access fields from notes", callback: () => this.removeAccessFields() });
+    this.addCommand({ id: "write-retrieval-settings", name: "Write retrieval settings to the vault configuration", callback: () => this.writeRetrievalSettings() });
+    this.addCommand({ id: "remove-embedding-blocks", name: "Remove embedding blocks from notes", callback: () => this.removeEmbeddingBlocks() });
     this.addCommand({
       id: "supersede",
       name: "Supersede this concept with a new one",
@@ -769,28 +787,37 @@ export default class MifPlugin extends Plugin {
         const root = (file ? this.manager.rootFor(file.path) : null) ?? this.manager.bundleRoots()[0];
         const ok = root !== undefined && !this.cli.unavailable();
         if (ok && !checking) withCli(async () => {
-          const notice = new Notice("MIF: ingesting…", 0);
-          const tell = () => {
-            const p = this.cli.progress(root);
-            if (!p) return;
-            const { title, detail } = ingestText(p);
-            notice.setMessage(`MIF: ${title}\n${detail}`);
-          };
-          const off = this.cli.onProgress(tell);
-          const beat = window.setInterval(tell, 1000);
-          let r: BundleIngest;
-          try {
-            r = await this.cli.ingestBundle(root);
-          } finally {
-            off();
-            window.clearInterval(beat);
-            notice.hide();
-          }
-          new Notice(`MIF: ${r.stopped ? "stopped. " : ""}${r.stored} concepts ingested into ${root ? `${root}/` : ""}.mif/vectors.db, ${r.unchanged} already current${r.failed.length ? `; ${r.failed.length} refused (${r.failed.slice(0, 3).map((f) => `${f.path}: ${problemText(f.problem)}`.slice(0, 160)).join("; ")}${r.failed.length > 3 ? "; …" : ""})` : ""}.`, 12_000);
+          const r = await this.ingestWithNotice(root);
+          new Notice(bundleIngestText(root, r), 12_000);
         });
         return ok;
       },
     });
+    /** A command about the active bundle's vector indexes. */
+    const forBundle = (run: (root: string) => Promise<void>) => (checking: boolean) => {
+      const root = this.activeRoot();
+      const ok = root !== undefined && !this.cli.unavailable();
+      if (ok && !checking) withCli(() => run(root));
+      return ok;
+    };
+    this.addCommand({ id: "cli-verify-index", name: "Verify the vector index", checkCallback: forBundle((root) => this.verifyIndex(root)) });
+    this.addCommand({ id: "cli-build-index", name: "Build an index for the current model", checkCallback: forBundle((root) => this.buildIndex(root)) });
+    this.addCommand({ id: "cli-switch-index", name: "Switch the active index", checkCallback: forBundle((root) => this.switchIndex(root)) });
+    this.addCommand({ id: "cli-remove-index", name: "Remove an inactive index", checkCallback: forBundle((root) => this.removeIndex(root)) });
+    this.addCommand({ id: "cli-record-index-model", name: "Record the current model as this index's model", checkCallback: forBundle((root) => this.recordIndexModel(root)) });
+    /** A command about one bundle's evaluation: the active note's bundle, the only bundle, or the one picked. */
+    const forEvaluation = (question: string, run: (root: string) => void) => () => {
+      const roots = this.manager.bundleRoots();
+      const active = this.app.workspace.getActiveFile();
+      const own = active ? this.manager.rootFor(active.path) : null;
+      if (own !== null) run(own);
+      else if (roots.length === 1) run(roots[0]!);
+      else if (roots.length === 0) new Notice("MIF: there is no MIF bundle to evaluate.");
+      else new BundlePicker(this.app, roots, question, run).open();
+    };
+    this.addCommand({ id: "eval-run", name: "Run the retrieval evaluation", callback: forEvaluation("Evaluate retrieval in which bundle?", (root) => void this.runEvaluation(root)) });
+    this.addCommand({ id: "eval-compare", name: "Compare two evaluation runs", callback: forEvaluation("Compare evaluation runs of which bundle?", (root) => void this.compareEvaluations(root)) });
+    this.addCommand({ id: "eval-template", name: "Create the evaluation question file", callback: forEvaluation("Create the question file of which bundle?", (root) => void this.createQuestionFile(root)) });
     this.addCommand({
       id: "cli-search",
       name: "Semantic search",
@@ -845,10 +872,7 @@ export default class MifPlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         const ok = !!file && !!this.manager.get(file.path)?.isConcept && !this.cli.unavailable();
-        if (ok && !checking) withCli(async () => {
-          const hits = await this.cli.similar(file);
-          new SearchModal(this.app, this.cli, this.manager.rootFor(file.path) ?? "", { title: `Similar to ${file.basename}`, hits }).open();
-        });
+        if (ok && !checking) new SearchModal(this.app, this.cli, this.manager.rootFor(file.path) ?? "", { title: `Similar to ${file.basename}`, load: (includeExpired) => this.cli.similarCurrent(file, { includeExpired }) }).open();
         return ok;
       },
     });
@@ -1090,12 +1114,263 @@ export default class MifPlugin extends Plugin {
       new Notice("MIF: nothing to prune. Every stored document still has its note.");
       return;
     }
+    const store = (await this.cli.registry(root)).active;
     new ConfirmModal(this.app, "Prune the vector store", [
-      `${ids.length} stored document${ids.length === 1 ? " has" : "s have"} no note in ${root || "the vault bundle"} any more. Pruning removes their vectors from .mif/vectors.db; no note is touched.`,
+      `${ids.length} stored document${ids.length === 1 ? " has" : "s have"} no note in ${root || "the vault bundle"} any more. Pruning removes their vectors from .mif/${store}; no note is touched.`,
       ids.slice(0, 8).join(", ") + (ids.length > 8 ? ", …" : ""),
     ], "Prune", async () => {
       const removed = await this.cli.prune(root);
       new Notice(Array.isArray(removed) ? `MIF: pruned ${removed.length} document${removed.length === 1 ? "" : "s"} from the vector store.` : `MIF: ${problemText(removed)}`, 8000);
+    }).open();
+  }
+
+  /** Ingest a bundle with a notice that follows it, and say how it went. */
+  private async ingestWithNotice(root: string): Promise<BundleIngest> {
+    const notice = new Notice("MIF: ingesting…", 0);
+    const tell = () => {
+      const p = this.cli.progress(root);
+      if (!p) return;
+      const { title, detail } = ingestText(p);
+      notice.setMessage(`MIF: ${title}\n${detail}`);
+    };
+    const off = this.cli.onProgress(tell);
+    const beat = window.setInterval(tell, 1000);
+    try {
+      return await this.cli.ingestBundle(root);
+    } finally {
+      off();
+      window.clearInterval(beat);
+      notice.hide();
+    }
+  }
+
+  /** Ask for the options of an evaluation run of a bundle, run it, and show its report. */
+  async runEvaluation(root: string): Promise<void> {
+    const why = this.cli.unavailable();
+    if (why) {
+      new Notice(`MIF: ${why}`);
+      return;
+    }
+    const status = await this.cli.indexStatus(root);
+    const indexes = status.indexes.filter((i) => i.exists).map((i) => ({ store: i.store, active: i.active, label: `${i.store}${i.active ? " (active)" : ""}: ${indexLineText(i)}` }));
+    new EvaluationModal(this.app, this.evaluation, this.manager, root, indexes, ({ run, file }) => {
+      const stamp = run.header.ranAt.replace(/:/g, "");
+      new EvaluationReportModal(this.app, "Retrieval evaluation", evaluationMarkdown(run), file ? [`Saved on this device as ${file}.`] : [], () => this.evaluation.saveNote(root, `Retrieval evaluation ${stamp}`, evaluationMarkdown(run))).open();
+    }).open();
+  }
+
+  /** Pick two of a bundle's saved runs and show the second against the first. */
+  async compareEvaluations(root: string): Promise<void> {
+    const runs = await this.evaluation.runs(root);
+    if (runs.length < 2) {
+      new Notice(`MIF: comparing needs two saved runs, and ${this.evaluation.runsPath(root)} holds ${runs.length === 0 ? "none" : "one"}. “Run the retrieval evaluation” saves one.`, 10_000);
+      return;
+    }
+    new RunPicker(this.app, runs, "The first run (A): the one to compare from", (a) => {
+      new RunPicker(this.app, runs.filter((r) => r !== a), "The second run (B): the one to compare to", (b) => {
+        const markdown = comparisonMarkdown(this.evaluation.compare(a.run, b.run));
+        const stamp = b.run.header.ranAt.replace(/:/g, "");
+        new EvaluationReportModal(this.app, "Evaluation runs compared", markdown, [`A is ${a.path}; B is ${b.path}.`], () => this.evaluation.saveNote(root, `Retrieval evaluation comparison ${stamp}`, markdown)).open();
+      }).open();
+    }).open();
+  }
+
+  /** Write the commented question file of a bundle when it has none, and say where it is. */
+  async createQuestionFile(root: string): Promise<void> {
+    try {
+      const out = await this.evaluation.writeTemplate(root);
+      new ReportModal(this.app, "Evaluation question file", out.created
+        ? [`Created ${out.path}.`, "It explains the format and holds no question yet. It is in a folder Obsidian does not show: edit it with a text editor, then run “Run the retrieval evaluation”.", "The file is meant to be kept with the vault, so every device measures with the same questions."]
+        : [`${out.path} is already there and was not changed.`]).open();
+    } catch (err) {
+      new Notice(`MIF: the question file was not written: ${(err as Error).message}`, 10_000);
+    }
+  }
+
+  /** Check a bundle's active index against the bundle and against what it was before, and show the report. */
+  async verifyIndex(root: string): Promise<void> {
+    const v = await this.cli.verify(root);
+    if ("title" in v) {
+      new Notice(`MIF: ${problemText(v)}`, 10_000);
+      return;
+    }
+    const status = await this.cli.indexStatus(root);
+    new ReportModal(this.app, "Vector index verification", [...verificationLines(v), ...indexStatusLines(status).filter((l) => !l.startsWith(`Index ${v.store}`))]).open();
+  }
+
+  /** Build an index for the model the mif-cli in use embeds with, beside the active one, once confirmed. */
+  async buildIndex(root: string): Promise<void> {
+    const b = await this.cli.buildable(root);
+    if ("title" in b) {
+      new Notice(`MIF: ${problemText(b)}`, 12_000);
+      return;
+    }
+    const active = (await this.cli.registry(root)).active;
+    new ConfirmModal(this.app, "Build an index for the current model", [
+      `${active}, the active index of ${root ? `bundle "${root}"` : "the vault bundle"}, was built with ${b.from}. This mif-cli embeds with ${modelText(b.binary)}.`,
+      b.exists
+        ? `${b.store} is this bundle's index for that model. This ingests what is new or changed into it.`
+        : `This ingests every concept of the bundle into a second index, ${b.store}, beside the first. It takes as long as a first ingest.`,
+      `${active} is not changed and stays the index that is searched. When this is done, compare the two, then run “Switch the active index”. No note is written.`,
+    ], "Build", async () => {
+      const r = await this.ingestWithNotice(root);
+      new Notice(bundleIngestText(root, r), 12_000);
+    }).open();
+  }
+
+  /** List a bundle's indexes and make the one picked the active one. */
+  async switchIndex(root: string): Promise<void> {
+    const status = await this.cli.indexStatus(root);
+    const others = status.indexes.filter((i) => !i.active && i.exists);
+    if (!others.length) {
+      new Notice(`MIF: ${status.active} is this bundle's only index. “Build an index for the current model” makes another when the model has changed.`, 10_000);
+      return;
+    }
+    new IndexPicker(this.app, others, "Make which index the active one?", (line) => void (async () => {
+      const done = (r: Awaited<ReturnType<MifCli["switchIndex"]>>) => {
+        if ("active" in r) new Notice(`MIF: ${r.active} is now the active index of ${root ? `bundle "${root}"` : "the vault bundle"}. ${status.blocks.writes ? "Ingest the bundle to bring the notes' embedding blocks in line with it." : ""}`, 10_000);
+        else if ("title" in r) new Notice(`MIF: ${problemText(r)}`, 10_000);
+      };
+      const r = await this.cli.switchIndex(root, line.store);
+      if (!("confirm" in r)) return done(r);
+      new ConfirmModal(this.app, "Switch the active index", [`${line.store} cannot be searched with this mif-cli.`, r.confirm], "Switch anyway", async () => done(await this.cli.switchIndex(root, line.store, true))).open();
+    })()).open();
+  }
+
+  /** List a bundle's inactive indexes and delete the one picked, once confirmed. */
+  async removeIndex(root: string): Promise<void> {
+    const status = await this.cli.indexStatus(root);
+    const others = status.indexes.filter((i) => !i.active);
+    if (!others.length) {
+      new Notice(`MIF: ${status.active} is this bundle's only index, and the active index is never removed.`, 8000);
+      return;
+    }
+    new IndexPicker(this.app, others, "Remove which inactive index?", (line) => {
+      new ConfirmModal(this.app, "Remove an inactive index", [
+        `This deletes ${line.store} from ${root ? `${root}/` : ""}.mif/, with its ledger and its entry in index.json: ${indexLineText(line)}.`,
+        `${status.active}, the active index, is not touched, and neither is any note. The deleted index can only be had again by building it.`,
+      ], "Remove", async () => {
+        const r = await this.cli.removeIndex(root, line.store);
+        new Notice("title" in r ? `MIF: ${problemText(r)}` : `MIF: removed ${line.store} (${r.removed.length} file${r.removed.length === 1 ? "" : "s"}).`, 8000);
+      }).open();
+    }).open();
+  }
+
+  /** Record the model of the mif-cli in use as the model of an active index that names none, once confirmed. */
+  async recordIndexModel(root: string): Promise<void> {
+    const status = await this.cli.indexStatus(root);
+    const active = status.indexes.find((i) => i.active);
+    if (active && recordedModel(active.record)) {
+      new Notice(`MIF: ${status.active} already names its model: ${modelText(recordedModel(active.record))}.`, 8000);
+      return;
+    }
+    new ConfirmModal(this.app, "Record the current model as this index's model", [
+      `${status.active} was built before its embedding model was recorded. This asks the mif-cli in use which model it embeds with, and records that as the model ${status.active} was built with.`,
+      "Do this only if this mif-cli, or one with the same model, built the index. The plugin cannot check: mif-cli does not say what a store was built with. If you are not sure, build the index again instead.",
+      "From then on a search with a mif-cli that uses another model is refused.",
+    ], "Record", async () => {
+      const r = await this.cli.recordCurrentModel(root);
+      new Notice("title" in r ? `MIF: ${problemText(r)}` : `MIF: ${r.store} is recorded as built with ${modelText(r.model)}.`, 10_000);
+    }).open();
+  }
+
+  /** Say what taking the `embedding` block out of notes will do, and do it once confirmed. */
+  removeEmbeddingBlocks(): void {
+    const paths = this.manager.withEmbeddingBlocks();
+    if (!paths.length) {
+      new Notice("MIF: no concept carries an embedding block. There is nothing to remove.");
+      return;
+    }
+    const roots = [...new Set(paths.map((p) => this.manager.rootFor(p) ?? ""))];
+    const writing = roots.filter((root) => this.manager.retrieval(root).values.writeEmbeddingReference);
+    const name = (root: string) => (root ? `"${root}"` : "the vault bundle");
+    new ConfirmModal(this.app, "Remove embedding blocks from notes", [
+      `${paths.length} concept${paths.length === 1 ? " carries" : "s carry"} an embedding block in ${paths.length === 1 ? "its" : "their"} frontmatter. This removes that block from ${paths.length === 1 ? "it" : "each of them"} and changes nothing else in the note. The vector store is not touched, and search works as before.`,
+      writing.length
+        ? `“Write the embedding reference into notes” is on for ${writing.map(name).join(", ")}: there, the next ingest of the bundle that you start writes the blocks again. Turn the setting off first to keep them out.`
+        : "“Write the embedding reference into notes” is off, so they are not written again.",
+      "A note that is open for editing is skipped. You get a report of every note when it is done.",
+      paths.slice(0, 8).join(", ") + (paths.length > 8 ? ", …" : ""),
+    ], "Remove", async () => {
+      const rows = await this.manager.removeEmbeddingBlocks();
+      new ReportModal(this.app, "Embedding blocks removed from notes", blockCleanLines(rows)).open();
+    }).open();
+  }
+
+  /**
+   * Say what taking the access fields out of notes will do, and do it once confirmed. Access is kept in each
+   * bundle's access file now; the fields are left over from when it was written into notes, or come from another tool.
+   */
+  removeAccessFields(): void {
+    const paths = this.manager.withAccessFields();
+    if (!paths.length) {
+      new Notice("MIF: no concept carries temporal.accessCount or temporal.lastAccessed. There is nothing to remove.");
+      return;
+    }
+    // Access tracking is a bundle's own setting: its configuration file may set it.
+    const roots = [...new Set(paths.map((p) => this.manager.rootFor(p) ?? ""))];
+    const tracked = roots.filter((root) => this.manager.retrieval(root).values.accessTracking);
+    const kept = tracked.length === roots.length;
+    const name = (root: string) => (root ? `"${root}"` : "the vault bundle");
+    new ConfirmModal(this.app, "Remove access fields from notes", [
+      `${paths.length} concept${paths.length === 1 ? " carries" : "s carry"} temporal.accessCount or temporal.lastAccessed in ${paths.length === 1 ? "its" : "their"} frontmatter. This removes those two fields from ${paths.length === 1 ? "it" : "each of them"} and changes nothing else in the note.`,
+      kept
+        ? "Access tracking is on, so each note's values are first merged into its bundle's .mif/local/access.json (the larger count and the later time), and nothing is lost."
+        : tracked.length === 0
+          ? "Access tracking is off, so the values are not kept anywhere. To keep them, cancel, turn on Track access in the settings, and run this again."
+          : `Access tracking is on for ${tracked.map(name).join(", ")}: there, each note's values are first merged into the bundle's .mif/local/access.json. It is off for ${roots.filter((r) => !tracked.includes(r)).map(name).join(", ")}: there, the values are not kept anywhere. To keep them, cancel, turn tracking on for those bundles, and run this again.`,
+      "A note that is open for editing is skipped. You get a report of every note when it is done.",
+      paths.slice(0, 8).join(", ") + (paths.length > 8 ? ", …" : ""),
+    ], "Remove", async () => {
+      const rows = await this.manager.removeAccessFields();
+      new ReportModal(this.app, "Access fields removed from notes", accessCleanLines(rows, kept)).open();
+    }).open();
+  }
+
+  /**
+   * Write the retrieval settings in force into a bundle's `.mif/config.yaml`, so that every device reading the
+   * vault uses the same ones: the active note's bundle, or the only bundle, or the one the user picks.
+   */
+  writeRetrievalSettings(): void {
+    const roots = this.manager.bundleRoots();
+    const active = this.app.workspace.getActiveFile();
+    const own = active ? this.manager.rootFor(active.path) : null;
+    if (own !== null) return this.confirmRetrievalWrite(own);
+    if (roots.length === 1) return this.confirmRetrievalWrite(roots[0]!);
+    if (roots.length === 0) {
+      new Notice("MIF: there is no MIF bundle to write settings for.");
+      return;
+    }
+    new BundlePicker(this.app, roots, "Write retrieval settings for which bundle?", (root) => this.confirmRetrievalWrite(root)).open();
+  }
+
+  private confirmRetrievalWrite(root: string): void {
+    const path = this.manager.configPath(root);
+    const values = this.manager.retrievalToWrite(root);
+    const model = this.manager.knownEmbeddingModel(root);
+    const lines = retrievalWriteLines(values);
+    new ConfirmModal(this.app, "Write retrieval settings to the vault configuration", [
+      `This writes the retrieval settings now in force for ${root ? `bundle "${root}"` : "the vault bundle"} into ${path}, under obsidian_mif.retrieval. Nothing else in the file changes, and the file is created if it is not there.`,
+      "From then on these values hold on every device that reads this vault, whatever its own settings say, and the settings tab shows them as set by the file. To change one later, edit the file and run “Reload bundle configuration”.",
+      lines.join(", "),
+      model
+        ? model.from === "notes"
+          ? `embeddingModel is written as ${model.model}: the one model this bundle's notes say they were embedded with.`
+          : ""
+        : "embeddingModel is left out: no expected model is set, and the notes do not name a single one.",
+    ].filter(Boolean), "Write", async () => {
+      const out = await this.manager.writeRetrieval(root);
+      if ("refused" in out) {
+        new ReportModal(this.app, "Retrieval settings were not written", [`${out.path} was not changed.`, out.refused]).open();
+        return;
+      }
+      await this.reloadBundles();
+      new ReportModal(this.app, "Retrieval settings written", [
+        out.created ? `Created ${out.path}.` : out.changed ? `Updated ${out.path}.` : `${out.path} already held these values; it was not changed.`,
+        ...retrievalWriteLines(out.written),
+        "The bundle configuration was reloaded.",
+        ...(this.manager.bundleInfo(root)?.configIssues ?? []),
+      ]).open();
     }).open();
   }
 

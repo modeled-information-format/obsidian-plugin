@@ -7,6 +7,9 @@ import { Events, MarkdownView, Notice, TFile, TFolder, Vault, type App, type TAb
 
 import {
   scalarText,
+  accessFields,
+  accessKey,
+  stripAccessFields,
   conceptPath,
   styledTarget,
   supersedingConceptText,
@@ -44,7 +47,25 @@ import {
   updateRelationship,
   validateBundleConfig,
   WriteError,
+  memoSource,
+  validityOf,
+  buildKeywordIndex,
+  contextLine,
+  expandRows,
+  EXPAND_TEXT,
+  idFromUrn,
+  isHistory,
+  keywordPassage,
+  keywordRank,
+  openingText,
+  titleOf,
+  type KeywordIndex,
+  type KeywordPassage,
+  type Related,
+  type RelatedEdge,
   type Analysis,
+  type ConceptValidity,
+  type ValiditySource,
   type BundleConcept,
   type BundleIndex,
   type Diagnostic,
@@ -59,12 +80,33 @@ import {
   semanticDiagnostics,
   freshness,
   temporalDiagnostics,
+  overrideRetrieval,
+  resolveRetrieval,
+  selectOntologies,
+  type OntologyScope,
+  type OntologySelection,
+  type RetrievalSource,
+  RETRIEVAL_KEY_NAMES,
+  vaultBlockOf,
+  writeRetrievalBlock,
+  type RetrievalKey,
+  type OverriddenRetrieval,
+  type RetrievalResolution,
+  type RetrievalValue,
+  type RetrievalValues,
+  type BundleSetting,
+  type AccessCleanRow,
+  type BlockCleanRow,
+  parseMarkdown,
+  type AccessEntry,
   type Freshness,
+  type LocalAccess,
   type Corpus,
   type EntityRecord,
   type OntologyDef,
   type SemanticReport,
 } from "./engine";
+import { AccessStore, type AccessSummary } from "./accessStore";
 import { TitleModal } from "./modals";
 import type { OntologyStore } from "./ontologyStore";
 import type { MifSettings } from "./settings";
@@ -86,11 +128,16 @@ export interface BundleInfo {
   index?: BundleIndex;
   /** Definitions from the bundle's own .mif/ontologies/. */
   localOntologies: OntologyDef[];
+  /** The ontologies the bundle works with: its own files and, by its ontologyScope setting, all or some of the download cache. */
   corpus: Corpus;
+  /** How the corpus was chosen: what is loaded and why, and which cached ontologies the scope left out. */
+  ontologies?: OntologySelection;
   reservedPrefixes: string[];
   sharedAgreements: Set<string>;
   /** Entities from .mif/entities/, by urn. */
   entities: Map<string, EntityRecord>;
+  /** `obsidian_mif` of .mif/config.yaml as it was read, when the file has it: the retrieval settings the bundle carries. */
+  vaultBlock?: unknown;
 }
 
 interface FileState {
@@ -179,8 +226,15 @@ export class MifManager extends Events {
   private indexTimer = 0;
   private renameBatch?: RenameBatch;
 
+  /** Each bundle index's keyword indexes, without and with context lines, built when a search first needs one. */
+  private readonly keywordIndexes = new WeakMap<BundleIndex, { plain?: KeywordIndex; context?: KeywordIndex }>();
+
+  /** What this device knows of how often and how lately each concept was read; kept beside the bundle, never in a note. */
+  readonly access: AccessStore;
+
   constructor(private readonly app: App, private settings: () => MifSettings, readonly store?: OntologyStore) {
     super();
+    this.access = new AccessStore(() => this.app.vault.adapter, (event, detail) => this.debug(event, detail));
   }
 
   /** Developer log, only with Developer commands on. Written outside the vault index. */
@@ -247,6 +301,7 @@ export class MifManager extends Events {
       if (await this.app.vault.adapter.exists(configPath)) {
         try {
           const config = loadYaml(await this.app.vault.adapter.read(configPath)) as { namespaces?: Namespaces; reserved_prefixes?: unknown } | null;
+          info.vaultBlock = vaultBlockOf(config);
           if (Array.isArray(config?.reserved_prefixes)) {
             info.reservedPrefixes = config.reserved_prefixes
               .map((p) => (typeof p === "string" ? p : (p as { prefix?: unknown })?.prefix))
@@ -257,6 +312,8 @@ export class MifManager extends Events {
           // Like okf_validate: a malformed config does not opt the bundle in.
           info.registry = buildRegistry(info.configIssues.length ? null : (config as never));
           info.configIssues.push(...info.registry.errors);
+          // After the registry: a wrong retrieval setting is reported, and does not undo the bundle's relationship types.
+          info.configIssues.push(...resolveRetrieval(this.settings(), info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
         } catch (err) {
           info.configIssues = [`${configPath}: ${(err as Error).message}`];
         }
@@ -266,6 +323,7 @@ export class MifManager extends Events {
       next.set(root, info);
     }
     this.bundles = next;
+    await this.access.load([...next.keys()]);
   }
 
   /**
@@ -287,7 +345,7 @@ export class MifManager extends Events {
       const local = await this.store.loadBundleLocal(info.root);
       info.localOntologies = local.defs;
       info.configIssues.push(...local.errors);
-      info.corpus = this.store.corpusFor(local.defs);
+      this.selectCorpus(info);
     }
     if (await adapter.exists(`${mif}/shared-agreements`)) {
       for (const f of (await adapter.list(`${mif}/shared-agreements`)).files) {
@@ -308,11 +366,74 @@ export class MifManager extends Events {
     }
   }
 
-  /** Re-derive every bundle's corpus from the store (after a download). */
+  /** The ontology ids the concepts of a bundle declare. */
+  private declaredOntologies(root: string): Set<string> {
+    const out = new Set<string>();
+    for (const state of this.files.values()) {
+      if (state.root !== root || !state.analysis.isConcept) continue;
+      const id = (state.analysis.frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+      if (typeof id === "string" && id) out.add(id);
+    }
+    return out;
+  }
+
+  /**
+   * Choose a bundle's corpus by its ontologyScope setting; returns whether the set of definitions changed.
+   * `also`: ontology ids to count as declared besides those of the notes already read.
+   */
+  private selectCorpus(info: BundleInfo, also: string[] = []): boolean {
+    if (!this.store) return false;
+    // The bundle may not be among the loaded ones yet, so its settings are resolved from the block it carries.
+    const scope = resolveRetrieval(this.settings(), info.vaultBlock).values.ontologyScope;
+    const selection = selectOntologies({
+      scope,
+      local: info.localOntologies,
+      cached: this.store.cached(),
+      declared: [...this.declaredOntologies(info.root), ...also],
+      defaultOntology: this.settings().defaultOntology || undefined,
+    });
+    const before = info.corpus;
+    const same = before.size === selection.corpus.size && [...selection.corpus].every(([id, def]) => before.get(id) === def);
+    info.ontologies = selection;
+    if (!same) info.corpus = selection.corpus;
+    return !same;
+  }
+
+  /**
+   * With scope "vault" a bundle's corpus follows what its concepts declare: choose it again from the notes
+   * as they are now, and check again the concepts of a bundle whose corpus changed.
+   */
+  private followDeclared(): void {
+    for (const info of this.bundles.values()) {
+      if (info.ontologies?.scope !== "vault" || !this.selectCorpus(info)) continue;
+      for (const [path, state] of this.files) if (state.root === info.root) state.semantic = this.semanticFor(state, path);
+    }
+  }
+
+  /** Re-derive every bundle's corpus from the store (after a download, or a change of scope). */
   refreshCorpora(): void {
     if (!this.store) return;
-    for (const info of this.bundles.values()) info.corpus = this.store.corpusFor(info.localOntologies);
+    for (const info of this.bundles.values()) this.selectCorpus(info);
     this.recomputeSemantics();
+  }
+
+  /**
+   * Which ontologies a bundle has loaded and why, which cached ones its scope left out, and where the
+   * scope setting comes from.
+   */
+  ontologyStatus(root: string): { scope: OntologyScope; source: RetrievalSource; selection: OntologySelection } | undefined {
+    const info = this.bundles.get(root);
+    if (!info) return undefined;
+    const setting = this.retrieval(root).settings.ontologyScope;
+    // Chosen again from the notes as they are, so the reasons are current; the corpus in use is the one last chosen.
+    const selection = selectOntologies({
+      scope: info.ontologies?.scope ?? setting.value,
+      local: info.localOntologies,
+      cached: this.store?.cached() ?? new Map<string, OntologyDef>(),
+      declared: this.declaredOntologies(root),
+      defaultOntology: this.settings().defaultOntology || undefined,
+    });
+    return { scope: selection.scope, source: setting.source, selection };
   }
 
   /** Ontology ids concepts declare that no corpus has yet. */
@@ -365,6 +486,7 @@ export class MifManager extends Events {
       entities: info.entities,
       downloadable: this.store ? new Set([...this.store.catalogIds()].filter((id) => !info.corpus.has(id))) : new Set(),
       defaultOntology: this.settings().defaultOntology || undefined,
+      ...(info.ontologies?.scope === "vault" && this.store ? { leftOut: new Map(info.ontologies.leftOut.flatMap((id) => (this.store!.cached().has(id) ? [[id, this.store!.cached().get(id)!] as const] : []))) } : {}),
     });
   }
 
@@ -373,34 +495,430 @@ export class MifManager extends Events {
     this.trigger("changed", null);
   }
 
-  thresholds() {
-    const s = this.settings();
+  /** Where a bundle keeps its configuration, as a vault path. */
+  configPath(root: string): string {
+    return `${root ? `${root}/` : ""}.mif/config.yaml`;
+  }
+
+  /**
+   * The retrieval settings in force for a bundle, each with where its value
+   * comes from: the bundle's `.mif/config.yaml` when that sets it, otherwise
+   * this device's settings. Everything that reads a retrieval setting reads
+   * it here. A root that is not a loaded bundle gets this device's settings.
+   */
+  retrieval(root: string | null | undefined): RetrievalResolution {
+    return resolveRetrieval(this.settings(), root === null || root === undefined ? undefined : this.bundles.get(root)?.vaultBlock);
+  }
+
+  /**
+   * A bundle's retrieval settings with some replaced for one search or one
+   * run. The search path reads its settings here, so that a setting can be
+   * tried without changing the vault's or the device's configuration.
+   */
+  retrievalWith(root: string | null | undefined, overrides?: Record<string, unknown>): OverriddenRetrieval {
+    return overrideRetrieval(this.retrieval(root), overrides);
+  }
+
+  /** The retrieval settings in force for the bundle a vault path is in. */
+  retrievalFor(path: string): RetrievalValues {
+    return this.retrieval(this.rootContaining(path)).values;
+  }
+
+  /** One retrieval setting as each bundle has it, for a surface that shows a single control for the whole vault. */
+  retrievalAcross(key: RetrievalKey): BundleSetting[] {
+    return [...this.bundles.keys()].map((root) => ({ root, file: this.configPath(root), ...this.retrieval(root).settings[key] }));
+  }
+
+  /**
+   * The embedding model a bundle's index is known to be built with: the one
+   * the settings expect, or else the one model its notes' `embedding` blocks
+   * name. Undefined when none is named, or the notes name more than one.
+   */
+  knownEmbeddingModel(root: string): { model: string; from: "settings" | "notes" } | undefined {
+    const expected = this.retrieval(root).values.embeddingModel;
+    if (expected) return { model: expected, from: "settings" };
+    const named = new Set<string>();
+    for (const state of this.files.values()) {
+      const model = state.root === root && state.analysis.isConcept ? (state.analysis.frontmatter?.embedding as { model?: unknown } | undefined)?.model : undefined;
+      if (typeof model === "string" && model.trim()) named.add(model.trim());
+    }
+    return named.size === 1 ? { model: [...named][0]!, from: "notes" } : undefined;
+  }
+
+  /** What "Write retrieval settings" would put in a bundle's configuration file: every setting in force, and the embedding model only when one is known. */
+  retrievalToWrite(root: string): Partial<RetrievalValues> {
+    const { values } = this.retrieval(root);
+    const out: Partial<Record<RetrievalKey, RetrievalValue>> = {};
+    for (const key of RETRIEVAL_KEY_NAMES) if (key !== "embeddingModel") out[key] = values[key];
+    const model = this.knownEmbeddingModel(root);
+    if (model) out.embeddingModel = model.model;
+    return out as Partial<RetrievalValues>;
+  }
+
+  /**
+   * Write the retrieval settings in force for a bundle into its
+   * `.mif/config.yaml`, as `obsidian_mif.retrieval`, creating the file and
+   * folder when they are not there. Nothing else in the file changes. The
+   * caller reloads the bundles afterwards.
+   */
+  async writeRetrieval(root: string): Promise<{ path: string; created: boolean; changed: boolean; written: Partial<RetrievalValues> } | { path: string; refused: string }> {
+    const path = this.configPath(root);
+    const adapter = this.app.vault.adapter;
+    const exists = await adapter.exists(path);
+    const before = exists ? await adapter.read(path) : undefined;
+    const out = writeRetrievalBlock(before, this.retrievalToWrite(root));
+    if ("refused" in out) return { path, refused: out.refused };
+    const changed = out.text !== (before ?? "");
+    if (changed) {
+      const dir = path.slice(0, path.lastIndexOf("/"));
+      if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+      await adapter.write(path, out.text);
+    }
+    this.debug("write-retrieval", { path, created: !exists, changed, keys: Object.keys(out.written) });
+    return { path, created: !exists, changed, written: out.written };
+  }
+
+  /** The freshness bands in force for a bundle. */
+  thresholds(root: string | null | undefined) {
+    const s = this.retrieval(root).values;
     return { fresh: s.freshThreshold, ageing: s.ageingThreshold };
   }
 
   /** Live freshness of a concept (spec §9), or undefined for non-concepts. */
   freshnessOf(path: string, now = new Date()): Freshness | undefined {
-    const fm = this.files.get(path)?.analysis.frontmatter;
-    return fm && this.files.get(path)?.analysis.isConcept ? freshness(fm, now, this.thresholds()) : undefined;
+    const state = this.files.get(path);
+    const fm = state?.analysis.frontmatter;
+    return fm && state.analysis.isConcept ? freshness(fm, now, this.thresholds(state.root), this.reinforcement(state.root, fm.id)) : undefined;
   }
 
-  private lastTracked = new Map<string, number>();
+  /** A concept's validity at an instant: its state, the dates it states, when it began and when it ends. */
+  validityOf(path: string, now = new Date()): ConceptValidity | undefined {
+    const f = this.freshnessOf(path, now);
+    const fm = this.files.get(path)?.analysis.frontmatter;
+    return f && fm ? validityOf(fm, f) : undefined;
+  }
 
-  /** Opt-in access tracking: bump accessCount / lastAccessed, at most hourly per note. */
-  async trackAccess(file: TFile): Promise<void> {
-    if (!this.settings().accessTracking) return;
-    const a = this.files.get(file.path);
-    if (!a?.analysis.isConcept || !a.analysis.frontmatter?.id) return;
-    const last = this.lastTracked.get(file.path) ?? 0;
-    if (Date.now() - last < 3_600_000) return;
-    this.lastTracked.set(file.path, Date.now());
-    const temporal = (a.analysis.frontmatter.temporal && typeof a.analysis.frontmatter.temporal === "object" ? a.analysis.frontmatter.temporal : {}) as Record<string, unknown>;
-    const count = typeof temporal.accessCount === "number" ? temporal.accessCount : 0;
-    await this.write(file, (text) => {
-      const once = applyEdit(text, ["temporal", "accessCount"], count + 1);
-      return applyEdit(once, ["temporal", "lastAccessed"], isoSeconds(new Date()));
+  /**
+   * The vault at one instant, by vault path, for everything that tells current concepts from history:
+   * each concept's validity, and the `supersedes` relationships in both directions.
+   */
+  validitySource(now = new Date()): ValiditySource {
+    const ends = (path: string, side: "incoming" | "outgoing") => {
+      const ctx = this.indexFor(path);
+      if (!ctx) return [];
+      return (ctx.index[side].get(ctx.bundlePath) ?? []).flatMap((e) => {
+        const other = side === "incoming" ? e.from : e.resolved;
+        return e.type === "supersedes" && other !== undefined && ctx.index.concepts.has(other) ? [this.toVaultPath(ctx.info.root, other)] : [];
+      });
+    };
+    return memoSource({ at: now.getTime(), validity: (path) => this.validityOf(path, now), replacements: (path) => ends(path, "incoming"), replaces: (path) => ends(path, "outgoing") });
+  }
+
+  // --- search additions ---------------------------------------------------------------
+
+  /** A concept's typed relationships, one hop and both directions, to concepts of its bundle, by bundle path. */
+  private neighbours(index: BundleIndex, bundlePath: string): RelatedEdge[] {
+    const out: RelatedEdge[] = [];
+    for (const e of index.outgoing.get(bundlePath) ?? []) if (e.resolved && e.resolved !== bundlePath && index.concepts.has(e.resolved)) out.push({ type: e.type, direction: "outgoing", path: e.resolved });
+    for (const e of index.incoming.get(bundlePath) ?? []) if (e.from !== bundlePath) out.push({ type: e.type, direction: "incoming", path: e.from });
+    return out;
+  }
+
+  private contextOf(index: BundleIndex, bundlePath: string): string {
+    const c = index.concepts.get(bundlePath);
+    if (!c) return "";
+    const name = (p: string) => titleOf(index.concepts.get(p)) ?? p.split("/").pop()!.replace(/\.md$/, "");
+    return contextLine(c.frontmatter, this.neighbours(index, bundlePath).map((e) => ({ type: e.type, direction: e.direction, title: name(e.path) })));
+  }
+
+  /**
+   * A concept's context line: what it is, in one line composed from its
+   * frontmatter and its typed relationships (`contextLine` in the engine).
+   * Undefined for a path that is not a concept of an indexed bundle.
+   */
+  contextLine(path: string): string | undefined {
+    const ctx = this.indexFor(path);
+    return ctx?.index.concepts.has(ctx.bundlePath) ? this.contextOf(ctx.index, ctx.bundlePath) : undefined;
+  }
+
+  /**
+   * The keyword index of a bundle's concepts as they are now: title, body,
+   * and the context line when `withContext`. Built in memory the first time
+   * it is asked for after the bundle's index was rebuilt; nothing is written.
+   * Concepts with no id are left out, as the vector store cannot hold them.
+   */
+  keywordIndex(root: string, withContext: boolean): KeywordIndex | undefined {
+    const index = this.bundles.get(root)?.index;
+    if (!index) return undefined;
+    let held = this.keywordIndexes.get(index);
+    if (!held) this.keywordIndexes.set(index, (held = {}));
+    const slot = withContext ? "context" : "plain";
+    if (!held[slot]) {
+      const started = performance.now();
+      const docs = [...index.concepts.values()]
+        .filter((c) => typeof c.frontmatter.id === "string" && c.frontmatter.id)
+        .map((c) => ({ key: c.path, title: titleOf(c) ?? "", context: withContext ? this.contextOf(index, c.path) : "", body: c.body }));
+      held[slot] = buildKeywordIndex(docs);
+      this.debug("keyword-index", { root, concepts: docs.length, withContext, ms: Math.round(performance.now() - started) });
+    }
+    return held[slot];
+  }
+
+  /**
+   * A bundle's concepts ranked by the words they share with a query, best
+   * first. `entityType` and `folder` (a vault folder) leave concepts out as
+   * the same filters of the vector store do.
+   */
+  keywordSearch(root: string, query: string, opts: { limit: number; withContext: boolean; entityType?: string; folder?: string }): Array<{ path: string; id: string; title?: string; entityType?: string; conceptType?: string; score: number; fallback: string; passage?: KeywordPassage }> {
+    const index = this.bundles.get(root)?.index;
+    const keywords = this.keywordIndex(root, opts.withContext);
+    if (!index || !keywords) return [];
+    const prefix = opts.folder === undefined ? "" : this.toBundlePath(root, opts.folder).replace(/^\/+|\/+$/g, "");
+    const typeOf = (fm: Frontmatter) => (fm.entity as { entity_type?: unknown } | undefined)?.entity_type;
+    const allow = (key: string) => {
+      if (prefix && !key.startsWith(`${prefix}/`)) return false;
+      return opts.entityType === undefined || typeOf(index.concepts.get(key)!.frontmatter) === opts.entityType;
+    };
+    return keywordRank(keywords, query, { limit: opts.limit, allow }).map(({ key, score }) => {
+      const c = index.concepts.get(key)!;
+      const title = titleOf(c);
+      const entityType = typeOf(c.frontmatter);
+      const passage = keywordPassage(c.body, query);
+      return {
+        path: this.toVaultPath(root, key),
+        id: `urn:mif:${idFromUrn(c.frontmatter.id as string)}`,
+        ...(title ? { title } : {}),
+        ...(typeof entityType === "string" && entityType ? { entityType } : {}),
+        ...(typeof c.frontmatter.type === "string" ? { conceptType: c.frontmatter.type } : {}),
+        score,
+        fallback: openingText(c.frontmatter, c.body, EXPAND_TEXT),
+        ...(passage ? { passage } : {}),
+      };
     });
-    await this.analyzeFile(file);
+  }
+
+  /**
+   * One hop of typed relationships for the results of a page, by vault path:
+   * for each of the first results, its neighbours that hold at `now`, with
+   * their text (`expandRows` in the engine). A result in a bundle whose
+   * `relationshipExpansion` setting is off gets none; `overrides` replaces
+   * settings for this call. Undefined when the setting is off for every
+   * result, so that nothing is attached.
+   */
+  expand(paths: ReadonlyArray<string | undefined>, now = new Date(), opts: { offset?: number; overrides?: Record<string, unknown> } = {}): Related[][] | undefined {
+    const byRoot = new Map<string | null, boolean>();
+    const wanted = (path: string) => {
+      const root = this.rootFor(path);
+      if (!byRoot.has(root)) byRoot.set(root, root !== null && this.retrievalWith(root, opts.overrides).values.relationshipExpansion);
+      return byRoot.get(root)!;
+    };
+    if (!paths.some((p) => p !== undefined && wanted(p))) return undefined;
+    const validity = this.validitySource(now);
+    return expandRows(
+      paths,
+      {
+        edges: (path) => {
+          const ctx = wanted(path) ? this.indexFor(path) : undefined;
+          return ctx ? this.neighbours(ctx.index, ctx.bundlePath).map((e) => ({ ...e, path: this.toVaultPath(ctx.info.root, e.path) })) : [];
+        },
+        text: (path) => {
+          const ctx = this.indexFor(path);
+          const c = ctx?.index.concepts.get(ctx.bundlePath);
+          return c ? openingText(c.frontmatter, c.body, EXPAND_TEXT) || undefined : undefined;
+        },
+        current: (path) => !isHistory(path, validity),
+      },
+      { ...(opts.offset !== undefined ? { offset: opts.offset } : {}) },
+    );
+  }
+
+  /**
+   * What the access file adds to a concept's freshness: when it was last read
+   * on this device, while "Access keeps concepts fresh" is on. Every place
+   * that computes freshness, decay or a temporal diagnostic takes it from here.
+   */
+  private reinforcement(root: string, id: unknown): LocalAccess {
+    if (!this.retrieval(root).values.accessReinforcesFreshness) return {};
+    const key = accessKey(id);
+    const last = key ? this.access.entry(root, key)?.last : undefined;
+    return last ? { lastAccessed: last } : {};
+  }
+
+  /** How often and how lately the concept at a vault path was read on this device, when that is recorded. */
+  accessOf(path: string): AccessEntry | undefined {
+    const state = this.files.get(path);
+    const key = state?.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
+    return key ? this.access.entry(state!.root, key) : undefined;
+  }
+
+  /** Whether access is tracked, whether it counts towards freshness, and where a bundle keeps it. */
+  accessStatus(root: string): AccessSummary & { tracking: boolean; reinforcesFreshness: boolean } {
+    const s = this.retrieval(root).values;
+    return { tracking: s.accessTracking, reinforcesFreshness: s.accessReinforcesFreshness, ...this.access.summary(root) };
+  }
+
+  /**
+   * Opt-in access tracking: count one read of the concept at a vault path, at
+   * most hourly per concept. The count goes to the bundle's access file,
+   * written in batches; the note is never written. True when it was counted.
+   */
+  noteAccess(path: string, now = new Date()): boolean {
+    const state = this.files.get(path);
+    if (!state) return false;
+    const s = this.retrieval(state.root).values;
+    if (!s.accessTracking) return false;
+    const key = state.analysis.isConcept ? accessKey(state.analysis.frontmatter?.id) : undefined;
+    if (!key || !this.access.record(state.root, key, now)) return false;
+    if (s.accessReinforcesFreshness) void this.refreshAfterAccess(path);
+    return true;
+  }
+
+  /** A read that counts towards freshness moved the concept's strength: analyse it again and tell the views. */
+  private async refreshAfterAccess(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) await this.analyzeFile(file, { quiet: true });
+    this.trigger("changed", null);
+  }
+
+  /** Concepts whose frontmatter carries `temporal.accessCount` or `temporal.lastAccessed`, by vault path. */
+  withAccessFields(): string[] {
+    return [...this.files].filter(([, s]) => s.analysis.isConcept && accessFields(s.analysis.frontmatter)).map(([p]) => p).sort();
+  }
+
+  /**
+   * Take `temporal.accessCount` and `temporal.lastAccessed` out of every
+   * concept that carries them. While access is tracked, each note's values
+   * are merged into the bundle's access file first (the larger count, the
+   * later time) and that file is written before any note is changed; with
+   * tracking off they are not kept. Where the file cannot be read or was not
+   * written, the bundle's notes are skipped and keep their fields. A note
+   * that is being edited is skipped.
+   * Returns what was done with every concept, by path.
+   */
+  async removeAccessFields(): Promise<AccessCleanRow[]> {
+    // Each bundle answers for itself: its configuration file may set access tracking.
+    const keeps = new Map([...this.bundles.keys()].map((root) => [root, this.retrieval(root).values.accessTracking]));
+    const keep = (root: string | undefined) => (root === undefined ? false : (keeps.get(root) ?? false));
+    const any = [...keeps.values()].some(Boolean);
+    const rows: AccessCleanRow[] = [];
+    const todo: TFile[] = [];
+    for (const [path, state] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!state.analysis.isConcept) continue;
+      const fields = accessFields(state.analysis.frontmatter);
+      if (!fields) {
+        rows.push({ path, result: "unchanged" });
+        continue;
+      }
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) {
+        rows.push({ path, result: "skipped", detail: "the file is gone" });
+        continue;
+      }
+      if (await this.isBeingEdited(file)) {
+        rows.push({ path, result: "skipped", detail: "the note is open for editing; leave it and run the command again" });
+        continue;
+      }
+      const key = accessKey(state.analysis.frontmatter?.id);
+      if (keep(state.root) && key) this.access.fold(state.root, key, fields);
+      todo.push(file);
+    }
+    // On disk before the first note loses its fields.
+    if (any) await this.access.flush();
+    for (const file of todo) {
+      const state = this.files.get(file.path);
+      // Where the values are to be kept and the access file does not hold them, the note keeps its fields.
+      if (state && keep(state.root) && !this.access.saved(state.root)) {
+        const status = this.access.summary(state.root);
+        rows.push({ path: file.path, result: "skipped", detail: status.problem ?? `${status.file} could not be written, so the note's values would not be kept; the note is left as it is` });
+        continue;
+      }
+      let removed: { count?: number; last?: string } | undefined;
+      let ok: boolean;
+      try {
+        ok = await this.write(file, (text) => {
+          const out = stripAccessFields(text);
+          removed = out.removed;
+          return out.text;
+        }, { background: true });
+      } catch (err) {
+        rows.push({ path: file.path, result: "skipped", detail: (err as Error).message });
+        continue;
+      }
+      if (!ok) {
+        rows.push({ path: file.path, result: "skipped", detail: "the note could not be written without changing other values, or changed while it was being saved" });
+        continue;
+      }
+      // The note may have changed since it was read: what was actually removed is what is kept.
+      const key = accessKey(state?.analysis.frontmatter?.id);
+      if (keep(state?.root) && key && state && removed) this.access.fold(state.root, key, removed);
+      const what = [removed?.count === undefined ? "" : `accessCount ${removed.count}`, removed?.last === undefined ? "" : `lastAccessed ${removed.last}`].filter(Boolean).join(", ");
+      rows.push(removed ? { path: file.path, result: "removed", ...(what ? { detail: what } : {}), kept: keep(state?.root) } : { path: file.path, result: "unchanged" });
+      await this.analyzeFile(file, { quiet: true });
+    }
+    if (any) await this.access.flush();
+    this.debug("remove-access-fields", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length, kept: any });
+    this.rebuildIndexes();
+    return rows.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /** Concepts whose frontmatter carries an `embedding` block, by vault path; of one bundle when it is named. */
+  withEmbeddingBlocks(root?: string): string[] {
+    const has = (s: FileState) => s.analysis.isConcept && s.analysis.frontmatter?.embedding !== undefined && s.analysis.frontmatter.embedding !== null;
+    return [...this.files].filter(([, s]) => (root === undefined || s.root === root) && has(s)).map(([p]) => p).sort();
+  }
+
+  /**
+   * Take the `embedding` block out of every concept that carries one (of
+   * one bundle when it is named). Only that block goes: every other line
+   * of the note keeps its exact text. A note that is being edited is
+   * skipped. The vector store is not touched. Returns what was done with
+   * every concept, by path.
+   */
+  async removeEmbeddingBlocks(root?: string): Promise<BlockCleanRow[]> {
+    const rows: BlockCleanRow[] = [];
+    for (const [path, state] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!state.analysis.isConcept || (root !== undefined && state.root !== root)) continue;
+      const block = state.analysis.frontmatter?.embedding;
+      if (block === undefined || block === null) {
+        rows.push({ path, result: "unchanged" });
+        continue;
+      }
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) {
+        rows.push({ path, result: "skipped", detail: "the file is gone" });
+        continue;
+      }
+      if (await this.isBeingEdited(file)) {
+        rows.push({ path, result: "skipped", detail: "the note is open for editing; leave it and run the command again" });
+        continue;
+      }
+      // A block that was waiting to be written is not written after all.
+      this.pendingEmbeddings.delete(path);
+      let named: unknown;
+      let had = false;
+      let ok: boolean;
+      try {
+        ok = await this.write(file, (text) => {
+          const before = parseMarkdown(text).frontmatter.embedding as { model?: unknown } | null | undefined;
+          had = before !== undefined;
+          named = before?.model;
+          return updateFrontmatter(text, { embedding: undefined });
+        }, { background: true });
+      } catch (err) {
+        rows.push({ path, result: "skipped", detail: (err as Error).message });
+        continue;
+      }
+      if (!ok) {
+        rows.push({ path, result: "skipped", detail: "the note could not be written without changing other values, or changed while it was being saved" });
+        continue;
+      }
+      // The note may have changed since it was read: what was actually taken out is what is reported.
+      rows.push(had ? { path, result: "removed", ...(typeof named === "string" ? { detail: named } : {}) } : { path, result: "unchanged" });
+      await this.analyzeFile(file, { quiet: true });
+    }
+    this.debug("remove-embedding-blocks", { removed: rows.filter((r) => r.result === "removed").length, skipped: rows.filter((r) => r.result === "skipped").length });
+    this.rebuildIndexes();
+    return rows;
   }
 
   semantic(path: string): SemanticReport | undefined {
@@ -490,7 +1008,7 @@ export class MifManager extends Events {
         ...state.analysis.diagnostics,
         ...(this.bundleDiags.get(path) ?? []),
         ...(state.semantic?.diagnostics ?? []),
-        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds()) : []),
+        ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds(state.root), this.reinforcement(state.root, state.analysis.frontmatter.id)) : []),
       ],
       path,
       root: state.root,
@@ -531,7 +1049,7 @@ export class MifManager extends Events {
     const text = await this.app.vault.cachedRead(file);
     let analysis: Analysis;
     try {
-      analysis = analyze(text, { namespaces: this.bundles.get(root)?.namespaces });
+      analysis = analyze(text, { namespaces: this.bundles.get(root)?.namespaces, localLastAccessed: (id) => this.reinforcement(root, id).lastAccessed });
     } catch (err) {
       // One file must never stop the scan; surface the failure on that file.
       console.error(`MIF: analysis failed for ${file.path}`, err);
@@ -548,6 +1066,12 @@ export class MifManager extends Events {
 
     const concept = analysis.isConcept ? toBundleConcept(this.toBundlePath(root, file.path), text) : null;
     const state: FileState = { analysis, root, concept, legacy: legacySigns(file.path, text) };
+    // With scope "vault", an ontology this note is the first to declare is loaded before the note is checked against it.
+    const info = this.bundles.get(root);
+    const declares = (analysis.frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+    if (info?.ontologies?.scope === "vault" && analysis.isConcept && typeof declares === "string" && declares && !info.corpus.has(declares) && this.selectCorpus(info, [declares])) {
+      for (const [path, other] of this.files) if (other.root === root && path !== file.path) other.semantic = this.semanticFor(other, path);
+    }
     state.semantic = this.semanticFor(state, file.path);
     this.files.set(file.path, state);
     if (!opts.quiet) this.scheduleIndex();
@@ -574,6 +1098,7 @@ export class MifManager extends Events {
   rebuildIndexes(): void {
     window.clearTimeout(this.indexTimer);
     const started = performance.now();
+    this.followDeclared();
     const diags = new Map<string, Diagnostic[]>();
     const allFiles = this.app.vault.getFiles();
     for (const info of this.bundles.values()) {
@@ -1029,9 +1554,9 @@ export class MifManager extends Events {
     }, { background: true });
   }
 
-  /** The similarity thresholds from settings. */
-  similarity(): { duplicate: number; similar: number; mislink: number } {
-    const s = this.settings();
+  /** The similarity thresholds in force for a bundle. */
+  similarity(root: string | null | undefined): { duplicate: number; similar: number; mislink: number } {
+    const s = this.retrieval(root).values;
     return { duplicate: s.duplicateThreshold, similar: s.similarThreshold, mislink: s.mislinkThreshold };
   }
 
@@ -1183,6 +1708,8 @@ export class MifManager extends Events {
   }
 
   dispose(): void {
+    // Reads counted but not yet written go to the access file now.
+    void this.access.dispose();
     for (const t of this.stampTimers.values()) window.clearTimeout(t);
     this.stampTimers.clear();
     window.clearTimeout(this.indexTimer);

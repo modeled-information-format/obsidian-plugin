@@ -625,6 +625,7 @@ export class VaultWrites {
     const why = this.cli.unavailable() ?? (await this.cli.checkVersion());
     if (why) return { unavailable: `Ingest needs mif-cli: ${why}` };
     const r = await this.cli.ingestBundle(bundle, progress, { background: true });
+    if (r.problem) return { unavailable: `Nothing was ingested. ${[r.problem.title, r.problem.detail].filter(Boolean).join(": ")}` };
     this.record(author, "ingest", bundle || "(vault root)", `stored ${r.stored}, unchanged ${r.unchanged}, failed ${r.failed.length}`, `ingested ${r.stored} concept(s) into the vector store`);
     return { bundle, stored: r.stored, unchanged: r.unchanged, failed: r.failed.map((f) => ({ path: f.path, reason: [f.problem.title, f.problem.detail].filter(Boolean).join(": ") })) };
   }

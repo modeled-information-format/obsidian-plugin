@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-11-30T03:31:09Z
+modified: 2026-12-12T00:40:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -61,6 +61,16 @@ tree.
 - Path targets are written through `linkTarget` / `relativeTarget`, which
   percent-encode space, parentheses, angle brackets, and `%`;
   `resolveTarget` decodes them.
+- The settings that change what search, similarity, freshness, ingest, and
+  access tracking return, and which ontologies a bundle loads, are listed
+  once, in `RETRIEVAL_KEYS`
+  (`src/engine/retrieval-settings.ts`). A bundle's `.mif/config.yaml` may set
+  them under `obsidian_mif.retrieval`, and that wins over the device's
+  settings. Read them through `MifManager.retrieval(root)` (or
+  `thresholds(root)`, `similarity(root)`, `retrievalFor(path)`), never from
+  `settings()`. A new retrieval setting is a key in `MifSettings`, an entry in
+  `RETRIEVAL_KEYS`, and a row in the settings tab that shows when the file
+  holds it.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.
@@ -68,13 +78,71 @@ tree.
   It is gitignored; never edit it by hand.
 - The desktop-only mif-cli bridge (`src/cliBridge.ts`) needs mif-cli 0.13.0
   or later (`MIN_CLI_VERSION`) and parses its `search --format json`
-  matches. It ingests notes into the bundle's vector store and, after a
-  stored ingest the user started, writes an `EmbeddingReference` into the
-  concept's `embedding` block when `writeEmbeddingReference` is on
-  (`embeddingReference`, `MifManager.recordEmbedding`), deferred like the
-  stamp until the note is no longer being edited. A background ingest (the
-  `backgroundIngest` setting: `scheduleIngest` on create and modify,
-  `reconcile` at startup) updates the store only and never writes a note.
+  matches. It ingests notes into the bundle's vector store. With
+  `writeEmbeddingReference` on, an ingest the user started writes an
+  `EmbeddingReference` into the `embedding` block of every concept the
+  active index holds (`MifCli.completeBlocks`, `embeddingReference`,
+  `MifManager.recordEmbedding`), deferred like the stamp until the note is
+  no longer being edited; with it off no block is written. A background
+  ingest (the `backgroundIngest` setting: `scheduleIngest` on create and
+  modify, `reconcile` at startup) updates the store only and never writes a
+  note.
+- A bundle's vector indexes are listed in `.mif/index.json`
+  (`src/engine/index-registry.ts`): the active store and, per store, the
+  model that built it, versions, counts, and a digest of its ledger. The
+  registry is written only after an ingest, prune, verification, or
+  cut-over (`MifCli.updateRegistry`), never on a read or search. Every
+  query goes through `MifCli.queryStore`, which refuses when the index's
+  model differs from the binary's (`binaryModel`, learned from ingest
+  output or one probe per binary, cached in `.mif/local/`) or from the
+  `embeddingModel` setting. Every ingest goes through `ingestTarget`: a
+  store never holds vectors of two models, so an ingest with another model
+  goes to that model's own store and ledger beside the active one.
+- What holds at an instant is decided once, in `src/engine/validity.ts`
+  (`standingOf`, `currentVersion`, `foldHits`, `fillPage`,
+  `changesBetween`), over a `ValiditySource` that `MifManager.validitySource`
+  builds for the plugin and `validitySource` in `src/mcp/tools.ts` builds
+  for the MCP tools. The MCP search, the search dialog, find similar, the
+  dependents report, and `mif_vault_list_changes` all use it: a hit in a
+  superseded concept is folded into the concept that replaced it, and a
+  page asks the store for more than it shows (`MifCli.searchCurrent`,
+  `similarCurrent`). `MifCli.search`, `similar`, and `duplicatesOf` return
+  the store's own list, expired concepts included: duplicate checks and the
+  gap report depend on that.
+- Three additions to search are composed in `src/engine/retrieve.ts`
+  (context line, keyword index and ranking, rank fusion, relationship
+  expansion) and applied in two places only: `MifCli.ranked` and
+  `similarRanked` (context lines, keyword fusion) and
+  `MifManager.expand` (related concepts, after folding). The dialog, the
+  evaluation, and the MCP search all go through those. Each is a
+  retrieval setting that is off by default, and with all off `ranked`
+  returns `search`'s own array. `MifCli.search` and `similar` never apply
+  them.
+- Walking typed relationships is written once, in `src/engine/traverse.ts`:
+  `walkEdges` and `searchChains` serve `mif_vault_list_relationships`, and
+  with `neighbourhood` and `shortestChains` the two graph tools in
+  `src/mcp/graph.ts`. Those tools, and the `name` argument of search
+  (`src/engine/names.ts`, a matcher on names with no store and no model),
+  are registered only while `mcpGraphTools` is on. With it off, `tools/list`,
+  the server instructions, and the guide prompt must be exactly what they
+  are without them: nothing a graph tool needs may change another tool's
+  name, description, or schema outside that switch. Their descriptions list
+  the relationship types of the loaded ontologies
+  (`src/engine/relationship-text.ts`), and `McpService` sends
+  `tools/list_changed` when that text changes. Every bound is a named
+  constant beside `CHARACTER_LIMIT` in `src/mcp/tools.ts`.
+- The retrieval evaluation (`src/engine/evaluation.ts` scores,
+  `src/evaluation.ts` runs) puts a bundle's `.mif/eval/questions.yaml`
+  through `MifCli.searchCurrent`, the search users get, and saves each run
+  under `.mif/local/eval/`. It is deterministic, sends nothing anywhere,
+  and is not an MCP tool. A run can replace any setting in
+  `RETRIEVAL_KEYS` for itself: `SearchOptions.retrieval` carries the
+  overrides, and `MifCli.search` reads its settings once through
+  `MifManager.retrievalWith(root, overrides)`. A retrieval setting the
+  search path honours must be read from those values, never from
+  `retrieval(root)` directly, or a run cannot try it on and off.
+  `docs/reference/evaluation.md` defines every metric; change it with the
+  scoring.
 - Ingest must not race edits. Every mif-cli command against a store goes
   through `MifCli.run`, which runs one at a time per store (SQLite, no busy
   timeout). The ledger records the hash taken before mif-cli starts, never
@@ -82,7 +150,10 @@ tree.
   background ingest waits while an editor holds unsaved text
   (`MifManager.hasUnsavedText`), and one note never has two in flight.
 - mif-cli cannot list its store, so the bridge records each ingest in the
-  bundle's `.mif/ingest-ledger.json` (id, bundle path, `conceptHash`).
+  bundle's `.mif/ingest-ledger.json` (id, bundle path, `conceptHash`); a
+  second index has its own ledger. `docs/reference/content-hash.md`
+  specifies `conceptHash` and `ledgerDigest`, and a test computes both from
+  that page alone: change the page and the test with either function.
   Coverage, the stale counts, and the first-ingest duplicate warning read
   the ledger; similarity thresholds compare `cosine`, never the hybrid
   `score`.
@@ -95,9 +166,21 @@ consistent, and document any new interpretation in the user docs:
 - A concept without `temporal.decay` uses the `none` model: it is timeless
   until `ttl` or `validUntil` passes, then expired. The file explorer draws
   no freshness dot for timeless notes.
+- A concept is superseded at an instant when a concept that declares
+  `supersedes` to it is in force then, whether or not its own `validUntil`
+  was set. A concept that declares `supersedes` and states no `validFrom`
+  is taken to begin at `recordedAt`, or failing that `created`; one that
+  replaces nothing and states no `validFrom` has no beginning. Search and
+  `mif_vault_list_changes` rest on both (`src/engine/validity.ts`).
 - An entity type's traits resolve from every loaded ontology, the declared
-  chain's definitions first (`loadedTraits`). An undefined trait is info
-  while catalog ontologies remain undownloaded, and a warning after.
+  chain's definitions first (`loadedTraits`). "Loaded" is the bundle's
+  corpus, which the `ontologyScope` setting decides (`selectOntologies`):
+  with `all`, every cached ontology and the bundle's own files; with
+  `vault`, the bundle's files, the ontologies its concepts declare, the
+  default ontology, and what those extend. An ontology a concept declares is
+  never left out. An undefined trait is info while catalog ontologies remain
+  undownloaded, and a warning after; under `vault` the warning names a
+  left-out cached ontology that defines the trait.
 - A warning from this plugin is not evidence of a defect in the spec, the
   ontologies, or mif-rs. Before saying so, check the specification's text and
   whether those projects' own validators check the same thing, and quote the

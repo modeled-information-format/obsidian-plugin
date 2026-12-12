@@ -4,13 +4,13 @@
 // mcpWrites.ts.
 
 import type { App } from "obsidian";
-import type { MifCli } from "./cliBridge";
-import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type Decisions, type GapKind, type GapRow } from "./engine";
+import type { Hit, IndexStatus, MifCli } from "./cliBridge";
+import { buildProfile, chainSchema, checkClaims, ontologyScopeText, openingText, orderRelationshipTypes, relationshipTypesOf, relationshipTypesText, type RelationshipTypeInfo, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { ClaimsView, DependentView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, OntologyScopeView, RelatedView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -148,12 +148,19 @@ export class VaultMcpHost implements McpHost {
       freshness: f.state,
       ...(f.strength === undefined ? {} : { strength: f.strength }),
       ...(f.expiresAt ? { expires_at: f.expiresAt } : {}),
+      ...(f.validFrom ? { valid_from: f.validFrom } : {}),
+      ...(typeof f.validUntil === "string" ? { valid_until: f.validUntil } : {}),
+      ...(f.recordedAt ? { recorded_at: f.recordedAt } : {}),
       ...(trust ? { trust } : {}),
       ...(sourceType ? { source_type: sourceType } : {}),
       level: a.level,
       errors: a.diagnostics.filter((d) => d.severity === "error").length,
       warnings: a.diagnostics.filter((d) => d.severity === "warning").length,
     };
+  }
+
+  validity(path: string, asOf: Date): ConceptValidity | undefined {
+    return this.manager.get(path)?.isConcept ? this.manager.validityOf(path, asOf) : undefined;
   }
 
   private view(path: string, asOf: Date): ConceptView | undefined {
@@ -163,10 +170,12 @@ export class VaultMcpHost implements McpHost {
     if (!ref || !weighing || !a) return undefined;
     const fm = (a.frontmatter ?? {}) as Record<string, unknown>;
     const entity = fm.entity && typeof fm.entity === "object" ? (fm.entity as Record<string, unknown>) : undefined;
+    const access = this.manager.accessOf(path);
     return {
       ...ref,
       ...(str(fm.namespace) ? { namespace: str(fm.namespace) } : {}),
       ...(str(entity?.entity_type) ? { entity_type: str(entity?.entity_type) } : {}),
+      ...(access ? { local_access: { count: access.count, last: access.last } } : {}),
       weighing,
       frontmatter: structuredClone(fm),
       body: a.body ?? "",
@@ -298,8 +307,8 @@ export class VaultMcpHost implements McpHost {
     return out.sort((a, b) => a.urn.localeCompare(b.urn));
   }
 
-  thresholds() {
-    return this.manager.similarity();
+  thresholds(bundle: string) {
+    return this.manager.similarity(bundle);
   }
 
   private async cliProblem(): Promise<Unavailable | undefined> {
@@ -307,7 +316,7 @@ export class VaultMcpHost implements McpHost {
     return why ? { unavailable: `This needs mif-cli: ${why}` } : undefined;
   }
 
-  private hit(h: { id: string; path?: string; title?: string; cosine?: number; heading?: string; text?: string }): SearchHit {
+  private hit(h: Hit): SearchHit {
     const concept = h.path ? this.ref(h.path) : undefined;
     return {
       id: h.id,
@@ -316,7 +325,21 @@ export class VaultMcpHost implements McpHost {
       ...(h.cosine === undefined ? {} : { cosine: h.cosine }),
       ...(h.heading ? { heading: h.heading } : {}),
       ...(h.text ? { passage: h.text } : {}),
+      ...(h.context ? { context: h.context } : {}),
+      ...(h.fused === undefined ? {} : { fused: h.fused }),
+      ...(h.keywordRank === undefined ? {} : { keyword_rank: h.keywordRank }),
+      ...(h.keywordOnly ? { keyword_only: true } : {}),
     };
+  }
+
+  related(paths: Array<string | undefined>, offset: number, asOf: Date): RelatedView[][] {
+    const found = this.manager.expand(paths, asOf, { offset });
+    return paths.map((_, i) =>
+      (found?.[i] ?? []).flatMap((n) => {
+        const concept = this.ref(n.path);
+        return concept ? [{ concept, type: n.type, direction: n.direction, ...(n.text ? { text: n.text } : {}), ...(n.also !== undefined ? { also_result: n.also } : {}) }] : [];
+      }),
+    );
   }
 
   async similar(path: string, limit: number): Promise<SearchHit[] | Unavailable> {
@@ -324,7 +347,7 @@ export class VaultMcpHost implements McpHost {
     if (down) return down;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!file || !("extension" in file)) return { unavailable: `No note at ${path}.` };
-    const hits = await this.cli.similar(file as never, limit);
+    const hits = await this.cli.similarRanked(file as never, limit);
     if (!Array.isArray(hits)) return { unavailable: [hits.title, hits.detail].filter(Boolean).join(": ") };
     return hits.map((h) => this.hit(h));
   }
@@ -343,6 +366,53 @@ export class VaultMcpHost implements McpHost {
       never: at("never"),
       refused: this.cli.refusals(bundle).map((r) => ({ path: r.path, reason: [r.problem.title, r.problem.detail].filter(Boolean).join(": ") })),
       orphans: status.prunable.length,
+      index: this.indexView(status.index),
+    };
+  }
+
+  private indexView(s: IndexStatus): StoreIndexView {
+    return {
+      file: s.file,
+      recorded: s.recorded,
+      active: s.active,
+      indexes: s.indexes.map((i) => {
+        const r = i.record;
+        const p = r.previous;
+        return {
+          store: i.store,
+          active: i.active,
+          exists: i.exists,
+          ...(r.model ? { model: r.model } : {}),
+          ...(r.modelVersion ? { model_version: r.modelVersion } : {}),
+          ...(r.dimensions === undefined ? {} : { dimensions: r.dimensions }),
+          ...(r.normalized === undefined ? {} : { normalized: r.normalized }),
+          ...(r.pluginVersion ? { plugin_version: r.pluginVersion } : {}),
+          ...(r.cliVersion ? { cli_version: r.cliVersion } : {}),
+          ...(r.builtAt ? { built_at: r.builtAt } : {}),
+          ...(r.updatedAt ? { updated_at: r.updatedAt } : {}),
+          ...(r.documents === undefined ? {} : { documents: r.documents }),
+          ...(r.passages === undefined ? {} : { passages: r.passages }),
+          ...(r.digest ? { digest: r.digest } : {}),
+          ledger_entries: i.entries,
+          ...(p
+            ? {
+                previous: {
+                  ...(p.store ? { store: p.store } : {}),
+                  ...(p.documents === undefined ? {} : { documents: p.documents }),
+                  ...(p.passages === undefined ? {} : { passages: p.passages }),
+                  ...(p.digest ? { digest: p.digest } : {}),
+                  ...(p.builtAt ? { built_at: p.builtAt } : {}),
+                  ...(p.digest && r.digest ? { digest_matches: p.digest === r.digest } : {}),
+                },
+              }
+            : {}),
+        };
+      }),
+      ...(s.binary ? { cli_model: { model: s.binary.model, ...(s.binary.modelVersion ? { model_version: s.binary.modelVersion } : {}), dimensions: s.binary.dimensions } } : {}),
+      ...(s.expected ? { expected_model: s.expected } : {}),
+      ...(s.refusal ? { search_refused: s.refusal } : {}),
+      embedding_blocks: { written: s.blocks.writes, held: s.blocks.held, match: s.blocks.match, missing: s.blocks.missing, differs: s.blocks.differs, unjudged: s.blocks.unjudged, carried: s.blocks.carried },
+      notes: s.notes,
     };
   }
 
@@ -442,6 +512,77 @@ export class VaultMcpHost implements McpHost {
       if (id && UUID.test(id)) by.set(id, [...(by.get(id) ?? []), a.path]);
     }
     return [...by].filter(([, paths]) => paths.length > 1).map(([id, paths]) => ({ id: `urn:mif:${id}`, paths: paths.sort() })).sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  noteAccess(path: string): void {
+    this.manager.noteAccess(path);
+  }
+
+  accessStatus(bundles: string[]): AccessView {
+    const each = bundles.map((bundle) => {
+      const a = this.manager.accessStatus(bundle);
+      return { bundle, tracking: a.tracking, reinforces_freshness: a.reinforcesFreshness, file: a.file, concepts: a.concepts, ...(a.problem ? { problem: a.problem } : {}) };
+    });
+    // With no bundle to ask, this device's own settings answer.
+    const device = this.manager.retrieval(undefined).values;
+    return {
+      tracking: each.length ? each.some((b) => b.tracking) : device.accessTracking,
+      reinforces_freshness: each.length ? each.some((b) => b.reinforces_freshness) : device.accessReinforcesFreshness,
+      bundles: each,
+    };
+  }
+
+  retrievalSettings(bundles: string[]): RetrievalSettingsView[] {
+    return bundles.map((bundle) => {
+      const r = this.manager.retrieval(bundle);
+      const file = this.manager.configPath(bundle);
+      return { bundle, file, settings: { ...r.settings }, problems: r.problems.map((p) => `${file}${p.path}: ${p.message}`) };
+    });
+  }
+
+  graphTools(): boolean {
+    return this.settings().mcpGraphTools === true;
+  }
+
+  relationshipTypes(): RelationshipTypeInfo[] {
+    const roots = this.manager.bundleRoots();
+    const infos = roots.flatMap((root) => this.manager.bundleInfo(root) ?? []);
+    // A bundle's own declared types (.mif/config.yaml relationship_types); the core types are added by the engine.
+    const own = infos.flatMap((info) => [...info.registry.types.values()].filter((t) => !t.core).map((t): RelationshipTypeInfo => ({ type: t.token, ...(t.description ? { description: t.description } : {}), from: [], to: [], source: "bundle configuration" })));
+    return orderRelationshipTypes(relationshipTypesOf(infos.map((info) => info.corpus), own), this.vocabulary().relationship_types);
+  }
+
+  entityNames(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const a of this.manager.all()) {
+      const entity = a.isConcept ? a.frontmatter?.entity : undefined;
+      const name = entity && typeof entity === "object" ? str((entity as Record<string, unknown>).name) : undefined;
+      if (name) out.set(a.path, name);
+    }
+    return out;
+  }
+
+  opening(path: string, max: number): string | undefined {
+    const a = this.manager.get(path);
+    return a?.isConcept ? openingText(a.frontmatter ?? {}, a.body ?? "", max) || undefined : undefined;
+  }
+
+  ontologyScopes(bundles: string[]): OntologyScopeView[] {
+    return bundles.flatMap((bundle) => {
+      const status = this.manager.ontologyStatus(bundle);
+      if (!status) return [];
+      const { selection } = status;
+      return [{
+        bundle,
+        scope: status.scope,
+        scope_source: status.source,
+        loaded: selection.loaded.map((o) => ({ id: o.id, version: o.version, source: o.from, reasons: [...o.reasons] })),
+        left_out: selection.leftOut.length,
+        left_out_ids: [...selection.leftOut],
+        missing: [...selection.missing],
+        text: ontologyScopeText(selection, 40),
+      }];
+    });
   }
 
   /** The ontology catalog says where ontologies are published; learn it before serving, when the user allows downloads. */
@@ -707,24 +848,15 @@ export class VaultMcpHost implements McpHost {
   async search(request: SearchRequest): Promise<SearchHit[] | Unavailable> {
     const why = this.cli.unavailable() ?? (await this.cli.checkVersion());
     if (why) return { unavailable: `Semantic search needs mif-cli: ${why}` };
-    const hits = await this.cli.search(request.bundle, request.query, {
+    // The search the dialog and the evaluation use: the store's list, with what the bundle's retrieval settings add to it.
+    const hits = await this.cli.ranked(request.bundle, request.query, {
       limit: request.limit,
       semantic: request.semantic,
       ...(request.entityType ? { entityType: request.entityType } : {}),
       ...(request.folder ? { folder: request.folder } : {}),
     });
     if (!Array.isArray(hits)) return { unavailable: [hits.title, hits.detail].filter(Boolean).join(": ") };
-    return hits.map((h) => {
-      const concept = h.path ? this.ref(h.path) : undefined;
-      return {
-        id: h.id,
-        ...(concept ? { concept } : {}),
-        ...(h.title ? { title: h.title } : {}),
-        ...(h.cosine === undefined ? {} : { cosine: h.cosine }),
-        ...(h.heading ? { heading: h.heading } : {}),
-        ...(h.text ? { passage: h.text } : {}),
-      };
-    });
+    return hits.map((h) => this.hit(h));
   }
 }
 
@@ -767,7 +899,7 @@ export class SwitchMirror {
  */
 export class McpService {
   private endpoint?: McpEndpoint;
-  private running?: { port: number; writes: boolean };
+  private running?: { port: number; writes: boolean; graph: string };
   private queue: Promise<unknown> = Promise.resolve();
   /** The resources as last told to clients, to work out what changed since. */
   private told?: Map<string, string>;
@@ -812,6 +944,7 @@ export class McpService {
         this.endpoint.promptsChanged();
         this.log("mcp-tools-changed", { writes: s.mcpAllowWrites });
       }
+      this.graphChanged();
       return this.status;
     }
     const http = this.http();
@@ -829,7 +962,7 @@ export class McpService {
         version: this.version,
         onError: (error) => this.log("mcp-error", { message: error.message }),
       });
-      this.running = { port: s.mcpPort, writes: s.mcpAllowWrites };
+      this.running = { port: s.mcpPort, writes: s.mcpAllowWrites, graph: this.graphSignature() };
       this.told = this.host.signatures();
       this.log("mcp-started", { port: s.mcpPort });
       return (this.status = { state: "running", url: this.endpoint.url });
@@ -839,6 +972,26 @@ export class McpService {
       this.log("mcp-start-failed", { port: s.mcpPort, code });
       return (this.status = { state: "failed", reason });
     }
+  }
+
+  /**
+   * What the tool list says about the graph tools: whether they are offered, and the relationship types
+   * their descriptions name, which come from the loaded ontologies.
+   */
+  private graphSignature(): string {
+    return this.host.graphTools() ? `on\n${relationshipTypesText(this.host.relationshipTypes())}` : "off";
+  }
+
+  /** Tell listening clients the tool list changed when the graph tools were turned on or off, or the relationship types they describe changed. */
+  private graphChanged(): void {
+    if (!this.endpoint || !this.running) return;
+    const now = this.graphSignature();
+    if (now === this.running.graph) return;
+    const offered = (sig: string) => sig !== "off";
+    const toggled = offered(now) !== offered(this.running.graph);
+    this.running.graph = now;
+    this.endpoint.toolsChanged();
+    this.log("mcp-tools-changed", { graph: offered(now), ...(toggled ? {} : { relationshipTypes: true }) });
   }
 
   /**
@@ -864,6 +1017,8 @@ export class McpService {
     for (const uri of updated) this.endpoint.resourceUpdated(uri);
     if (listChanged) this.endpoint.resourcesChanged();
     if (updated.length || listChanged) this.log("mcp-resources-changed", { updated: updated.length, listChanged });
+    // The ontologies may have changed with the vault, and the graph tools' descriptions with them.
+    this.graphChanged();
   }
 
   async dispose(): Promise<void> {

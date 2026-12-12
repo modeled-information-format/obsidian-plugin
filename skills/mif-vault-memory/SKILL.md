@@ -34,6 +34,8 @@ Habits that waste the most, all seen in real sessions:
   the one or two concepts whose weighing you will quote (see the trust
   rule at the end of the next section).
 - `include_expired: true` by reflex. Use it for history questions only.
+  A search already shows a superseded version as a note under the concept
+  that replaced it, with its dates and what it said; you rarely need more.
 - `include_frontmatter`, and `include: [citations, provenance, entities]`,
   on every read. Ask for the one you need, on the concept you will cite.
 - `list_concepts` with no filter. It is a dump of the vault. Give
@@ -67,11 +69,46 @@ something you can already name.
 | "What is the most connected / least connected …?" | `list_concepts` with `relationship: {type, direction, min}` and `sort: "relationships"`; `max: 0` with `min: 0` finds orphans | 1 |
 | "How much do we have on …?" | `list_concepts` with a filter and `group_by` | 1 |
 | "Everything about <person, supplier, standard>" | `list_entities` `name_contains`, `include_references: true` → read what you need | 2 |
-| "What did we hold on <date>?" | the play above for the question, plus `as_of` | same |
+| "What did we hold on <date>?" | the play above for the question, plus `as_of`: search then returns the version valid on that date | same |
+| "What changed since <date>?" / "What is out of date in what I knew?" | `list_changes` `since` (and `until`, or a scope filter); read only the replacements that matter | 1 |
 | "Does X's source really say that?" / "Check the numbers in X" | `check_claims` X; `detail: "full"` only when the counts show a problem | 1 |
 | "A fact in X changed; what else repeats it?" | `list_dependents` X with the old line or lines | 1 |
 | "Which plain links could be typed?" | `get_status` `report: "links"`; type only the ones it lists as stated | 1 |
 | "What replaced X?" / "What did X replace?" | `list_relationships` X, `types: ["supersedes"]`, incoming for what replaced it, outgoing for what it replaced | 1 |
+
+### When the server offers the graph tools
+
+A vault's owner can turn on two more read tools, `expand_neighborhood` and
+`find_path`, and a `name` argument on `search_concepts`. They are there only
+if the tool list has them; when it does not, the plays above cover the same
+questions with `list_relationships`.
+
+| Question | Play | Calls |
+|---|---|---|
+| "What surrounds X?" / "Give me X with what it depends on" | `expand_neighborhood` X's id, `depth: 1`; `depth: 2` only if one hop does not hold the answer | 1 |
+| "How is A connected to B?" | `find_path` with both ids; `types` if the question names a kind | 1 |
+| You hold a name from memory, a code, or a misspelt title, and need its id | `search_concepts` `name`, small `limit` | 1 |
+
+- **Ids only.** Both tools refuse a title or a path. Every result of every
+  tool carries ids, so take the id from the result you already have. Call
+  `search_concepts` with `name` only when you have no result to take it from.
+- **A name match is a guess about spelling, not meaning.** Read `name_score`
+  and what matched. When the first two candidates score nearly the same, or
+  the match is through an entity the concept only refers to, check before
+  you use the id. For a topic, use `query`.
+- **Read `truncated` before you conclude.** A neighbourhood returns the
+  nearest concepts up to its bound and counts the rest in `omitted`. "X has
+  no link to Y" is not shown by a truncated answer: narrow with `types` or
+  `direction`, or ask `find_path`.
+- **`found: false` is an answer.** It means no path within `max_hops` under
+  the filters you gave. Say that, with the hops and filters; do not report
+  the two as unrelated without raising `max_hops` or dropping a filter once.
+- **A neighbourhood is a map, not the text.** It gives ids, titles, entity
+  types and standing for a few hundred tokens. Use it to choose the one or
+  two concepts to read; `include_text` only when a line each is enough to
+  answer.
+- **The tool descriptions define this vault's relationship types.** Read
+  them there; do not call anything to learn the vocabulary.
 
 Rules that keep the plays accurate:
 
@@ -91,6 +128,11 @@ Rules that keep the plays accurate:
 - **One hop out before "not found".** If search or a title filter finds
   only something near the subject, list its relationships. The answer is
   often a neighbour under another name.
+- **A "Superseded version" line is history.** Search puts a match in an
+  old version under the concept that replaced it. Answer from the result
+  itself; give the old value only as what it used to be, with its dates. A
+  result marked "matched through a version it replaced" did not match on
+  its own text: read it before you rely on it.
 - **When search is unavailable**, the vault is still usable:
   `list_concepts` with `title_contains` or a `namespace`, then the graph.
   Say that search was unavailable; do not answer from general knowledge

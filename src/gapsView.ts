@@ -252,8 +252,8 @@ export class GapsView extends ItemView {
       el.createEl("p", { cls: "mif-muted", text: why ?? "No MIF bundle." });
       return;
     }
-    const s = this.host.manager.similarity();
-    el.createEl("p", { cls: "mif-muted", text: `Compares every ingested concept of ${root || "the vault bundle"} with every other, one mif-cli run per concept. Thresholds (Settings → MIF): similar at ${s.similar} or above, mislink at ${s.mislink} or below.` });
+    const s = this.host.manager.similarity(root);
+    el.createEl("p", { cls: "mif-muted", text: `Compares every ingested concept of ${root || "the vault bundle"} with every other, one mif-cli run per concept. Thresholds (the bundle's .mif/config.yaml when it sets them, otherwise Settings → MIF): similar at ${s.similar} or above, mislink at ${s.mislink} or below.` });
     const run = el.createEl("button", { cls: "mod-cta", text: this.report ? "Compare again" : "Compare" });
     run.disabled = this.busy;
     run.onclick = () => void this.compare(root);
@@ -635,7 +635,7 @@ export class GapsView extends ItemView {
   private settle(kind: GapKind, rows: GapRow[]) {
     if (!this.report) return;
     const acted = new Set(rows.map(keyOf));
-    const s = this.host.manager.similarity();
+    const s = this.host.manager.similarity(this.root);
     const rest = this.report[kind].filter((r) => !acted.has(keyOf(r)));
     const back = rows.filter((r) => (kind === "unlinked" ? !this.acts.edges(r).length && r.cosine >= s.similar : this.acts.edges(r).length && r.cosine <= s.mislink));
     this.report[kind] = [...rest, ...back].sort((x, y) => (kind === "unlinked" ? y.cosine - x.cosine : x.cosine - y.cosine));

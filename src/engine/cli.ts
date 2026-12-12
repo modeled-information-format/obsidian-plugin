@@ -292,6 +292,8 @@ export function embeddingReference(info: EmbeddingInfo, id: string): Record<stri
 export interface StoreStats {
   count: number;
   dim?: number;
+  /** Passages the store holds, over all documents. */
+  passages?: number;
   /** Documents stored without passage text: no snippet or type filter until they are ingested again. */
   withoutText?: number;
 }
@@ -301,7 +303,8 @@ export function parseStats(stdout: string): StoreStats | undefined {
   const m = /count=(\d+)(?:\s+dim=(\d+))?/.exec(stdout);
   if (!m) return undefined;
   const t = /documents_without_text=(\d+)/.exec(stdout);
-  return { count: Number(m[1]), dim: m[2] ? Number(m[2]) : undefined, ...(t ? { withoutText: Number(t[1]) } : {}) };
+  const p = /(?:^|\s)passages=(\d+)/.exec(stdout);
+  return { count: Number(m[1]), dim: m[2] ? Number(m[2]) : undefined, ...(p ? { passages: Number(p[1]) } : {}), ...(t ? { withoutText: Number(t[1]) } : {}) };
 }
 
 /** An RFC 9457 problem document, as `--format json` writes errors. */

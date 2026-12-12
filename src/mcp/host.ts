@@ -2,6 +2,9 @@
 // Obsidian: the plugin supplies a host backed by MifManager and the mif-cli
 // bridge (src/mcpHost.ts), and tests supply one over the in-memory vault.
 
+import type { RelationshipTypeInfo } from "../engine/relationship-text";
+import type { ConceptValidity } from "../engine/validity";
+
 /** How much a recalled concept can be relied on. Returned with every concept. */
 export interface Weighing {
   /** fresh, ageing, stale, expired, not-yet-valid, or timeless (no decay model and no expiry). */
@@ -9,6 +12,10 @@ export interface Weighing {
   /** Decay strength from 0 to 1, when the concept has a decay model. */
   strength?: number;
   expires_at?: string;
+  /** temporal.validFrom, validUntil and recordedAt, where the concept states them. */
+  valid_from?: string;
+  valid_until?: string;
+  recorded_at?: string;
   /** provenance.trustLevel, when the concept records one. */
   trust?: string;
   /** provenance.sourceType, when the concept records one. */
@@ -36,6 +43,8 @@ export interface ConceptView extends ConceptRef {
   weighing: Weighing;
   frontmatter: Record<string, unknown>;
   body: string;
+  /** How often and how lately the concept was read on this device, when the vault tracks access. Kept outside the note; another device has its own. */
+  local_access?: { count: number; last: string };
   /**
    * Set when the reference was a title or code that several concepts carry and this is the only one
    * valid at the time asked about: the vault paths of the others, which are expired or not yet valid.
@@ -75,6 +84,53 @@ export interface StoreView {
   refused: Array<{ path: string; reason: string }>;
   /** Stored documents whose note is gone. */
   orphans: number;
+  /** What is recorded about the bundle's vector indexes; absent from a host that keeps no record. */
+  index?: StoreIndexView;
+}
+
+/** One vector index of a bundle, as its registry records it. A missing `model` means the model is not recorded. */
+export interface IndexView {
+  /** The store's file name in the bundle's `.mif` folder. */
+  store: string;
+  active: boolean;
+  /** The store file is there. */
+  exists: boolean;
+  model?: string;
+  model_version?: string;
+  dimensions?: number;
+  normalized?: boolean;
+  plugin_version?: string;
+  cli_version?: string;
+  built_at?: string;
+  updated_at?: string;
+  /** Documents and passages mif-cli counted at the last bundle ingest or verification. */
+  documents?: number;
+  passages?: number;
+  /** SHA-256 over the index's ledger: one sorted line per concept, its id and content hash. */
+  digest?: string;
+  /** Entries in the index's ledger now. */
+  ledger_entries: number;
+  /** What the index held before it was built again, or what the index it follows held. */
+  previous?: { store?: string; documents?: number; passages?: number; digest?: string; built_at?: string; digest_matches?: boolean };
+}
+
+export interface StoreIndexView {
+  /** Vault path of the registry file. */
+  file: string;
+  /** The registry file exists. Without it the store is used as it is and its model is not recorded. */
+  recorded: boolean;
+  active: string;
+  indexes: IndexView[];
+  /** The model the mif-cli in use embeds with, when this device knows it. */
+  cli_model?: { model: string; model_version?: string; dimensions: number };
+  /** The model name the settings expect, when they name one. */
+  expected_model?: string;
+  /** Why semantic search of the active index is refused now. */
+  search_refused?: string;
+  /** How the concepts the active index holds carry their `embedding` block. */
+  embedding_blocks: { written: boolean; held: number; match: number; missing: number; differs: number; unjudged: number; carried: number };
+  /** What to do about what is not as it should be. */
+  notes: string[];
 }
 
 export interface GapPairView {
@@ -198,6 +254,26 @@ export interface SearchHit {
   heading?: string;
   /** The matching passage's text. */
   passage?: string;
+  /** The concept's context line, when the bundle's contextLines setting is on. */
+  context?: string;
+  /** With the bundle's keywordFusion setting on: the reciprocal rank fusion value the hit was ranked by. */
+  fused?: number;
+  /** With keywordFusion on: the rank the keyword ranking gave the concept, from 1, when it ranked it. */
+  keyword_rank?: number;
+  /** Found by the keyword ranking alone: the vector store did not return it, so it has no cosine. */
+  keyword_only?: boolean;
+}
+
+/** A concept one typed relationship away from a search result. */
+export interface RelatedView {
+  concept: ConceptRef;
+  type: string;
+  /** outgoing: the result declares the relationship. incoming: this concept declares it to the result. */
+  direction: "outgoing" | "incoming";
+  /** Its summary, or the start of its text. Absent when it is itself a result of the page. */
+  text?: string;
+  /** Its number among the results, when it is one of them. */
+  also_result?: number;
 }
 
 export interface SearchRequest {
@@ -260,6 +336,52 @@ export interface TypedLinksView {
   unstated: number;
   /** The unstated links by pair of entity types, most links first, with the types on offer. */
   unstated_pairs: Array<{ from: string; to: string; count: number; options: string[] }>;
+}
+
+/**
+ * Access tracking on this device: whether reads are counted, whether they count towards freshness, and where each
+ * bundle keeps them. A bundle's configuration file may set either, so each bundle says for itself; the two at the
+ * top are true when they hold for any of the bundles.
+ */
+export interface AccessView {
+  tracking: boolean;
+  reinforces_freshness: boolean;
+  bundles: Array<{ bundle: string; tracking: boolean; reinforces_freshness: boolean; file: string; concepts: number; problem?: string }>;
+}
+
+/**
+ * The settings that change what search, similarity, freshness, ingest and access tracking return, as one bundle has
+ * them. `source` says where a value comes from: "vault" is the bundle's configuration file, which every device
+ * reading the vault shares; "device" is this device's own settings; "default" is the built-in value.
+ */
+export interface RetrievalSettingsView {
+  bundle: string;
+  /** Vault path of the bundle's configuration file, whether or not it exists. */
+  file: string;
+  settings: Record<string, { value: number | boolean | string; source: "vault" | "device" | "default" }>;
+  /** What is wrong with the retrieval settings in the file; a setting named here takes this device's value. */
+  problems: string[];
+}
+
+/**
+ * Which ontologies one bundle has loaded. With scope "all" that is every ontology in this device's download cache
+ * and the bundle's own files; with "vault" only the bundle's files, the ontologies its concepts declare, the
+ * default ontology, and what those extend.
+ */
+export interface OntologyScopeView {
+  bundle: string;
+  scope: "all" | "vault";
+  /** Where the scope setting comes from: the bundle's configuration file, this device's settings, or the built-in default. */
+  scope_source: "vault" | "device" | "default";
+  /** Each ontology loaded: "bundle" is a file in the bundle's .mif/ontologies, "cache" this device's download cache. */
+  loaded: Array<{ id: string; version: string; source: "bundle" | "cache"; reasons: string[] }>;
+  /** How many cached ontologies the scope left out of this bundle, and which. */
+  left_out: number;
+  left_out_ids: string[];
+  /** Ontologies that are declared, the default, or extended, and are neither a bundle file nor cached. */
+  missing: string[];
+  /** The same in words. */
+  text: string;
 }
 
 /** Why a request could not be served, in words an agent can act on. */
@@ -373,7 +495,16 @@ export interface McpHost {
   edges(path: string): EdgeView[];
   /** A concept's weighing, for the far end of an edge or a search hit. */
   weigh(path: string, asOf: Date): Weighing | undefined;
+  /** A concept's validity at an instant: its state, the dates it states, when it began and when it ends. */
+  validity(path: string, asOf: Date): ConceptValidity | undefined;
   search(request: SearchRequest): Promise<SearchHit[] | Unavailable>;
+  /**
+   * For the results of one page, by vault path and in order (undefined for one not in the vault), the concepts
+   * one typed relationship away that hold at `asOf`, with their text: one list per result. Every list is empty
+   * unless the result's bundle has its relationshipExpansion setting on. `offset` is how many results came
+   * before the page.
+   */
+  related(paths: Array<string | undefined>, offset: number, asOf: Date): RelatedView[][];
   /** Every concept in the vault, sorted by path. */
   concepts(): ConceptSummary[];
   /** Entity records and referenced entities of every bundle, sorted by urn. */
@@ -398,6 +529,33 @@ export interface McpHost {
   typedLinks(bundle: string): TypedLinksView | Unavailable;
   /** Ids carried by more than one note, with the vault paths of each. */
   duplicateIds(): Array<{ id: string; paths: string[] }>;
+  /**
+   * A client read the concept at a vault path in full. Counted, at most hourly per concept, in the
+   * bundle's device-local access file while the vault tracks access; otherwise nothing happens. Never
+   * writes a note. A search hit or a line in a listing is not a read.
+   */
+  noteAccess(path: string): void;
+  /** How access tracking stands for these bundles. */
+  accessStatus(bundles: string[]): AccessView;
+  /** The retrieval settings in force for each of these bundles, and where each value comes from. */
+  retrievalSettings(bundles: string[]): RetrievalSettingsView[];
+  /**
+   * Whether the vault offers the graph traversal tools (a bounded neighbourhood, the shortest paths between two
+   * concepts) and finding a concept's id by a roughly right name. Off unless the user turned it on.
+   */
+  graphTools(): boolean;
+  /**
+   * The relationship types the vault can use, for a tool description: those its bundles' loaded ontologies and
+   * configuration declare, each with its meaning and the entity types it joins where stated, then the MIF core
+   * types none of them describes. The types concepts use come first; each group is by name.
+   */
+  relationshipTypes(): RelationshipTypeInfo[];
+  /** The name each concept gives its own entity (`entity.name`), by vault path. */
+  entityNames(): Map<string, string>;
+  /** What stands for the concept at a vault path beside another result: its summary, or the start of its text, at most `max` characters. */
+  opening(path: string, max: number): string | undefined;
+  /** Which ontologies each of these bundles has loaded, under which scope, and how many cached ones were left out. */
+  ontologyScopes(bundles: string[]): OntologyScopeView[];
 
   // --- writes (plan, Phase 2). Offered only while the vault's "Allow writes" setting is on. ---
   // Every write: is refused while its note is open with unsaved edits or is the active editor;
@@ -442,6 +600,6 @@ export interface McpHost {
   ingest(bundle: string, author: Author, progress?: (done: number, total: number) => void): Promise<IngestView | Unavailable>;
   /** Concepts an agent wrote or edited that nobody has reviewed since: trustLevel uncertain, and either sourceType agent_inferred or sourceRef "mcp:mif-vault". */
   reviewQueue(): ConceptRef[];
-  /** The vault's cosine thresholds for duplicates, relationship gaps and mislinks. */
-  thresholds(): { duplicate: number; similar: number; mislink: number };
+  /** A bundle's cosine thresholds for duplicates, relationship gaps and mislinks. */
+  thresholds(bundle: string): { duplicate: number; similar: number; mislink: number };
 }

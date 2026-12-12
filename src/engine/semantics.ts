@@ -33,6 +33,12 @@ export interface SemanticContext {
   downloadable: Set<string>;
   /** Ontology assumed when a concept names none (for namespace hints only). */
   defaultOntology?: string;
+  /**
+   * Set when the bundle loads only the ontologies its vault uses: the cached
+   * ontologies that were left out. A trait one of them defines is not
+   * resolved, and the diagnostic says which one has it.
+   */
+  leftOut?: Corpus;
 }
 
 export interface SemanticReport {
@@ -149,10 +155,18 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
       if (missing.length) out.push(warn("entity-fields", `'${entityType}' requires ${missing.join(", ")} in \`entity\`.`, ["entity"]));
       const composed = composeTraits(def, loadedTraits(chain, ctx.corpus));
       for (const t of composed.unresolved) {
+        // Loading only the ontologies the vault uses can leave out the one that defines the trait: name it.
+        const holder = ctx.leftOut ? [...ctx.leftOut.keys()].sort().find((id) => Object.prototype.hasOwnProperty.call(ctx.leftOut!.get(id)!.traits, t)) : undefined;
+        if (holder) {
+          out.push(warn("trait-unresolved", `'${entityType}' uses trait '${t}', which no ontology loaded for this bundle defines. This bundle loads only the ontologies its vault uses (ontology scope "vault"), and the cached ontology '${holder}' that defines the trait is not one of them: copy it into .mif/ontologies, have an ontology the vault uses extend it, or set the scope to "all".`, ["entity", "entity_type"]));
+          continue;
+        }
+        const scoped = ctx.leftOut ? ' for this bundle (ontology scope "vault": only the ontologies the vault uses are loaded)' : "";
         // While catalog ontologies remain undownloaded, the trait may be defined by one of them.
-        out.push(ctx.downloadable.size
-          ? info("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines; it may be in one not downloaded yet (MIF: Download all ontologies from the spec catalog).`, ["entity", "entity_type"])
-          : warn("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines.`, ["entity", "entity_type"]));
+        const undownloaded = ctx.leftOut ? [...ctx.downloadable].some((id) => !ctx.leftOut!.has(id)) : ctx.downloadable.size > 0;
+        out.push(undownloaded
+          ? info("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines${scoped}; it may be in one not downloaded yet (MIF: Download all ontologies from the spec catalog).`, ["entity", "entity_type"])
+          : warn("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines${scoped}.`, ["entity", "entity_type"]));
       }
       for (const c of composed.cycles) out.push(warn("trait-cycle", `Trait cycle: ${c}.`, ["entity", "entity_type"]));
       for (const c of composed.conflicts) {

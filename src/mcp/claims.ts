@@ -7,8 +7,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CLAIM_PROBLEM_TEXT } from "../engine/claims";
+import { isHistory as historyAt } from "../engine/validity";
 import type { ClaimProblemView, ConceptRef, DependentView, McpHost } from "./host";
-import { asOf, cautious, conceptArg, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, withLinks, type ToolResult } from "./tools";
+import { asOf, cautious, conceptArg, detail, fail, finish, fit, page, parseAsOf, READ_ONLY, refLine, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, validitySource, withLinks, type ToolResult } from "./tools";
 
 export const CLAIM_KINDS = ["figure", "date", "citation-not-linked", "citation-not-listed"] as const;
 
@@ -223,15 +224,8 @@ const ref = (c: ConceptRef): ConceptRef => ({ ...(c.id ? { id: c.id } : {}), pat
 /** Dependent lines without those in concepts that are history: expired, not yet valid, or superseded by another concept. */
 export function currentDependents(host: McpHost, all: DependentView[], at: Date, includeExpired = false): { kept: DependentView[]; excluded: number } {
   if (includeExpired) return { kept: all, excluded: 0 };
-  const history = new Map<string, boolean>();
-  const isHistory = (path: string) => {
-    let h = history.get(path);
-    if (h === undefined) {
-      h = hidden(host.weigh(path, at)) || host.edges(path).some((e) => e.type === "supersedes" && e.direction === "incoming" && !!e.concept && !hidden(host.weigh(e.concept.path, at)));
-      history.set(path, h);
-    }
-    return h;
-  };
+  const source = validitySource(host, at);
+  const isHistory = (path: string) => historyAt(path, source);
   const kept = all.filter((d) => !isHistory(d.concept.path));
   return { kept, excluded: all.length - kept.length };
 }

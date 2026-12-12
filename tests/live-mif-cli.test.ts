@@ -90,4 +90,107 @@ describe.skipIf(!BIN)("mif-cli bridge, live", () => {
     const r = await cli.gaps("");
     expect(r).toMatchObject({ compared: 3 });
   }, 120_000);
+
+  it("names its model when asked through a throwaway store, and the index it built records the same", async () => {
+    // A bundle of its own, whose `.mif` folder is read and written on disk.
+    const own = join(dir, "own");
+    mkdirSync(join(own, ".mif"), { recursive: true });
+    for (const f of ["cited.md", "uncited.md"]) writeFileSync(join(own, f), files[f]!);
+    const v = memoryApp({ "cited.md": files["cited.md"]!, "uncited.md": files["uncited.md"]! });
+    Object.assign(v.app.vault.adapter, {
+      getFullPath: (p: string) => join(own, p),
+      exists: async (p: string) => existsSync(join(own, p)),
+      read: async (p: string) => readFileSync(join(own, p), "utf8"),
+      write: async (p: string, d: string) => writeFileSync(join(own, p), d),
+      mkdir: async (p: string) => void mkdirSync(join(own, p), { recursive: true }),
+      remove: async (p: string) => rmSync(join(own, p), { force: true }),
+    });
+    const settings = { ...DEFAULT_SETTINGS, mifCliPath: BIN, writeEmbeddingReference: false };
+    const manager = new MifManager(v.app as never, () => settings);
+    await manager.loadBundles();
+    await manager.scanAll();
+    manager.rebuildIndexes();
+    const cli = new MifCli(v.app as never, manager, () => settings, execFile as never);
+    cli.pluginVersion = "0.0.0-test";
+
+    const asked = await cli.binaryModel("");
+    expect(asked).toMatchObject({ dimensions: 384, normalized: true });
+    expect(asked!.model).toMatch(/MiniLM/);
+    expect(asked!.modelVersion).toMatch(/^[0-9a-f]{40}$/);
+    // The probe left nothing but what it learned.
+    expect(existsSync(join(own, ".mif/local/model-probe.md"))).toBe(false);
+    expect(existsSync(join(own, ".mif/local/model-probe.db"))).toBe(false);
+    expect(existsSync(join(own, ".mif/local/binary-model.json"))).toBe(true);
+    expect(existsSync(join(own, ".mif/vectors.db"))).toBe(false);
+
+    expect(await cli.ingestBundle("")).toMatchObject({ stored: 2, store: "vectors.db", active: true });
+    const registry = JSON.parse(readFileSync(join(own, ".mif/index.json"), "utf8")) as { active: string; indexes: Record<string, Record<string, unknown>> };
+    expect(registry.active).toBe("vectors.db");
+    expect(registry.indexes["vectors.db"]).toMatchObject({ model: asked!.model, modelVersion: asked!.modelVersion, dimensions: 384, documents: 2, pluginVersion: "0.0.0-test" });
+    expect(registry.indexes["vectors.db"]!.passages).toBeGreaterThan(0);
+
+    // A search changes neither the store nor the registry.
+    const before = [readFileSync(join(own, ".mif/vectors.db")), readFileSync(join(own, ".mif/index.json"), "utf8")] as const;
+    expect(await cli.search("", "rotation")).toBeInstanceOf(Array);
+    expect(readFileSync(join(own, ".mif/vectors.db")).equals(before[0])).toBe(true);
+    expect(readFileSync(join(own, ".mif/index.json"), "utf8")).toBe(before[1]);
+
+    const verified = await cli.verify("");
+    expect(verified).toMatchObject({ documents: 2, concepts: 2, ledger: 2, current: 2, model: asked, binary: asked });
+
+    // An index that records another model is not queried.
+    registry.indexes["vectors.db"]!.model = "example/other-model";
+    writeFileSync(join(own, ".mif/index.json"), JSON.stringify(registry));
+    expect(await cli.search("", "rotation")).toMatchObject({ title: "The index was built with a different embedding model" });
+  }, 300_000);
+
+  it("fuses its ranking with the plugin's keyword ranking, which reads what the store's text does not hold", async () => {
+    // A bundle of its own of invented notes. One word is in a tag only, another in a relationship's title only.
+    const own = join(dir, "fusion");
+    mkdirSync(join(own, ".mif"), { recursive: true });
+    const note = (n: number, title: string, body: string, extra: string[] = []) =>
+      ["---", `id: f0000000-0000-4000-8000-00000000000${n}`, "type: semantic", "created: 2026-01-01T00:00:00Z", `title: ${title}`, ...extra, "---", `# ${title}`, "", body, ""].join("\n");
+    const notes: Record<string, string> = {
+      "press.md": note(1, "Brindlewick press", "Stamps widget casings on two shifts."),
+      "die-change.md": note(2, "Die change", "Isolate power, then swap it.", ["relationships:", "  - type: uses", "    target: press.md"]),
+      "canteen.md": note(3, "Canteen menu", "Soup on Mondays.", ["tags:", "  - zimtag"]),
+      "rota.md": note(4, "Shift rota", "Two shifts run. Lunch at noon."),
+      "line.md": note(5, "Stamping line", "Three machines in a row feed one conveyor."),
+    };
+    for (const [f, t] of Object.entries(notes)) writeFileSync(join(own, f), t);
+    const v = memoryApp(notes);
+    Object.assign(v.app.vault.adapter, {
+      getFullPath: (p: string) => join(own, p),
+      exists: async (p: string) => existsSync(join(own, p)),
+      read: async (p: string) => readFileSync(join(own, p), "utf8"),
+      write: async (p: string, d: string) => writeFileSync(join(own, p), d),
+      mkdir: async (p: string) => void mkdirSync(join(own, p), { recursive: true }),
+      remove: async (p: string) => rmSync(join(own, p), { force: true }),
+    });
+    const settings = { ...DEFAULT_SETTINGS, mifCliPath: BIN, writeEmbeddingReference: false };
+    const manager = new MifManager(v.app as never, () => settings);
+    await manager.loadBundles();
+    await manager.scanAll();
+    manager.rebuildIndexes();
+    const cli = new MifCli(v.app as never, manager, () => settings, execFile as never);
+    expect(await cli.ingestBundle("")).toMatchObject({ stored: 5 });
+
+    type Row = { path?: string; cosine?: number; keywordRank?: number; keywordOnly?: boolean; context?: string; fused?: number };
+    const on = { keywordFusion: true, contextLines: true };
+    // Off: the store's own list, and the same list again.
+    const plain = (await cli.ranked("", "zimtag", { limit: 5 })) as Row[];
+    expect(plain).toEqual(await cli.search("", "zimtag", { limit: 5 }));
+    expect(plain.every((h) => h.fused === undefined && h.context === undefined)).toBe(true);
+    // On: only the keyword ranking knows the tag, so the tagged note is ranked by both lists and comes first.
+    const tagged = (await cli.ranked("", "zimtag", { limit: 5, retrieval: on })) as Row[];
+    expect(tagged[0]).toMatchObject({ path: "canteen.md", keywordRank: 1, context: "[semantic] Canteen menu | tags zimtag" });
+    expect(tagged[0]!.cosine).toBeTypeOf("number");
+    expect(tagged.filter((h) => h.keywordRank !== undefined)).toHaveLength(1);
+    // The procedure's own text never names the press; its context line does, through the relationship.
+    const uses = (await cli.ranked("", "uses Brindlewick", { limit: 5, retrieval: on })) as Row[];
+    expect(uses.find((h) => h.path === "die-change.md")).toMatchObject({ context: "[semantic] Die change | uses → Brindlewick press" });
+    expect(uses.find((h) => h.path === "die-change.md")!.keywordRank).toBeLessThanOrEqual(2);
+    expect(uses.find((h) => h.path === "rota.md")!.keywordRank).toBeUndefined();
+    expect(uses.every((h) => !h.keywordOnly)).toBe(true);
+  }, 300_000);
 });

@@ -10,7 +10,7 @@
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import * as z from "zod/v4";
-import type { ConceptSummary, EdgeView, McpHost, Weighing } from "./host";
+import type { AccessView, ConceptSummary, EdgeView, McpHost, StoreIndexView, Weighing } from "./host";
 import { asOf, cautious, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, resolveOrFail, responseFormat, suggest, TOOL_NAMES, unknownValue, weighingLine, weighingSchema, withLinks, type ToolResult } from "./tools";
 
 const tally = (values: Array<string | undefined>): Record<string, number> => {
@@ -22,6 +22,43 @@ const tallyLine = (t: Record<string, number>, top = 20) => {
   const all = Object.entries(t);
   return all.slice(0, top).map(([k, n]) => `${k} ${n}`).join(", ") + (all.length > top ? `, and ${all.length - top} more` : "") || "none";
 };
+/** How access tracking stands, in words. Bundles say so one by one only when they differ, since a bundle's configuration file may set it. */
+function accessText(access: AccessView): string {
+  const where = (b: AccessView["bundles"][number]) => b.problem ?? `${b.concepts} concept(s) have access data in ${b.file}`;
+  const same = access.bundles.every((b) => b.tracking === access.tracking && b.reinforces_freshness === access.reinforces_freshness);
+  const counted = `reading a concept with ${TOOL_NAMES[1]} or as a resource is counted, at most hourly per concept, in a local file beside the bundle; no note is written`;
+  if (same) {
+    return `Access tracking is ${access.tracking ? "on" : "off"} on this device${access.tracking ? `: ${counted}` : ": reading a concept records nothing"}. ${access.reinforces_freshness ? "A recorded read counts towards a concept's freshness, as temporal.lastAccessed in a note does." : "Recorded reads do not count towards freshness."}\n${access.bundles.map((b) => `  - bundle "${b.bundle}": ${where(b)}`).join("\n")}`;
+  }
+  return `Access tracking differs between bundles. Where it is on, ${counted}. Where a recorded read counts towards freshness, it does so as temporal.lastAccessed in a note does.\n${access.bundles
+    .map((b) => `  - bundle "${b.bundle}": tracking ${b.tracking ? "on" : "off"}, recorded reads ${b.reinforces_freshness ? "count" : "do not count"} towards freshness; ${where(b)}`)
+    .join("\n")}`;
+}
+
+/** A bundle's vector indexes in words: the model of each, what it held, the embedding blocks, and what to do. */
+function indexText(index: StoreIndexView): string {
+  const model = (i: StoreIndexView["indexes"][number]) => (i.model ? `${i.model}${i.model_version ? ` (version ${i.model_version.slice(0, 12)})` : ""}, ${i.dimensions ?? "?"} dimensions` : "not recorded");
+  const lines = index.indexes.map((i) =>
+    [
+      `Index ${i.store}${i.active ? " (active)" : ""}${i.exists ? "" : " (store file missing)"}: embedding model ${model(i)}`,
+      i.documents === undefined ? "" : `${i.documents} document(s)${i.passages === undefined ? "" : `, ${i.passages} passage(s)`} when last counted`,
+      `${i.ledger_entries} in its ledger`,
+      i.built_at ? `built ${i.built_at}` : "",
+      i.plugin_version || i.cli_version ? `plugin ${i.plugin_version ?? "?"}, mif-cli ${i.cli_version ?? "?"}` : "",
+      i.digest ? `digest ${i.digest}` : "",
+      i.previous?.digest_matches === undefined ? "" : i.previous.digest_matches ? `digest matches ${i.previous.store ?? "the index before it was built again"}` : `digest differs from ${i.previous.store ?? "the index before it was built again"}`,
+    ]
+      .filter(Boolean)
+      .join("; "),
+  );
+  if (!index.recorded) lines.push(`No index registry yet (${index.file}): it is written at the next ingest.`);
+  if (index.cli_model) lines.push(`The mif-cli in use embeds with ${index.cli_model.model}, ${index.cli_model.dimensions} dimensions.`);
+  if (index.expected_model) lines.push(`The settings expect the model ${index.expected_model}.`);
+  const b = index.embedding_blocks;
+  if (b.held) lines.push(b.written ? `Embedding block in notes, of ${b.held} concept(s) the active index holds: ${b.match} match it, ${b.missing} have none, ${b.differs} name another model${b.unjudged ? `, ${b.unjudged} cannot be compared` : ""}.` : `Embedding blocks are not written into notes; ${b.carried} concept(s) carry one.`);
+  return [...lines, ...index.notes].join("\n");
+}
+
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.indexOf("/")) : "(vault root)");
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -280,13 +317,14 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       title: "Get the state of the vault's graph and vector store",
       description:
         "Report on this vault's MIF memory as a whole. report \"graph\": how many concepts, relationships and entities there are, by type, " +
-        "how many concepts have no typed relationship, how many relationship targets do not resolve, and how fresh and trusted the concepts are. " +
-        "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused. " +
+        "how many concepts have no typed relationship, how many relationship targets do not resolve, how fresh and trusted the concepts are, which ontologies each bundle has loaded (every cached one, or only those the vault uses, each with where it came from, and how many cached ones were left out), and whether this device tracks access and where it keeps that. " +
+        "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused; and which embedding model each vector index was built with, what it held when last counted, its digest, and whether search is refused because the model differs. " +
+        "report \"settings\": the settings that change what search, similarity, freshness, ingest and access tracking return, per bundle, each with its value and whether it comes from the bundle's own configuration file (shared by every device that reads the vault), this device's settings, or the built-in default. Two devices give the same answers from one vault when those settings come from the file. " +
         "report \"links\": the generic relates-to links against the typed relationships the ontology offers: which of them the linking document itself states as a typed relationship (safe to type, each listed with the sentence that states it), and how many merely have a type on offer for their pair of entity types (a person must judge those; a type existing is not a statement). " +
         "report \"gaps\": pairs of similar concepts with no typed relationship, and typed relationships whose two ends are unalike; it compares every concept of a bundle, so pass scope to report on one kind of concept (an entity type, a namespace, a folder). It reports progress, and a client that declares the Tasks extension gets it as a task to poll. " +
         `Use it to judge how far to rely on the vault before answering from it, and as evidence when you report on its health. List concepts behind a number with ${TOOL_NAMES[3]}.`,
       inputSchema: z.object({
-        report: z.enum(["graph", "store", "links", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "links" for relates-to links a document states as typed and those a type is only on offer for, "gaps" for missing and doubtful relationships (slow).'),
+        report: z.enum(["graph", "store", "settings", "links", "gaps"]).default("graph").describe('"graph" for counts and health, "store" for vector store coverage, "settings" for the retrieval settings in force and where each comes from, "links" for relates-to links a document states as typed and those a type is only on offer for, "gaps" for missing and doubtful relationships (slow).'),
         bundle: z.string().optional().describe('Only this bundle root; omit for every bundle. "" is the vault root. "gaps" needs one bundle when the vault has several.').meta(suggest(vocab.bundles)),
         scope: z
           .object({
@@ -320,10 +358,39 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             trust: z.record(z.string(), z.number()),
             entities: z.number(),
             ontologies: z.array(z.object({ id: z.string(), version: z.string(), uri: z.string(), published_at: z.string().optional(), address: z.enum(["declared", "catalog", "local"]), address_note: z.string().optional() })),
+            /** Per bundle: which ontologies it loads (scope "all": every cached one; "vault": only those it uses), each with where it came from, and the cached ones left out. */
+            ontology_scope: z.array(
+              z.object({
+                bundle: z.string(),
+                scope: z.enum(["all", "vault"]),
+                scope_source: z.enum(["vault", "device", "default"]),
+                loaded: z.array(z.object({ id: z.string(), version: z.string(), source: z.enum(["bundle", "cache"]), reasons: z.array(z.string()) })),
+                left_out: z.number(),
+                left_out_ids: z.array(z.string()),
+                missing: z.array(z.string()),
+              }),
+            ),
             duplicate_ids: z.array(z.object({ id: z.string(), paths: z.array(z.string()) })),
             /** Concepts an MCP client wrote or edited that the user has not reviewed since. */
             awaiting_review: z.number(),
+            /** Access tracking on this device: reads are counted in each bundle's local file, never in a note. */
+            access: z.object({
+              tracking: z.boolean(),
+              reinforces_freshness: z.boolean(),
+              bundles: z.array(z.object({ bundle: z.string(), tracking: z.boolean(), reinforces_freshness: z.boolean(), file: z.string(), concepts: z.number(), problem: z.string().optional() })),
+            }),
           })
+          .optional(),
+        /** Per bundle: each retrieval setting in force, and whether it comes from the bundle's configuration file ("vault"), this device's settings ("device"), or is the built-in value ("default"). */
+        settings: z
+          .array(
+            z.object({
+              bundle: z.string(),
+              file: z.string(),
+              settings: z.record(z.string(), z.object({ value: z.union([z.number(), z.boolean(), z.string()]), source: z.enum(["vault", "device", "default"]) })),
+              problems: z.array(z.string()),
+            }),
+          )
           .optional(),
         stores: z
           .array(
@@ -337,6 +404,41 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
               changed: z.array(z.string()),
               never: z.array(z.string()),
               refused: z.array(z.object({ path: z.string(), reason: z.string() })),
+              /** The bundle's vector indexes as recorded in its .mif/index.json: model, versions, counts, digest, and whether search is refused. */
+              index: z
+                .object({
+                  file: z.string(),
+                  recorded: z.boolean(),
+                  active: z.string(),
+                  indexes: z.array(
+                    z.object({
+                      store: z.string(),
+                      active: z.boolean(),
+                      exists: z.boolean(),
+                      model: z.string().optional(),
+                      model_version: z.string().optional(),
+                      dimensions: z.number().optional(),
+                      normalized: z.boolean().optional(),
+                      plugin_version: z.string().optional(),
+                      cli_version: z.string().optional(),
+                      built_at: z.string().optional(),
+                      updated_at: z.string().optional(),
+                      documents: z.number().optional(),
+                      passages: z.number().optional(),
+                      digest: z.string().optional(),
+                      ledger_entries: z.number(),
+                      previous: z
+                        .object({ store: z.string().optional(), documents: z.number().optional(), passages: z.number().optional(), digest: z.string().optional(), built_at: z.string().optional(), digest_matches: z.boolean().optional() })
+                        .optional(),
+                    }),
+                  ),
+                  cli_model: z.object({ model: z.string(), model_version: z.string().optional(), dimensions: z.number() }).optional(),
+                  expected_model: z.string().optional(),
+                  search_refused: z.string().optional(),
+                  embedding_blocks: z.object({ written: z.boolean(), held: z.number(), match: z.number(), missing: z.number(), differs: z.number(), unjudged: z.number(), carried: z.number() }),
+                  notes: z.array(z.string()),
+                })
+                .optional(),
             }),
           )
           .optional(),
@@ -401,6 +503,8 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           }
           weighings.push(host.weigh(c.path, at));
         }
+        const scopes = host.ontologyScopes(targets);
+        const SCOPE_SOURCE = { vault: "set by the bundle's configuration file", device: "set on this device", default: "the default" } as const;
         const graph = {
           bundles: targets,
           concepts: concepts.length,
@@ -417,8 +521,10 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             .ontologies()
             .filter((o) => o.bundles.some((b) => targets.includes(b)))
             .map((o) => ({ id: o.id, version: o.version, uri: o.uri, ...(o.published_at ? { published_at: o.published_at } : {}), address: o.address, ...(o.address_note ? { address_note: o.address_note } : {}) })),
+          ontology_scope: scopes.map(({ text: _text, ...rest }) => rest),
           duplicate_ids: host.duplicateIds().filter((d) => d.paths.some((p) => concepts.some((c) => c.path === p))),
           awaiting_review: host.reviewQueue().filter((r) => concepts.some((c) => c.path === r.path)).length,
+          access: host.accessStatus(targets),
         };
         const text = [
           `${graph.concepts} concept(s) in ${targets.length} bundle(s), ${graph.relationships} typed relationship(s), ${graph.entities} entit${graph.entities === 1 ? "y" : "ies"}.`,
@@ -430,9 +536,11 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           `Trust: ${tallyLine(graph.trust)}.`,
           graph.awaiting_review ? `${graph.awaiting_review} concept(s) were written or edited by an MCP client and are not yet reviewed by the user; they read as trust: uncertain.` : "",
           graph.ontologies.length ? `Ontologies loaded, each readable as a resource at its urn:\n${graph.ontologies.map((o) => `  - ${o.id} ${o.version} — ${o.uri}${o.published_at ? `, published at ${o.published_at}` : ""}${o.address_note ? ` (${o.address_note})` : ""}`).join("\n")}` : "Ontologies loaded: none.",
+          ...scopes.map((o) => `Bundle "${o.bundle}": ${o.text} The scope is ${SCOPE_SOURCE[o.scope_source]}.`),
           graph.duplicate_ids.length
             ? `${graph.duplicate_ids.length} id(s) are carried by more than one note, so those notes cannot be told apart by id; address them by path:\n${graph.duplicate_ids.map((d) => `  - ${d.id}: ${d.paths.join(", ")}`).join("\n")}`
             : "No id is carried by more than one note.",
+          accessText(graph.access),
           `List the concepts behind any of these with ${TOOL_NAMES[3]}, for example freshness: ["stale"] or relationship: { min: 0, max: 0 }.`,
         ]
           .filter(Boolean)
@@ -472,12 +580,25 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         return finish({ data: { report: "links", links, problems }, text }, args.response_format);
       }
 
+      if (args.report === "settings") {
+        const settings = host.retrievalSettings(targets);
+        for (const s of settings) problems.push(...s.problems);
+        const text = [
+          "Retrieval settings in force. A value from the vault file is the same on every device that reads this vault; one from this device or the default may differ on another.",
+          ...settings.map((s) => `Bundle "${s.bundle}" (${s.file}): ${Object.entries(s.settings).map(([key, v]) => `${key} ${typeof v.value === "string" ? (v.value ? JSON.stringify(v.value) : "not set") : String(v.value)} (${v.source === "vault" ? "vault file" : v.source === "device" ? "this device" : "default"})`).join(", ")}.`),
+          problems.length ? `Problems in the vault file, where this device's value is used:\n${problems.map((p) => `  - ${p}`).join("\n")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return finish({ data: { report: "settings", settings, problems }, text }, args.response_format);
+      }
+
       if (args.report === "store") {
         const stores = [];
         for (const bundle of targets) {
           const s = await host.store(bundle);
           if ("unavailable" in s) problems.push(targets.length > 1 ? `bundle "${bundle}": ${s.unavailable}` : s.unavailable);
-          else stores.push({ bundle, ...(s.stored === undefined ? {} : { stored: s.stored }), current: s.current, changed_count: s.changed.length, never_count: s.never.length, orphans: s.orphans, changed: s.changed.slice(0, cap), never: s.never.slice(0, cap), refused: s.refused.slice(0, cap) });
+          else stores.push({ bundle, ...(s.stored === undefined ? {} : { stored: s.stored }), current: s.current, changed_count: s.changed.length, never_count: s.never.length, orphans: s.orphans, changed: s.changed.slice(0, cap), never: s.never.slice(0, cap), refused: s.refused.slice(0, cap), ...(s.index ? { index: s.index } : {}) });
         }
         if (stores.length === 0) return fail(`The vector store cannot be reported on. ${problems.join(" ")} The graph tools do not need it: use ${TOOL_NAMES[3]} and ${TOOL_NAMES[2]}.`);
         const text = stores
@@ -488,6 +609,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
               s.changed.length ? `Changed since ingest${s.changed_count > s.changed.length ? ` (first ${s.changed.length})` : ""}:\n${s.changed.map((p) => `  - ${p}`).join("\n")}` : "",
               s.never.length ? `Never ingested${s.never_count > s.never.length ? ` (first ${s.never.length})` : ""}:\n${s.never.map((p) => `  - ${p}`).join("\n")}` : "",
               s.refused.length ? `Refused:\n${s.refused.map((r) => `  - ${r.path}: ${r.reason}`).join("\n")}` : "",
+              s.index ? indexText(s.index) : "",
             ]
               .filter(Boolean)
               .join("\n"),
@@ -550,7 +672,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       const unlinked = pairs(g.unlinked);
       const mislinks = pairs(g.mislinks);
       const has_more = args.offset + cap < Math.max(g.unlinked.length, g.mislinks.length);
-      const thresholds = host.thresholds();
+      const thresholds = host.thresholds(g.bundle);
       const gaps = { bundle: g.bundle, compared: g.compared, thresholds, unlinked_count: g.unlinked.length, mislink_count: g.mislinks.length, unscoped_unlinked_count: total.unlinked, unscoped_mislink_count: total.mislinks, decided_count: g.decided, has_more, ...(has_more ? { next_offset: args.offset + cap } : {}), unlinked, mislinks };
       const text = [
         `Compared ${g.compared} ingested concept(s) of bundle "${g.bundle}".${scopeText}`,

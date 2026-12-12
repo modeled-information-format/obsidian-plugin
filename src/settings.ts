@@ -1,9 +1,15 @@
+import { ONTOLOGY_SCOPES, type OntologyScope } from "./engine/retrieval-settings";
 import { FOLD_MODES, type FoldMode } from "./frontmatterFold";
 
 export type SyncMode = "observe" | "sync";
 
 export type NestedMode = "fields" | "hide" | "off";
 
+/**
+ * The settings of this device, saved in the plugin's data.json. The ones that change what search, similarity,
+ * freshness, ingest and access tracking return (RETRIEVAL_KEYS in engine/retrieval-settings.ts) may also be set
+ * in a bundle's .mif/config.yaml, which wins: read those through MifManager.retrieval, never from here.
+ */
 export interface MifSettings {
   /** Both stamp `modified` once you leave a concept you edited. Observe otherwise validates and fixes on request; Sync also keeps the mirrored sections in step. */
   mode: SyncMode;
@@ -16,12 +22,16 @@ export interface MifSettings {
   downloadOntologies: boolean;
   /** Ontology used for namespace hints when a concept declares none. */
   defaultOntology: string;
+  /** Which downloaded ontologies a bundle loads: "all" of them, or with "vault" only those its concepts declare, the default one, and what they extend. A bundle's own .mif/ontologies files are loaded either way. */
+  ontologyScope: OntologyScope;
   /** Decay strength at or above which a concept is "fresh". */
   freshThreshold: number;
   /** Decay strength at or above which a concept is "ageing" (else "stale"). */
   ageingThreshold: number;
-  /** Write accessCount / lastAccessed when a concept is opened (writes on read). */
+  /** Count how often and how lately each concept is read, in the bundle's .mif/local/access.json on this device. Never writes a note. */
   accessTracking: boolean;
+  /** Let the last read recorded on this device count towards a concept's freshness, as `temporal.lastAccessed` in a note does. */
+  accessReinforcesFreshness: boolean;
   /** Freshness dots in the file explorer (uses an undocumented Obsidian API). */
   explorerBadges: boolean;
   /** The bundle report leaves out the warnings of expired concepts (never their errors). */
@@ -36,6 +46,14 @@ export interface MifSettings {
   backgroundIngest: boolean;
   /** After a stored ingest you start, write the EmbeddingReference into the note's frontmatter. */
   writeEmbeddingReference: boolean;
+  /** The embedding model the vector store is expected to be built with; empty for whatever mif-cli uses. */
+  embeddingModel: string;
+  /** Search results carry a line composed from the concept's type, title, key fields and relationships, in front of the passage. */
+  contextLines: boolean;
+  /** Search fuses the vector store's ranking with the plugin's own keyword ranking over the notes. */
+  keywordFusion: boolean;
+  /** Search attaches to its top results the concepts one typed relationship away, with their text. */
+  relationshipExpansion: boolean;
   /** Cosine similarity at or above which a new concept is reported as a likely duplicate. */
   duplicateThreshold: number;
   /** Cosine similarity at or above which two unrelated concepts are a relationship gap. */
@@ -54,6 +72,8 @@ export interface MifSettings {
   mcpPurpose: string;
   /** Let MCP clients write: create and supersede concepts, change relationships, add citations and entities, ingest. Off until turned on. */
   mcpAllowWrites: boolean;
+  /** Offer MCP clients the two graph traversal tools (a bounded neighbourhood, and the shortest paths between two concepts) and finding a concept's id by a roughly right name. Off until turned on. */
+  mcpGraphTools: boolean;
   /** Writes an MCP client may make within the window below; more are refused until the window moves on. */
   mcpWriteLimit: number;
   /** List notes agents write straight into files in the agent review panel, from the day this is turned on. */
@@ -87,9 +107,11 @@ export const DEFAULT_SETTINGS: MifSettings = {
   showDevCommands: false,
   downloadOntologies: true,
   defaultOntology: "mif-base",
+  ontologyScope: "all",
   freshThreshold: 0.75,
   ageingThreshold: 0.5,
   accessTracking: false,
+  accessReinforcesFreshness: true,
   explorerBadges: true,
   reportIgnoreExpired: false,
   claimDiagnostics: false,
@@ -97,6 +119,10 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mifCliPath: "",
   backgroundIngest: false,
   writeEmbeddingReference: true,
+  embeddingModel: "",
+  contextLines: false,
+  keywordFusion: false,
+  relationshipExpansion: false,
   duplicateThreshold: 0.55,
   similarThreshold: 0.55,
   mislinkThreshold: 0.1,
@@ -106,6 +132,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mcpToken: "",
   mcpPurpose: "",
   mcpAllowWrites: false,
+  mcpGraphTools: false,
   mcpWriteLimit: 30,
   reviewFileWrites: false,
   reviewFileWritesAsked: false,
@@ -136,6 +163,8 @@ export function loadSettings(data: unknown): MifSettings {
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
   settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
+  if (!ONTOLOGY_SCOPES.includes(settings.ontologyScope)) settings.ontologyScope = DEFAULT_SETTINGS.ontologyScope;
+  settings.embeddingModel = typeof settings.embeddingModel === "string" ? settings.embeddingModel.trim() : DEFAULT_SETTINGS.embeddingModel;
   // A vault that used the plugin before the fold existed keeps its frontmatter as it was; only a new install folds.
   const savedFold: unknown = saved.foldFrontmatter;
   // Earlier builds kept this as on or off.

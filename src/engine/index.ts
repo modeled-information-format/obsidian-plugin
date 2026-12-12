@@ -59,21 +59,39 @@ export {
   loadedTraits,
   composeTraits,
   discover,
+  loadedOntologyText,
+  ontologyScopeText,
   parseOntology,
   resolveChain,
+  selectOntologies,
   visibleNamespaces,
   visibleTypes,
   type ComposedType,
   type Corpus,
   type DiscoveryHit,
   type EntityTypeDef,
+  type LoadedOntology,
   type OntologyDef,
+  type OntologyReason,
+  type OntologySelection,
+  type OntologySelectionInput,
   type RelationshipDecl,
 } from "./ontology";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
 export { semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
 export { applyEdit, checkInput, FORM_KEYS, SECTIONS, topLevelModel, type Checked, type FieldKind, type FieldModel } from "./form";
-export { DEFAULT_THRESHOLDS, durationMs, freshness, temporalDiagnostics, toIsoDuration, urgency, type Freshness, type FreshnessState, type Thresholds } from "./temporal";
+export { DEFAULT_THRESHOLDS, durationMs, freshness, LOCAL_ACCESS_FIELD, parseTime, temporalDiagnostics, toIsoDuration, urgency, type Freshness, type FreshnessState, type LocalAccess, type Thresholds } from "./temporal";
+export {
+  ACCESS_FILE, ACCESS_THROTTLE_MS, accessCleanLines, accessFields, accessKey, foldAccess, laterOf, parseAccess, recordAccess, serializeAccess, stripAccessFields,
+  type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
+} from "./access";
+export {
+  isRetrievalKey, ONTOLOGY_SCOPES, overrideRetrieval, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
+  VAULT_BLOCK, VAULT_BLOCK_KEYS, vaultBlockOf, vaultOverride, writeRetrievalBlock,
+  type BundleSetting, type OntologyScope, type OverriddenRetrieval, type RetrievalOverrides, type VaultOverride,
+  type ResolvedSetting, type RetrievalKey, type RetrievalKeySpec, type RetrievalProblem, type RetrievalResolution, type RetrievalSource, type RetrievalValue, type RetrievalValues,
+  type RetrievalWrite,
+} from "./retrieval-settings";
 export {
   adoptCitations, authorText, bodyCitations, citationAuthors, citationDiagnostics, citationMirrorDiagnostics, CITATION_ROLES, CITATION_TYPES,
   hasCitationSection, moveNoteToBody, syncCitations, type BodyCitation,
@@ -87,6 +105,26 @@ export {
   parseStats, parseVersion, passageLine, relationshipGaps, snippet, versionAtLeast,
   type Coverage, type CoverageState, type EmbeddingInfo, type GapPair, type IngestResult, type Ledger, type LedgerEntry, type Match, type Problem, type ScoredId, type StoreStats,
 } from "./cli";
+export {
+  blockCleanLines, DEFAULT_LEDGER, DEFAULT_STORE, embeddingBlockState, emptyRegistry, INDEX_FILE, ledgerDigest, ledgerNameFor, modelMismatch, modelSlug, modelText, parseRegistry, recordedModel,
+  sameModel, serializeRegistry, snapshot, storeNameFor, updatedRecord, validStoreName, verificationLines,
+  type BlockCleanResult, type BlockCleanRow, type BlockCounts, type BlockState, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexUpdate, type IndexVerification, type ModelCheck,
+} from "./index-registry";
+export {
+  changesBetween, currentVersion, FETCH_CAP, FETCH_FACTOR, fillPage, foldHits, isHistory, MAX_SUPERSEDED_NOTES, memoSource, standingOf, SUPERSEDED_EXCERPT, supersededExcerpt, validityOf, validityText,
+  type Change, type ChangeInput, type ConceptValidity, type Fetched, type FilledPage, type Folded, type RankedHit, type Standing, type ValidRow, type ValiditySource,
+} from "./validity";
+export {
+  compareEvaluations, comparisonMarkdown, DEFAULT_K, evaluationMarkdown, MAX_K, normalizeExact, parseQuestionSet, parseRun, questionProblemText, QUESTIONS_FILE, QUESTIONS_TEMPLATE, runEvaluation, runFileName,
+  RUNS_DIR, scoreQuestion, serializeRun, summarize,
+  type EvalComparison, type EvalHeader, type EvalHit, type EvalMetric, type EvalQuestion, type EvalRun, type EvalSearch, type EvalSummary, type Flip, type QuestionProblem, type QuestionResult, type QuestionSet,
+  type RunOptions, type RunOutcome, type SummaryDelta,
+} from "./evaluation";
+export {
+  BM25_B, BM25_K1, buildKeywordIndex, CONTEXT_FIELDS, CONTEXT_LINE_MAX, CONTEXT_RELATIONSHIPS, CONTEXT_TAGS, contextLine, EXPAND_HITS, EXPAND_NEIGHBOURS, EXPAND_TEXT, expandRows, FIELD_WEIGHTS, fuseRanks,
+  KEYWORD_PASSAGE, keywordPassage, keywordRank, openingText, RRF_K, tokenize, typeRank,
+  type ExpansionSource, type Fused, type KeywordDoc, type KeywordHit, type KeywordIndex, type KeywordPassage, type Related, type RelatedDirection, type RelatedEdge, type RelatedTitle,
+} from "./retrieve";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,
@@ -121,3 +159,15 @@ export {
   checkClaims, citationMismatches, ClaimChecker, CLAIM_PROBLEM_TEXT, contentStems, dependentLines, lineFigures, LinkResolver, proseLines, removedLines, statedRelationship,
   type ClaimProblem, type ClaimProblemKind, type ClaimReport, type DependentLine, type StatedRelationship, type UnverifiableLine,
 } from "./claims";
+export {
+  edgeOrder, firstChain, neighbourhood, searchChains, shortestChains, walkEdges,
+  type ChainOptions, type Chains, type ChainSearch, type ChainStep, type NeighbourEdge, type NeighbourNode, type Neighbourhood, type NeighbourOptions, type WalkEdge, type WalkOptions, type WalkRow, type WalkSource,
+} from "./traverse";
+export {
+  codesIn, editDistance, matchNames, NAME_KIND_WEIGHT, NAME_MIN_SCORE, NAME_WORD_LIKENESS, normalizeName, squashCode, wordLikeness,
+  type NameCandidate, type NameHow, type NameKind, type NameMatch, type NameSource,
+} from "./names";
+export {
+  oneLineMeaning, orderRelationshipTypes, RELATIONSHIP_ARG_TEXT_MAX, RELATIONSHIP_ENDS, RELATIONSHIP_MEANING_MAX, RELATIONSHIP_TEXT_MAX, relationshipTypesOf, relationshipTypesText, relationshipTypeText,
+  type RelationshipTypeInfo,
+} from "./relationship-text";

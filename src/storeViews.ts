@@ -4,7 +4,7 @@
 import { ItemView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
 
 import type { CoverageState } from "./engine";
-import { ingestText, problemText, type MifCli } from "./cliBridge";
+import { bundleIngestText, indexStatusLines, ingestText, problemText, type MifCli } from "./cliBridge";
 import type { MifManager } from "./manager";
 import { openAtLine } from "./views";
 
@@ -15,6 +15,8 @@ export interface StoreHost {
   cli: MifCli;
   /** Open the add-relationship dialog for `file` with a target already chosen. */
   editRelationship(file: TFile, index?: number, targetVaultPath?: string): void;
+  /** Check a bundle's active index and show the report. */
+  verifyIndex?(root: string): Promise<void>;
 }
 
 /** The bundle a store panel is about: the active note's, else the first. */
@@ -92,6 +94,15 @@ export class CoverageView extends ItemView {
     body.empty();
     const count = (s: CoverageState) => cov.rows.filter((r) => r.state === s).length;
     body.createEl("p", { text: `${root || "Vault bundle"}: ${count("current")} up to date · ${count("changed")} changed since ingest · ${count("never")} never ingested` });
+    const index = await this.host.cli.indexStatus(root);
+    if (!this.body || root !== this.root) return;
+    // The index: its model, what it held when last counted, and what to do when something is not as it should be.
+    const lines = indexStatusLines(index);
+    for (const line of lines) body.createEl("p", { cls: index.notes.includes(line) ? "mif-warning-text" : "mif-muted", text: line });
+    if (index.indexes.some((i) => i.active && i.exists)) {
+      const verify = body.createEl("button", { text: "Verify the index" });
+      verify.onclick = () => void this.host.verifyIndex?.(root);
+    }
     body.createEl("p", { cls: "mif-muted", text: "This lists what the plugin ingested. A note ingested by another tool shows as never ingested until you ingest new and changed notes here: mif-cli skips what its store already holds." });
     const refused = this.host.cli.refusals(root);
     const todo = cov.rows.filter((r) => r.state !== "current");
@@ -189,7 +200,7 @@ export class CoverageView extends ItemView {
 
   private async ingest(root: string) {
     const r = await this.host.cli.ingestBundle(root);
-    new Notice(`MIF: ${r.stopped ? "stopped. " : ""}${r.stored} ingested, ${r.unchanged} already current${r.failed.length ? `, ${r.failed.length} refused` : ""}.`, 8000);
+    new Notice(r.problem || !r.active ? bundleIngestText(root, r) : `MIF: ${r.stopped ? "stopped. " : ""}${r.stored} ingested, ${r.unchanged} already current${r.failed.length ? `, ${r.failed.length} refused` : ""}.`, r.problem ? 12_000 : 8000);
     await this.render();
   }
 }

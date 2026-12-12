@@ -194,6 +194,14 @@
 .mif-search-hit .mif-rel-row { padding-left: 0; flex-wrap: wrap; }
 .mif-search-heading { color: var(--mif-machine); font-size: var(--font-ui-smaller); }
 .mif-search-snippet { font-size: var(--font-ui-smaller); padding-top: var(--size-2-1); }
+.mif-search-expired { display: flex; gap: var(--size-4-2); align-items: center; font-size: var(--font-ui-smaller); padding: var(--size-4-1) 0; }
+.mif-search-validity { font-size: var(--font-ui-smaller); }
+.mif-search-standing { font-size: var(--font-ui-smaller); color: var(--text-warning); }
+.mif-search-superseded { font-size: var(--font-ui-smaller); padding: var(--size-2-1) 0 0 var(--size-4-4); }
+.mif-search-history > .mif-rel-row > a { color: var(--text-muted); }
+.mif-search-context { font-size: var(--font-ui-smaller); padding-top: var(--size-2-1); font-style: italic; }
+.mif-search-related { font-size: var(--font-ui-smaller); padding: var(--size-2-1) 0 0 var(--size-4-4); }
+.mif-search-note { font-size: var(--font-ui-smaller); margin: var(--size-4-2) 0 0; }
 .mif-duplicates p { margin: var(--size-2-1) 0; font-size: var(--font-ui-smaller); }
 .mif-store-line { display: flex; flex-wrap: wrap; gap: var(--size-2-1); align-items: baseline; }
 .mif-gap-row { flex-wrap: wrap; }
@@ -409,3 +417,10 @@ body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([
 .mif-find-row { display: flex; flex-wrap: wrap; gap: var(--size-4-1); margin-bottom: var(--size-4-2); }
 .mif-find-row > .mif-search { flex: 1; min-width: 8em; }
 .mif-find-actions { display: flex; gap: var(--size-4-2); justify-content: flex-end; }
+
+/* Retrieval evaluation: the report is tables, which need the width. */
+.mif-eval-modal { width: min(1100px, 94vw); max-width: 94vw; }
+.mif-eval-report { overflow-x: auto; }
+.mif-eval-note { color: var(--text-muted); }
+.mif-eval-problems { border-left: 3px solid var(--text-error); padding-left: var(--size-4-3); margin-bottom: var(--size-4-3); }
+.mif-eval-overrides { margin: var(--size-4-3) 0; }

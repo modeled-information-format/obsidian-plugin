@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-06T21:09:08Z
+modified: 2026-12-11T23:50:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -91,7 +91,7 @@ on `PATH`, in a usual install folder, or at **Settings → MIF → mif-cli
 path**) runs mif-rs's `mif-cli` (0.13.0 or later) on your machine. The plugin
 itself sends nothing; `mif-cli ingest` downloads its embedding model
 (`sentence-transformers/all-MiniLM-L6-v2`) from Hugging Face the first time
-and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a record of what the plugin ingested in `.mif/ingest-ledger.json`.
+and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a record of what the plugin ingested in `.mif/ingest-ledger.json` and of the embedding model that built the index in `.mif/index.json`. A search with a `mif-cli` that embeds with another model is refused, and a second index can be built beside the first before switching. Search lists what holds now: a match in a superseded concept is shown under the concept that replaced it, with its validity dates, and expired concepts are left out unless asked for. A retrieval evaluation runs your own questions through that search and reports recall and exact match per kind of question, on your machine, with no model as judge ([how-to](docs/how-to/measure-retrieval.md)).
 
 ## Using MIF data elsewhere
 
@@ -127,7 +127,8 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
 
 User and maintainer documentation is in [docs/](docs/README.md): a
 [getting-started tutorial](docs/tutorial/getting-started.md), how-to guides,
-reference (commands, settings, diagnostic codes, API), and explanation.
+reference (commands, settings, diagnostic codes, API, the files the plugin
+writes), and explanation.
 Security and release verification: [SECURITY.md](SECURITY.md).
 
 ## Layout

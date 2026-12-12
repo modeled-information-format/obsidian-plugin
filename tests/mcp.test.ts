@@ -587,9 +587,12 @@ describe("the endpoint", () => {
       trust: { "(none)": 3, uncertain: 1 },
       entities: 1,
       ontologies: [{ id: "gateway-ops", version: "1.0.0", uri: "urn:mif:ontology:gateway-ops", published_at: "https://example.test/ontologies/gateway-ops", address: "declared" }],
+      ontology_scope: [{ bundle: "", scope: "all", scope_source: "default", loaded: [{ id: "gateway-ops", version: "1.0.0", source: "bundle", reasons: ["bundle-file", "declared"] }], left_out: 0, left_out_ids: [], missing: ["mif-base"] }],
       duplicate_ids: [],
       awaiting_review: 1,
+      access: { tracking: false, reinforces_freshness: true, bundles: [{ bundle: "", tracking: false, reinforces_freshness: true, file: ".mif/local/access.json", concepts: 0 }] },
     });
+    expect(textOf(graph)).toContain("Access tracking is off on this device: reading a concept records nothing.");
     expect(textOf(graph)).toContain("No id is carried by more than one note.");
     expect(textOf(graph)).toContain("4 concept(s) in 1 bundle(s), 4 typed relationship(s), 1 entity.");
     const store = await call("mif_vault_get_status", { report: "store", limit: 2 });
@@ -934,6 +937,77 @@ describe("a vault with several bundles", () => {
     await c.close();
   });
 
+  it("reports each bundle's retrieval settings and where each value comes from", async () => {
+    const v = await vault({
+      notes,
+      roots: ["a", "b"],
+      dot: { "a/.mif/vectors.db": "db", "b/.mif/vectors.db": "db", "a/.mif/config.yaml": "obsidian_mif:\n  retrieval:\n    duplicateThreshold: 0.9\n    similarThreshold: 0.8\n    accessTracking: true\n    embeddingModel: widget-embed-v1\n    freshThreshold: 7\n" },
+      search,
+      settings: { similarThreshold: 0.4 },
+    });
+    const c = await connect(v);
+    const r = await c.call("mif_vault_get_status", { report: "settings" });
+    expect(r.isError).toBeFalsy();
+    type Row = { bundle: string; file: string; settings: Record<string, { value: unknown; source: string }>; problems: string[] };
+    const [a, b] = r.structuredContent!.settings as Row[];
+    expect(a).toMatchObject({ bundle: "a", file: "a/.mif/config.yaml" });
+    expect(a!.settings).toMatchObject({
+      duplicateThreshold: { value: 0.9, source: "vault" },
+      similarThreshold: { value: 0.8, source: "vault" },
+      accessTracking: { value: true, source: "vault" },
+      embeddingModel: { value: "widget-embed-v1", source: "vault" },
+      freshThreshold: { value: 0.75, source: "default" },
+      mislinkThreshold: { value: 0.1, source: "default" },
+    });
+    expect(a!.problems).toEqual(["a/.mif/config.yaml/obsidian_mif/retrieval/freshThreshold: must be above 0 and at most 1, not 7; this device's setting is used"]);
+    expect(b).toMatchObject({ bundle: "b", file: "b/.mif/config.yaml", problems: [] });
+    expect(b!.settings).toMatchObject({ duplicateThreshold: { value: 0.55, source: "default" }, similarThreshold: { value: 0.4, source: "device" }, accessTracking: { value: false, source: "default" }, embeddingModel: { value: "", source: "default" } });
+    expect(Object.keys(a!.settings)).toEqual(Object.keys(b!.settings));
+    expect(r.structuredContent!.problems).toEqual(a!.problems);
+    const text = textOf(r);
+    expect(text).toContain('Bundle "a" (a/.mif/config.yaml): ');
+    expect(text).toContain("duplicateThreshold 0.9 (vault file)");
+    expect(text).toContain('embeddingModel "widget-embed-v1" (vault file)');
+    expect(text).toContain("similarThreshold 0.4 (this device)");
+    expect(text).toContain("embeddingModel not set (default)");
+    expect(text).toContain("Problems in the vault file");
+    // One bundle on request.
+    const one = await c.call("mif_vault_get_status", { report: "settings", bundle: "b" });
+    expect((one.structuredContent!.settings as Row[]).map((s) => s.bundle)).toEqual(["b"]);
+    expect(one.structuredContent!.problems).toEqual([]);
+
+    // Search says each bundle's thresholds when they differ, and the one bundle's when one is searched.
+    const all = await c.call("mif_vault_search_concepts", { query: "note", min_cosine: 0.1 });
+    expect(all.structuredContent!.thresholds).toEqual({ duplicate: 0.9, similar: 0.8, mislink: 0.1 });
+    expect(all.structuredContent!.thresholds_by_bundle).toEqual([{ bundle: "a", duplicate: 0.9, similar: 0.8, mislink: 0.1 }, { bundle: "b", duplicate: 0.55, similar: 0.4, mislink: 0.1 }]);
+    expect(textOf(all)).toContain('The bundles have their own thresholds: "a" treats cosine 0.9 or more as a likely duplicate and 0.8 or more as similar; "b" treats cosine 0.55 or more as a likely duplicate and 0.4 or more as similar.');
+    const inB = await c.call("mif_vault_search_concepts", { query: "note", bundle: "b", min_cosine: 0.1 });
+    expect(inB.structuredContent!.thresholds).toEqual({ duplicate: 0.55, similar: 0.4, mislink: 0.1 });
+    expect(inB.structuredContent!.thresholds_by_bundle).toBeUndefined();
+    expect(textOf(inB)).toContain("This vault treats cosine 0.55 or more as a likely duplicate and 0.4 or more as similar.");
+
+    // Access tracking is said bundle by bundle when the bundles differ.
+    const graph = await c.call("mif_vault_get_status", {});
+    expect((graph.structuredContent!.graph as { access: { tracking: boolean; bundles: Array<{ bundle: string; tracking: boolean }> } }).access).toMatchObject({ tracking: true, bundles: [{ bundle: "a", tracking: true }, { bundle: "b", tracking: false }] });
+    expect(textOf(graph)).toContain("Access tracking differs between bundles.");
+    expect(textOf(graph)).toContain('bundle "b": tracking off');
+    await c.close();
+  });
+
+  it("reports this device's settings as they are when no bundle's file sets any", async () => {
+    const c = await connect(await open());
+    const r = await c.call("mif_vault_get_status", { report: "settings" });
+    for (const s of r.structuredContent!.settings as Array<{ settings: Record<string, { source: string }>; problems: string[] }>) {
+      expect(Object.values(s.settings).every((x) => x.source === "default")).toBe(true);
+      expect(s.problems).toEqual([]);
+    }
+    expect(textOf(r)).not.toContain("Problems");
+    const all = await c.call("mif_vault_search_concepts", { query: "note", min_cosine: 0.1 });
+    expect(all.structuredContent!.thresholds).toEqual({ duplicate: 0.55, similar: 0.55, mislink: 0.1 });
+    expect(all.structuredContent!.thresholds_by_bundle).toBeUndefined();
+    await c.close();
+  });
+
   it("pages through the resource list with a cursor", async () => {
     const c = await connect(await open());
     type Page = { result: { resources: Array<{ uri: string }>; nextCursor?: string } };
@@ -1053,6 +1127,131 @@ describe("the settings switch", () => {
     toggle.setValue(false); // the user's own click still counts
     expect(enabled).toBe(false);
     expect(handled).toBe(1);
+  });
+});
+
+describe("reading through the server while access is tracked", () => {
+  const LEDGER = `${JSON.stringify({ version: 1, entries: { "7b3c1e90-5a2f-4c8d-9e10-2f6a4b8c1d3e": { path: POLICY_PATH, hash: "abc", at: "2026-01-02T00:00:00.000Z" } } }, null, 1)}\n`;
+  const dot = { ".mif/ontologies/gateway-ops.ontology.yaml": ONTOLOGY, ".mif/vectors.db": "db", ".mif/ingest-ledger.json": LEDGER };
+  const ACCESS = ".mif/local/access.json";
+
+  it("counts a concept read in full, and not a search hit, a listing or a relationship", async () => {
+    const v = await vault({ settings: { accessTracking: true }, dot });
+    const noted = vi.spyOn(v.host, "noteAccess");
+    const c = await connect(v);
+    expect((await c.call("mif_vault_search_concepts", { query: "rate limits" })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_search_concepts", { similar_to: POLICY })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_list_concepts", {})).isError).toBeFalsy();
+    expect((await c.call("mif_vault_list_relationships", { concept: POLICY })).isError).toBeFalsy();
+    expect((await c.call("mif_vault_get_status", {})).isError).toBeFalsy();
+    expect((await c.call("mif_vault_get_status", { report: "store" })).isError).toBeFalsy();
+    await c.client.listResources();
+    expect(noted).not.toHaveBeenCalled();
+    expect((await c.call("mif_vault_get_concept", { concept: "nothing by this name" })).isError).toBe(true);
+    expect(noted).not.toHaveBeenCalled();
+    const first = await c.call("mif_vault_get_concept", { concept: POLICY });
+    expect(noted.mock.calls).toEqual([[POLICY_PATH]]);
+    // Its own reading is not yet in the answer it gets.
+    expect(first.structuredContent!.local_access).toBeUndefined();
+    expect(textOf(first)).not.toContain("Local to this device");
+    await c.client.readResource({ uri: RUNBOOK });
+    expect(noted.mock.calls).toEqual([[POLICY_PATH], [RUNBOOK_PATH]]);
+    await c.close();
+  });
+
+  it("changes no note and no ledger, writes only the bundle's local access file, and says what it holds", async () => {
+    const v = await vault({ settings: { accessTracking: true }, dot });
+    const notes = Object.fromEntries(v.mem.texts);
+    const dots = Object.fromEntries(v.dotFiles);
+    const c = await connect(v);
+    await c.call("mif_vault_get_concept", { concept: POLICY });
+    await c.call("mif_vault_get_concept", { concept: POLICY, include_body: false });
+    await c.client.readResource({ uri: RUNBOOK });
+    await c.call("mif_vault_search_concepts", { query: "rate limits" });
+    await c.call("mif_vault_get_status", { report: "store" });
+    await v.manager.access.flush();
+    expect(Object.fromEntries(v.mem.texts)).toEqual(notes);
+    const now = Object.fromEntries(v.dotFiles);
+    expect(Object.keys(now).filter((p) => !(p in dots)).sort()).toEqual([".mif/local/.gitignore", ACCESS]);
+    for (const [path, text] of Object.entries(dots)) expect(now[path], path).toBe(text);
+    const held = JSON.parse(now[ACCESS]!) as { concepts: Record<string, { count: number; last: string }> };
+    expect(Object.keys(held.concepts).sort()).toEqual([POLICY, RUNBOOK].map((id) => id.replace("urn:mif:", "")).sort());
+    expect(held.concepts[POLICY.replace("urn:mif:", "")]!.count).toBe(1);
+
+    const again = await c.call("mif_vault_get_concept", { concept: POLICY });
+    expect(again.structuredContent!.local_access).toEqual(held.concepts[POLICY.replace("urn:mif:", "")]);
+    expect(textOf(again)).toContain("Local to this device: read 1 time(s) before now");
+    const graph = await c.call("mif_vault_get_status", {});
+    expect((graph.structuredContent!.graph as { access: unknown }).access).toEqual({ tracking: true, reinforces_freshness: true, bundles: [{ bundle: "", tracking: true, reinforces_freshness: true, file: ACCESS, concepts: 2 }] });
+    expect(textOf(graph)).toContain("Access tracking is on on this device");
+    expect(textOf(graph)).toContain(`2 concept(s) have access data in ${ACCESS}`);
+    await c.close();
+  });
+
+  it("with tracking off records nothing and creates nothing", async () => {
+    const v = await vault({ dot });
+    const dots = Object.fromEntries(v.dotFiles);
+    const c = await connect(v);
+    await c.call("mif_vault_get_concept", { concept: POLICY });
+    await c.client.readResource({ uri: RUNBOOK });
+    await v.manager.access.flush();
+    v.manager.dispose();
+    expect(Object.fromEntries(v.dotFiles)).toEqual(dots);
+    expect((await c.call("mif_vault_get_concept", { concept: POLICY })).structuredContent!.local_access).toBeUndefined();
+    await c.close();
+  });
+});
+
+describe("the store report's index", () => {
+  it("says a store from before the registry has no model recorded, and writes nothing", async () => {
+    const v = await vault();
+    const c = await connect(v);
+    const before = new Map(v.dotFiles);
+    const store = await c.call("mif_vault_get_status", { report: "store" });
+    const index = (store.structuredContent!.stores as Array<{ index: Record<string, unknown> }>)[0]!.index;
+    expect(index).toMatchObject({ file: ".mif/index.json", recorded: false, active: "vectors.db", indexes: [{ store: "vectors.db", active: true, exists: true, ledger_entries: 0 }] });
+    expect((index.indexes as Array<Record<string, unknown>>)[0]!.model).toBeUndefined();
+    expect(textOf(store)).toContain("Index vectors.db (active): embedding model not recorded");
+    expect(textOf(store)).toContain("No index registry yet (.mif/index.json)");
+    expect(new Map(v.dotFiles)).toEqual(before);
+    await c.close();
+  });
+
+  it("names the model, versions, counts and digest the registry records, and why search is refused", async () => {
+    const registry = {
+      version: 1,
+      active: "vectors.db",
+      indexes: {
+        "vectors.db": { model: "example/mini-embed", modelVersion: "aaaa1111bbbb2222", dimensions: 384, normalized: true, pluginVersion: "1.2.3", cliVersion: "0.13.0", builtAt: "2026-03-01T00:00:00.000Z", documents: 3, passages: 9, digest: "d2", previous: { documents: 3, digest: "d1" } },
+        "vectors.example-large-embed.db": { model: "example/large-embed", dimensions: 768, normalized: true },
+      },
+    };
+    const v = await vault({
+      dot: { ".mif/vectors.db": "db", ".mif/index.json": JSON.stringify(registry) },
+      settings: { embeddingModel: "example/large-embed" },
+    });
+    const c = await connect(v);
+    const store = await c.call("mif_vault_get_status", { report: "store" });
+    const index = (store.structuredContent!.stores as Array<{ index: Record<string, unknown> }>)[0]!.index;
+    expect(index).toMatchObject({
+      recorded: true,
+      active: "vectors.db",
+      expected_model: "example/large-embed",
+      indexes: [
+        { store: "vectors.db", active: true, exists: true, model: "example/mini-embed", model_version: "aaaa1111bbbb2222", dimensions: 384, plugin_version: "1.2.3", cli_version: "0.13.0", documents: 3, passages: 9, digest: "d2", previous: { documents: 3, digest: "d1", digest_matches: false } },
+        { store: "vectors.example-large-embed.db", active: false, exists: false, model: "example/large-embed", dimensions: 768 },
+      ],
+    });
+    expect(String(index.search_refused)).toContain("example/large-embed");
+    expect(textOf(store)).toContain("Index vectors.db (active): embedding model example/mini-embed (version aaaa1111bbbb), 384 dimensions; 3 document(s), 9 passage(s) when last counted");
+    expect(textOf(store)).toContain("digest differs from the index before it was built again");
+    expect(textOf(store)).toContain("(store file missing)");
+    // The search itself is refused with the same reason, and mif-cli is not asked.
+    const search = await c.call("mif_vault_search_concepts", { query: "rate limit" });
+    expect(search.isError).toBe(true);
+    expect(textOf(search)).toContain("not built with the expected embedding model");
+    expect(v.calls.filter((a) => a[0] === "search")).toEqual([]);
+    await c.close();
   });
 });
 

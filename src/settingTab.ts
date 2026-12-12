@@ -4,7 +4,7 @@
 import { Notice, Platform, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
 
 import { BUILD_ID } from "./build";
-import { slugify } from "./engine";
+import { ontologyScopeText, slugify, vaultOverride, type RetrievalKey, type VaultOverride } from "./engine";
 import type MifPlugin from "./main";
 import { newToken } from "./mcp/guard";
 import { mcpServing, SwitchMirror } from "./mcpHost";
@@ -58,20 +58,54 @@ export class MifSettingTab extends PluginSettingTab {
     else this.draw();
   }
 
+  /** What each bundle has loaded now, for the description of the scope setting. */
+  private ontologyLine(): string {
+    const manager = this.plugin.manager;
+    return manager
+      .bundleRoots()
+      .flatMap((root) => {
+        const status = manager.ontologyStatus(root);
+        return status ? [`${root ? `Bundle "${root}"` : "The vault bundle"} now: ${ontologyScopeText(status.selection, 8)}`] : [];
+      })
+      .join(" ");
+  }
+
   private sections(): Section[] {
     const s = this.plugin.settings;
     const status = this.plugin.store.status;
+    // A retrieval setting a bundle's .mif/config.yaml sets is shown as the file has it, says so, and cannot be changed here.
+    const held = (key: RetrievalKey): VaultOverride => vaultOverride(this.plugin.manager.retrievalAcross(key));
+    const says = (desc: string, ...keys: RetrievalKey[]) => [desc, ...keys.map((key) => (keys.length > 1 && held(key).note ? `${key}: ${held(key).note}` : held(key).note))].filter(Boolean).join(" ");
+    /** What a text control shows for a setting: the file's value when every bundle's file agrees, nothing when they differ, else this device's. */
+    const shown = (key: RetrievalKey, o: VaultOverride) => (o.locked ? (o.value === undefined ? "" : String(o.value)) : String(s[key]));
+    const DIFFERS = "Differs by bundle";
     const threshold = (name: string, desc: string, key: "duplicateThreshold" | "similarThreshold" | "mislinkThreshold"): Row => ({
       name,
-      desc,
+      desc: says(desc, key),
       render: (setting) => {
+        const o = held(key);
         setting.addText((t) =>
-          t.setValue(String(s[key])).onChange(async (v) => {
+          t.setPlaceholder(o.locked && o.value === undefined ? DIFFERS : "").setValue(shown(key, o)).setDisabled(o.locked).onChange(async (v) => {
             const n = Number(v);
-            if (v.trim() !== "" && n >= 0 && n <= 1) {
+            if (!o.locked && v.trim() !== "" && n >= 0 && n <= 1) {
               s[key] = n;
               await this.plugin.saveSettings();
             }
+          }),
+        );
+      },
+    });
+    const retrievalToggle = (name: string, desc: string, key: "accessTracking" | "accessReinforcesFreshness" | "backgroundIngest" | "writeEmbeddingReference" | "contextLines" | "keywordFusion" | "relationshipExpansion", after?: (on: boolean) => Promise<void> | void): Row => ({
+      name,
+      desc: says(desc, key),
+      render: (setting) => {
+        const o = held(key);
+        setting.addToggle((t) =>
+          t.setValue(o.locked && typeof o.value === "boolean" ? o.value : s[key]).setDisabled(o.locked).onChange(async (v) => {
+            if (o.locked) return;
+            s[key] = v;
+            await this.plugin.saveSettings();
+            await after?.(v);
           }),
         );
       },
@@ -190,7 +224,24 @@ export class MifSettingTab extends PluginSettingTab {
               t.setPlaceholder("mif-base").setValue(s.defaultOntology).onChange(async (value) => {
                 s.defaultOntology = value.trim();
                 await this.plugin.saveSettings();
-                this.plugin.manager.recomputeSemantics();
+                // The default ontology is one of those a bundle loads under either scope.
+                this.plugin.manager.refreshCorpora();
+              }),
+            );
+          },
+        },
+        {
+          name: "Ontologies to load",
+          desc: says(`Which downloaded ontologies a bundle works with. All: every ontology in this device's cache, so what is loaded depends on what this device has downloaded. Only those the vault uses: the ontologies the bundle's concepts declare, the default ontology, and everything those extend; no other cached ontology. A bundle's own .mif/ontologies files are loaded either way. It decides which entity types, namespaces, traits, and relationship types are offered and checked, here and to MCP clients. ${this.ontologyLine()}`, "ontologyScope"),
+          render: (setting) => {
+            const o = held("ontologyScope");
+            setting.addDropdown((d) =>
+              d.addOptions({ all: "All cached ontologies", vault: "Only those the vault uses" }).setValue(o.locked && typeof o.value === "string" ? o.value : s.ontologyScope).setDisabled(o.locked).onChange(async (value) => {
+                if (o.locked) return;
+                s.ontologyScope = value === "vault" ? "vault" : "all";
+                await this.plugin.saveSettings();
+                this.plugin.manager.refreshCorpora();
+                this.redraw();
               }),
             );
           },
@@ -212,12 +263,14 @@ export class MifSettingTab extends PluginSettingTab {
       { heading: "Freshness", rows: [
         {
           name: "Thresholds",
-          desc: "Decay strength for “fresh” and “ageing”; below the second is “stale”. The spec defines no bands.",
+          desc: says("Decay strength for “fresh” and “ageing”; below the second is “stale”. The spec defines no bands.", "freshThreshold", "ageingThreshold"),
           render: (setting) => {
+            const fresh = held("freshThreshold");
+            const ageing = held("ageingThreshold");
             setting.addText((t) =>
-              t.setValue(String(s.freshThreshold)).onChange(async (v) => {
+              t.setPlaceholder(fresh.locked && fresh.value === undefined ? DIFFERS : "").setValue(shown("freshThreshold", fresh)).setDisabled(fresh.locked).onChange(async (v) => {
                 const n = Number(v);
-                if (n > 0 && n <= 1) {
+                if (!fresh.locked && n > 0 && n <= 1) {
                   s.freshThreshold = n;
                   await this.plugin.saveSettings();
                   this.plugin.manager.trigger("changed", null);
@@ -225,9 +278,9 @@ export class MifSettingTab extends PluginSettingTab {
               }),
             )
               .addText((t) =>
-              t.setValue(String(s.ageingThreshold)).onChange(async (v) => {
+              t.setPlaceholder(ageing.locked && ageing.value === undefined ? DIFFERS : "").setValue(shown("ageingThreshold", ageing)).setDisabled(ageing.locked).onChange(async (v) => {
                 const n = Number(v);
-                if (n >= 0 && n < s.freshThreshold) {
+                if (!ageing.locked && n >= 0 && n < s.freshThreshold) {
                   s.ageingThreshold = n;
                   await this.plugin.saveSettings();
                   this.plugin.manager.trigger("changed", null);
@@ -326,18 +379,9 @@ export class MifSettingTab extends PluginSettingTab {
             );
           },
         },
-        {
-          name: "Track access",
-          desc: "When you open a concept, update temporal.accessCount and lastAccessed (at most hourly per note). Off by default because it writes on read.",
-          render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.accessTracking).onChange(async (v) => {
-                s.accessTracking = v;
-                await this.plugin.saveSettings();
-              }),
-            );
-          },
-        },
+        retrievalToggle("Track access", "Count how often and how lately each concept is read: when you open it, and when an MCP client reads it. At most once an hour per concept. The counts are kept on this device in each bundle's .mif/local/access.json, which git ignores; no note is written. Off records nothing.", "accessTracking"),
+        // Freshness is computed from the setting: analyse again so that every view and diagnostic agrees.
+        retrievalToggle("Access keeps concepts fresh", "A concept with a decay model decays from the last time it was read on this device, as it does from temporal.lastAccessed in the note. Off, recorded reads never change freshness. Fields already in a note are read either way.", "accessReinforcesFreshness", () => this.plugin.manager.scanAll()),
       ] },
       { heading: "Export and interoperability", rows: [
         {
@@ -382,31 +426,27 @@ export class MifSettingTab extends PluginSettingTab {
             if (!Platform.isDesktopApp) setting.setDisabled(true);
           },
         },
+        retrievalToggle("Background ingest", "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.", "backgroundIngest", (on) => {
+          if (on) void this.plugin.reconcileStores();
+        }),
+        retrievalToggle("Write the embedding reference into notes", "On: every concept the active vector index holds carries an `embedding` block naming the index's model, its version, the dimensions, and the vector's address. An ingest of the bundle that you start writes it on every such note that lacks it or names another model, and ingesting one note writes that note's, once you have left the note. A background ingest never writes a note, so the set can be incomplete until then; the bundle report counts them. Off: no block is ever written, and “Remove embedding blocks from notes” takes existing ones out. The vector store is the same either way.", "writeEmbeddingReference"),
         {
-          name: "Background ingest",
-          desc: "Keep a bundle's existing vector store current: ingest a concept a few seconds after it is added or changed, and catch up when Obsidian starts. It updates the store only and never writes to a note. It does not start a store: ingest the bundle once first.",
+          name: "Expected embedding model",
+          desc: says("The embedding model this vault's vector index is expected to be built with, as mif-cli names it. When it is set, search is refused while the active index or the installed mif-cli uses another model, and an ingest with another model goes to a second index. Empty expects whatever the index records. mif-cli has no model option, so this names a model and does not choose one.", "embeddingModel"),
           render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.backgroundIngest).onChange(async (v) => {
-                s.backgroundIngest = v;
-                await this.plugin.saveSettings();
-                if (v) void this.plugin.cli.reconcile();
-              }),
-            );
-          },
-        },
-        {
-          name: "Write the embedding reference into notes",
-          desc: "After an ingest you start, record the model, its version, the dimensions, and the vector's address in the note's `embedding` block, once you have left the note. Off leaves notes untouched; the vector store is the same either way. Background ingest never writes it.",
-          render: (setting) => {
-            setting.addToggle((t) =>
-              t.setValue(s.writeEmbeddingReference).onChange(async (v) => {
-                s.writeEmbeddingReference = v;
+            const o = held("embeddingModel");
+            setting.addText((t) =>
+              t.setPlaceholder(o.locked && o.value === undefined ? DIFFERS : "Empty: whatever mif-cli uses").setValue(shown("embeddingModel", o)).setDisabled(o.locked).onChange(async (v) => {
+                if (o.locked || v.trim().length > 200) return;
+                s.embeddingModel = v.trim();
                 await this.plugin.saveSettings();
               }),
             );
           },
         },
+        retrievalToggle("Context lines in search results", "Search results carry one line in front of the matching passage, composed from the concept's type, entity type, title, namespace, tags, key fields, validity dates and typed relationships. No model is called. It does not change what mif-cli embeds or how the vector store ranks; with keyword fusion on, the keyword ranking also reads the line. Off by default: keep it on only if “Run the retrieval evaluation” shows it helps this vault's own kinds of question.", "contextLines"),
+        retrievalToggle("Keyword fusion", "Search also ranks the bundle's concepts by the words they share with the query (title, body, and the context line when that is on), and fuses that ranking with the vector store's by reciprocal rank fusion. A concept only the keyword ranking finds is listed as a keyword match with no cosine. The keyword index is built in memory from the notes when a search first needs it; nothing is written. mif-cli's hybrid ranking already fuses meaning with exact terms in passage text: this adds the fields it does not read. Off by default: such a change commonly helps some kinds of question and hurts others, so keep it on only if the evaluation shows it helps this vault.", "keywordFusion"),
+        retrievalToggle("Relationship expansion", "Search attaches to its first five results the concepts one typed relationship away, up to four each, with the relationship's type and direction and the start of each neighbour's text. They are attached to the result, not listed as results. Answers get longer. Off by default: keep it on only if the evaluation shows it helps this vault's own kinds of question.", "relationshipExpansion"),
         threshold("Duplicate threshold", "Cosine similarity, 0 to 1, at or above which a new concept is reported as a likely duplicate of an existing one.", "duplicateThreshold"),
         threshold("Similar threshold", "Cosine similarity at or above which two concepts with no typed relationship appear in the relationship gap report and the related panel offers to link them.", "similarThreshold"),
         threshold("Mislink threshold", "Cosine similarity at or below which a typed relationship appears in the gap report as a possible mislink.", "mislinkThreshold"),
@@ -470,6 +510,18 @@ export class MifSettingTab extends PluginSettingTab {
             setting.addToggle((t) =>
               t.setValue(s.mcpAllowWrites).onChange(async (v) => {
                 s.mcpAllowWrites = v;
+                await mcpApply();
+              }),
+            );
+          },
+        },
+        {
+          name: "MCP graph tools",
+          desc: "Offer MCP clients two more read tools: one returns the concepts around a concept with the relationships among them, the other the shortest paths between two concepts. Both are bounded and take concept ids only, so search also gains finding a concept's id from a name that is only roughly right. Their descriptions list the relationship types the loaded ontologies define. Off by default; with it off, clients are offered exactly the tools they were before.",
+          render: (setting) => {
+            setting.addToggle((t) =>
+              t.setValue(s.mcpGraphTools).onChange(async (v) => {
+                s.mcpGraphTools = v;
                 await mcpApply();
               }),
             );

@@ -6,7 +6,7 @@
 import { completable, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { McpHost } from "./host";
-import { countEdges, countsLine, TOOL_NAMES, typedInFull, weighingLine } from "./tools";
+import { countEdges, countsLine, GRAPH_TOOL_NAMES, TOOL_NAMES, typedInFull, weighingLine } from "./tools";
 import { WRITE_TOOL_NAMES } from "./write";
 
 /** Prompts, in the order `prompts/list` returns them. Same prefix as the tools (plan M24). */
@@ -27,7 +27,7 @@ const CACHE = { ttlMs: 5_000, cacheScope: "private" as const };
 
 export function guide(host: McpHost): string {
   const v = host.vault();
-  const [search, get, relate, list, entities, status, entityTypes, checkClaims, listDependents] = TOOL_NAMES;
+  const [search, get, relate, list, entities, status, entityTypes, checkClaims, listDependents, listChanges] = TOOL_NAMES;
   return [
     `This is the MIF memory of the Obsidian vault "${v.name}".${v.purpose ? ` Its purpose: ${v.purpose.replace(/[.\s]+$/, "")}.` : ""}`,
     "",
@@ -43,9 +43,26 @@ export function guide(host: McpHost): string {
       `"What is grounded in X" and "what is briefed in X" are X's incoming relationships. Every view of a concept counts its relationships by type and direction, so read the counts before deciding which to list. ` +
       `${relate} can answer in one call what several concepts share (combine), follow a chain of types (path), connect two concepts (path_to), and compare related concepts (neighbor_counts).`,
     "",
+    ...(host.graphTools()
+      ? [
+          "Walking the graph. " +
+            `${GRAPH_TOOL_NAMES[0]} returns, for one concept, the concepts within one or two relationships and the relationships among them, as nodes and edges with ids: use it to see what surrounds a concept before choosing what to read. ` +
+            `${GRAPH_TOOL_NAMES[1]} returns the shortest paths between two concepts; "no path" is an answer. Both are bounded, say so when the bound cut the answer (truncated, with counts of what was left out), and take ids only. ` +
+            `When you have a name and not an id, ${search} with name returns the concepts whose names are closest, with ids and a score: it compares names as written, so check the candidate is the one meant before you use its id. ` +
+            `Their descriptions list the relationship types this vault's ontologies define and what each means. For every relationship of a concept with filters, counts and set operations, ${relate} is still the tool.`,
+          "",
+        ]
+      : []),
     "How far to rely on it. Treat what you recall as evidence, not fact. Each concept states its freshness (fresh, ageing, stale, expired, not yet valid, or timeless) and the trust its author recorded. " +
       "Expired concepts are left out unless you ask for them. Lists mark a concept only where it calls for caution. " +
-      `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. Use as_of to ask what was valid on a past date. ${status} reports how complete and current the vault is as a whole.`,
+      `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. ${status} reports how complete and current the vault is as a whole.`,
+    "",
+    "What holds now, what held then, and what changed. " +
+      `${search} returns what holds at the date asked about, which is now unless you pass as_of. A match in a concept that has been superseded is not a result of its own: it appears as a short note under the concept that replaced it, with the old concept's validity dates, so you see the old value as history beside the current one. ` +
+      "A concept that expired with nothing replacing it, or is not valid yet, is left out and counted; include_expired: true lists every match as a result, marked. " +
+      `Pass as_of to ${search}, ${get} or ${relate} to ask what was valid on a past date: the version valid then is returned, and later versions are left out. ` +
+      `${listChanges} answers "what changed since a date": each supersession with the old and the new concept and when the new one took effect, then each concept whose validity ended with nothing replacing it. It reads the graph only and needs no vector store. ` +
+      "Every search result states the validity dates its concept records (valid from, valid until, recorded) and its trust.",
     "",
     "Holding claims to their sources. A line that links another concept cites it. " +
       `${checkClaims} reports the lines whose figures or dates the cited concept does not state, and the citations a concept's text and frontmatter disagree on; run it on a concept before you rely on its numbers, and on what you wrote before you finish. ` +
@@ -121,6 +138,7 @@ export function registerExtras(server: McpServer, host: McpHost): void {
       if ("ambiguous" in r) throw new ResourceNotFoundError(href, `${href} is carried by more than one note: ${r.ambiguous.join("; ")}. Read one by its path with ${TOOL_NAMES[1]}.`);
       if (!("concept" in r)) throw new ResourceNotFoundError(href, `No concept ${href} in this vault. Find concepts with ${TOOL_NAMES[0]} or ${TOOL_NAMES[3]}.`);
       const c = r.concept;
+      host.noteAccess(c.path);
       const text = [`# ${c.title}`, `${c.id} · ${c.path}${c.type ? ` · ${c.type}` : ""}${c.namespace ? ` · ${c.namespace}` : ""}${c.entity_type ? ` · ${c.entity_type}` : ""}`, weighingLine(c.weighing), countsLine(countEdges(host.edges(c.path))), c.body.trim()].join("\n\n");
       return { contents: [{ uri: href, mimeType: "text/markdown", text }] };
     },

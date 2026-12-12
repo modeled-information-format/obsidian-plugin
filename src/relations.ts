@@ -74,7 +74,7 @@ export class RelatedView extends ItemView {
     }
     const near = hits.filter((h) => h.path && h.path !== file.path);
     if (!near.length) el.createEl("p", { cls: "mif-muted", text: "None in the vector store." });
-    const threshold = this.host.manager.similarity().similar;
+    const threshold = this.host.manager.similarity(this.host.manager.rootFor(file.path)).similar;
     for (const h of near) {
       const row = el.createDiv({ cls: "mif-rel-row" });
       row.createSpan({ cls: "mif-muted", text: (h.cosine ?? h.score).toFixed(2) });
