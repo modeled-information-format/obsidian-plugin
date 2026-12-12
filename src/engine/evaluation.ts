@@ -204,6 +204,10 @@ export interface EvalHit {
   text?: string;
   /** The best cosine among the superseded versions folded into this result. */
   supersededCosine?: number;
+  /** The concept's context line, when search returned one. Attached text: not the concept's own passage. */
+  context?: string;
+  /** The text of the concepts one relationship away that search attached to the result. Attached text. */
+  related?: string[];
 }
 
 export type EvalSearch = { hits: EvalHit[] } | { failed: string };
@@ -226,8 +230,12 @@ export interface QuestionResult {
   firstGoldRank?: number;
   /** 1 / firstGoldRank, or 0 when no gold id is among the results; absent for a not-recorded question. */
   reciprocalRank?: number;
-  /** Present when the question states an exact value. */
-  exact?: { wanted: string[]; found: boolean; value?: string; in?: string };
+  /**
+   * Present when the question states an exact value. `found`, `value` and `in`: a value was in a result's own
+   * passage, and which result. `attached`: a value was in text attached to a result (its context line, or the text
+   * of a related concept), which value, under which result, and in which of the two. The two are looked for apart.
+   */
+  exact?: { wanted: string[]; found: boolean; value?: string; in?: string; attached?: { value: string; in: string; kind: "context" | "related" } };
   /** The highest cosine among the results, and the result that has it. */
   topCosine?: number;
   topCosineId?: string;
@@ -246,6 +254,8 @@ export interface EvalSummary {
   /** Questions that state an exact value, and the share of them where it was found. */
   exactQuestions: number;
   exactRate: number | null;
+  /** The share of them where it was found in a passage or in text attached to a result (context lines, related concepts). */
+  exactAttachedRate: number | null;
   /** Questions marked not recorded, and the share of them where nothing looked like an answer. */
   notRecordedQuestions: number;
   notRecordedRate: number | null;
@@ -323,6 +333,17 @@ export function scoreQuestion(q: EvalQuestion, hits: EvalHit[], k: number, notRe
       out.exact = { wanted: q.exact, found: true, value, in: ranked[at]! };
       break;
     }
+    // Text attached to a result is looked at apart from the passages, so a value a neighbour states is never counted as the result's own.
+    const attached = top.flatMap((h, i) => [
+      ...(h.context ? [{ at: i, kind: "context" as const, text: normalizeExact(h.context) }] : []),
+      ...(h.related ?? []).map((text) => ({ at: i, kind: "related" as const, text: normalizeExact(text) })),
+    ]);
+    for (const value of q.exact) {
+      const hit = attached.find((a) => a.text.includes(normalizeExact(value)));
+      if (!hit) continue;
+      out.exact.attached = { value, in: ranked[hit.at]!, kind: hit.kind };
+      break;
+    }
   }
   return out;
 }
@@ -342,6 +363,7 @@ export function summarize(results: QuestionResult[]): EvalSummary {
     mrr: mean(answerable.map((r) => r.reciprocalRank ?? 0)),
     exactQuestions: exact.length,
     exactRate: mean(exact.map((r) => (r.exact!.found ? 1 : 0))),
+    exactAttachedRate: mean(exact.map((r) => (r.exact!.found || r.exact!.attached ? 1 : 0))),
     notRecordedQuestions: absent.length,
     notRecordedRate: mean(absent.map((r) => (r.notRecordedCorrect ? 1 : 0))),
   };
@@ -402,7 +424,7 @@ export function runFileName(ranAt: string, store: string, again = 0): string {
 // --- the report ---------------------------------------------------------------------
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? "–" : v.toFixed(3));
-const cell = (v: number | null, n: number) => (v === null ? "–" : `${v.toFixed(3)} (${n})`);
+const cell = (v: number | null | undefined, n: number) => (v === null || v === undefined ? "–" : `${v.toFixed(3)} (${n})`);
 const setting = (v: unknown) => (typeof v === "string" ? (v ? JSON.stringify(v) : "not set") : String(v));
 const SOURCE: Record<string, string> = { vault: "vault file", device: "this device", default: "default", run: "this run" };
 const pipe = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ");
@@ -432,14 +454,16 @@ function headerLines(h: EvalHeader): string[] {
 }
 
 const summaryRow = (name: string, s: EvalSummary) =>
-  `| ${pipe(name)} | ${s.questions} | ${cell(s.recall, s.answerable)} | ${cell(s.hitRate, s.answerable)} | ${cell(s.mrr, s.answerable)} | ${cell(s.exactRate, s.exactQuestions)} | ${cell(s.notRecordedRate, s.notRecordedQuestions)} |`;
+  `| ${pipe(name)} | ${s.questions} | ${cell(s.recall, s.answerable)} | ${cell(s.hitRate, s.answerable)} | ${cell(s.mrr, s.answerable)} | ${cell(s.exactRate, s.exactQuestions)} | ${cell(s.exactAttachedRate, s.exactQuestions)} | ${cell(s.notRecordedRate, s.notRecordedQuestions)} |`;
 
 function questionRow(r: QuestionResult): string {
   const top = r.topCosine === undefined ? "–" : `${r.topCosine.toFixed(3)} (${short(r.topCosineId!)})`;
-  if (r.notRecorded) return `| ${pipe(r.id)} | ${pipe(r.stratum)} | – | – | – | ${r.notRecordedCorrect ? "right" : "wrong"} | ${top} | ${r.ranked.length} |`;
+  if (r.notRecorded) return `| ${pipe(r.id)} | ${pipe(r.stratum)} | – | – | – | – | ${r.notRecordedCorrect ? "right" : "wrong"} | ${top} | ${r.ranked.length} |`;
   const missed = r.gold.filter((g) => !r.found.includes(g));
   const exact = r.exact ? (r.exact.found ? `found in ${short(r.exact.in!)}` : "missed") : "–";
-  return `| ${pipe(r.id)} | ${pipe(r.stratum)} | ${rate(r.recall)} (${r.found.length} of ${r.gold.length}${missed.length ? `; missed ${missed.map(short).join(", ")}` : ""}) | ${r.firstGoldRank ?? "–"} | ${exact} | – | ${top} | ${r.ranked.length} |`;
+  const a = r.exact?.attached;
+  const attached = !r.exact ? "–" : a ? (a.kind === "context" ? `in the context line of ${short(a.in)}` : `in a concept related to ${short(a.in)}`) : "no";
+  return `| ${pipe(r.id)} | ${pipe(r.stratum)} | ${rate(r.recall)} (${r.found.length} of ${r.gold.length}${missed.length ? `; missed ${missed.map(short).join(", ")}` : ""}) | ${r.firstGoldRank ?? "–"} | ${exact} | ${attached} | – | ${top} | ${r.ranked.length} |`;
 }
 
 /** A run as markdown: what was run, the numbers per stratum, and a row per question. */
@@ -455,8 +479,10 @@ export function evaluationMarkdown(run: EvalRun): string {
     "",
     "Each cell is the number, then in brackets how many questions it is over. A dash means no question of that kind.",
     "",
-    `| Stratum | Questions | Recall@${k} | Hit@${k} | MRR | Exact match | Not recorded |`,
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "Exact match counts a value found in a result's own passage. Exact with attached text also counts one found in text attached to a result: its context line, or a related concept's text.",
+    "",
+    `| Stratum | Questions | Recall@${k} | Hit@${k} | MRR | Exact match | Exact with attached text | Not recorded |`,
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...names.map((n) => summaryRow(n, run.strata[n]!)),
     summaryRow("All", run.overall),
     "",
@@ -464,8 +490,8 @@ export function evaluationMarkdown(run: EvalRun): string {
     "",
     "Concept ids are shortened to their first eight characters.",
     "",
-    `| Id | Stratum | Recall@${k} | First gold at | Exact | Not recorded | Top cosine | Results |`,
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    `| Id | Stratum | Recall@${k} | First gold at | Exact | In attached text | Not recorded | Top cosine | Results |`,
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...run.questions.map(questionRow),
     "",
   ].join("\n");
@@ -473,8 +499,8 @@ export function evaluationMarkdown(run: EvalRun): string {
 
 // --- comparing two runs -------------------------------------------------------------
 
-export type EvalMetric = "recall" | "hitRate" | "mrr" | "exactRate" | "notRecordedRate";
-const METRICS: readonly EvalMetric[] = ["recall", "hitRate", "mrr", "exactRate", "notRecordedRate"];
+export type EvalMetric = "recall" | "hitRate" | "mrr" | "exactRate" | "exactAttachedRate" | "notRecordedRate";
+const METRICS: readonly EvalMetric[] = ["recall", "hitRate", "mrr", "exactRate", "exactAttachedRate", "notRecordedRate"];
 
 export interface SummaryDelta {
   /** The group in each run; absent when that run has no question in it. */
@@ -487,8 +513,8 @@ export interface SummaryDelta {
 export interface Flip {
   id: string;
   stratum: string;
-  /** hit: a gold concept came into or dropped out of the results. recall: the share of gold found moved without that. exact, not-recorded: right became wrong or the other way. */
-  metric: "hit" | "recall" | "exact" | "not-recorded";
+  /** hit: a gold concept came into or dropped out of the results. recall: the share of gold found moved without that. exact, not-recorded: right became wrong or the other way. exact-attached: the exact value came into or dropped out of the attached text, the passages being as wrong as before. */
+  metric: "hit" | "recall" | "exact" | "exact-attached" | "not-recorded";
   change: "gained" | "lost";
   from: number | boolean;
   to: number | boolean;
@@ -511,7 +537,8 @@ export interface EvalComparison {
 const deltaOf = (a: EvalSummary | undefined, b: EvalSummary | undefined): SummaryDelta => ({
   ...(a ? { a } : {}),
   ...(b ? { b } : {}),
-  delta: Object.fromEntries(METRICS.map((m) => [m, a && b && a[m] !== null && b[m] !== null ? b[m] - a[m] : null])) as Record<EvalMetric, number | null>,
+  // A run saved before a number existed has none for it.
+  delta: Object.fromEntries(METRICS.map((m) => [m, a && b && typeof a[m] === "number" && typeof b[m] === "number" ? b[m] - a[m] : null])) as Record<EvalMetric, number | null>,
 });
 
 /**
@@ -552,6 +579,7 @@ export function compareEvaluations(a: EvalRun, b: EvalRun): EvalComparison {
       else if (qa.recall !== qb.recall) flip("recall", qa.recall ?? 0, qb.recall ?? 0);
     }
     if (qa.exact && qb.exact && qa.exact.found !== qb.exact.found) flip("exact", qa.exact.found, qb.exact.found);
+    else if (qa.exact && qb.exact && !qa.exact.found && !!qa.exact.attached !== !!qb.exact.attached) flip("exact-attached", !!qa.exact.attached, !!qb.exact.attached);
     if (qa.notRecordedCorrect !== undefined && qb.notRecordedCorrect !== undefined && qa.notRecordedCorrect !== qb.notRecordedCorrect) flip("not-recorded", qa.notRecordedCorrect, qb.notRecordedCorrect);
   }
   return {
@@ -577,6 +605,7 @@ const FLIP_TEXT: Record<Flip["metric"], (f: Flip) => string> = {
   hit: (f) => (f.change === "gained" ? "a gold concept is now among the results" : "no gold concept is among the results any more"),
   recall: (f) => `recall ${Number(f.from).toFixed(3)} → ${Number(f.to).toFixed(3)}`,
   exact: (f) => (f.change === "gained" ? "the exact value is now found" : "the exact value is no longer found"),
+  "exact-attached": (f) => (f.change === "gained" ? "the exact value is now in text attached to a result, though in no result's own passage" : "the exact value is no longer in text attached to a result"),
   "not-recorded": (f) => (f.change === "gained" ? "nothing looks like an answer now" : "something now looks like an answer"),
 };
 
@@ -600,8 +629,8 @@ export function comparisonMarkdown(c: EvalComparison): string {
     "",
     "Each cell is A → B, then the change in brackets. A dash means no question of that kind.",
     "",
-    "| Stratum | Recall@k | Hit@k | MRR | Exact match | Not recorded |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| Stratum | Recall@k | Hit@k | MRR | Exact match | Exact with attached text | Not recorded |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
     ...Object.keys(c.strata).sort().map((n) => deltaRow(n, c.strata[n]!)),
     deltaRow("All", c.overall),
     "",

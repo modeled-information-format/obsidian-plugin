@@ -157,6 +157,8 @@ export class Evaluation {
           ...(row.hit?.cosine !== undefined ? { cosine: row.hit.cosine } : {}),
           ...(row.hit?.text !== undefined ? { text: row.hit.text } : {}),
           ...(old.length ? { supersededCosine: Math.max(...old) } : {}),
+          ...(row.hit?.context ? { context: row.hit.context } : {}),
+          ...(row.related?.some((n) => n.text) ? { related: row.related.flatMap((n) => (n.text ? [n.text] : [])) } : {}),
         };
       }) };
     };

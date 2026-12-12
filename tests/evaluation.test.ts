@@ -240,11 +240,11 @@ describe("scoring a set worked by hand", () => {
     const run = await handRun();
     expect(Object.keys(run.strata)).toEqual(["absent", "history", "lookup", "multi"]);
     // lookup: q-returns (1, hit, 1, exact found), q-sprocket (0, miss, 0, exact missed), q-warranty (1, hit, 1/2, exact found).
-    expect(run.strata.lookup).toEqual({ questions: 3, answerable: 3, recall: 2 / 3, hitRate: 2 / 3, mrr: 0.5, exactQuestions: 3, exactRate: 2 / 3, notRecordedQuestions: 0, notRecordedRate: null });
-    expect(run.strata.history).toEqual({ questions: 1, answerable: 1, recall: 1, hitRate: 1, mrr: 1, exactQuestions: 1, exactRate: 0, notRecordedQuestions: 0, notRecordedRate: null });
-    expect(run.strata.multi).toEqual({ questions: 1, answerable: 1, recall: 2 / 3, hitRate: 1, mrr: 1, exactQuestions: 0, exactRate: null, notRecordedQuestions: 0, notRecordedRate: null });
+    expect(run.strata.lookup).toEqual({ questions: 3, answerable: 3, recall: 2 / 3, hitRate: 2 / 3, mrr: 0.5, exactQuestions: 3, exactRate: 2 / 3, exactAttachedRate: 2 / 3, notRecordedQuestions: 0, notRecordedRate: null });
+    expect(run.strata.history).toEqual({ questions: 1, answerable: 1, recall: 1, hitRate: 1, mrr: 1, exactQuestions: 1, exactRate: 0, exactAttachedRate: 0, notRecordedQuestions: 0, notRecordedRate: null });
+    expect(run.strata.multi).toEqual({ questions: 1, answerable: 1, recall: 2 / 3, hitRate: 1, mrr: 1, exactQuestions: 0, exactRate: null, exactAttachedRate: null, notRecordedQuestions: 0, notRecordedRate: null });
     // absent: one right of three; recall, hit rate and MRR are over no question, so they are no number, not 0.
-    expect(run.strata.absent).toEqual({ questions: 3, answerable: 0, recall: null, hitRate: null, mrr: null, exactQuestions: 0, exactRate: null, notRecordedQuestions: 3, notRecordedRate: 1 / 3 });
+    expect(run.strata.absent).toEqual({ questions: 3, answerable: 0, recall: null, hitRate: null, mrr: null, exactQuestions: 0, exactRate: null, exactAttachedRate: null, notRecordedQuestions: 3, notRecordedRate: 1 / 3 });
     // All: five questions with gold. Recall (1 + 1 + 2/3 + 0 + 1) / 5; hit 4/5; MRR (1 + 1 + 1 + 0 + 1/2) / 5; exact 2 of 4; not recorded 1 of 3.
     expect(run.overall.questions).toBe(8);
     expect(run.overall.answerable).toBe(5);
@@ -253,7 +253,7 @@ describe("scoring a set worked by hand", () => {
     expect(run.overall.mrr).toBe(0.7);
     expect(run.overall).toMatchObject({ exactQuestions: 4, exactRate: 0.5, notRecordedQuestions: 3, notRecordedRate: 1 / 3 });
     expect(run).toMatchObject({ version: 1, kind: "mif-retrieval-evaluation", header: HEADER });
-    expect(summarize([])).toEqual({ questions: 0, answerable: 0, recall: null, hitRate: null, mrr: null, exactQuestions: 0, exactRate: null, notRecordedQuestions: 0, notRecordedRate: null });
+    expect(summarize([])).toEqual({ questions: 0, answerable: 0, recall: null, hitRate: null, mrr: null, exactQuestions: 0, exactRate: null, exactAttachedRate: null, notRecordedQuestions: 0, notRecordedRate: null });
   });
 
   it("asks search for the header's k, one question at a time in the file's order, and reports progress", async () => {
@@ -282,16 +282,16 @@ describe("scoring a set worked by hand", () => {
     expect(md).toContain("- Not-recorded threshold: cosine 0.55 (the similar threshold in force)");
     expect(md).toContain("similarThreshold 0.55 (default)");
     expect(md).toContain("- Overridden for this run: nothing");
-    expect(md).toContain("| Stratum | Questions | Recall@3 | Hit@3 | MRR | Exact match | Not recorded |");
-    expect(md).toContain("| absent | 3 | – | – | – | – | 0.333 (3) |");
-    expect(md).toContain("| history | 1 | 1.000 (1) | 1.000 (1) | 1.000 (1) | 0.000 (1) | – |");
-    expect(md).toContain("| lookup | 3 | 0.667 (3) | 0.667 (3) | 0.500 (3) | 0.667 (3) | – |");
-    expect(md).toContain("| multi | 1 | 0.667 (1) | 1.000 (1) | 1.000 (1) | – | – |");
-    expect(md).toContain("| All | 8 | 0.733 (5) | 0.800 (5) | 0.700 (5) | 0.500 (4) | 0.333 (3) |");
-    expect(md).toContain("| q-ship-and-care | multi | 0.667 (2 of 3; missed 00000000) | 1 | – | – | 0.800 (00000000) | 3 |");
-    expect(md).toContain("| q-old-returns | history | 1.000 (1 of 1) | 1 | missed | – | 0.950 (00000000) | 2 |");
-    expect(md).toContain("| q-moon | absent | – | – | – | right | 0.300 (00000000) | 2 |");
-    expect(md).toContain("| q-mars | absent | – | – | – | wrong | 0.600 (00000000) | 1 |");
+    expect(md).toContain("| Stratum | Questions | Recall@3 | Hit@3 | MRR | Exact match | Exact with attached text | Not recorded |");
+    expect(md).toContain("| absent | 3 | – | – | – | – | – | 0.333 (3) |");
+    expect(md).toContain("| history | 1 | 1.000 (1) | 1.000 (1) | 1.000 (1) | 0.000 (1) | 0.000 (1) | – |");
+    expect(md).toContain("| lookup | 3 | 0.667 (3) | 0.667 (3) | 0.500 (3) | 0.667 (3) | 0.667 (3) | – |");
+    expect(md).toContain("| multi | 1 | 0.667 (1) | 1.000 (1) | 1.000 (1) | – | – | – |");
+    expect(md).toContain("| All | 8 | 0.733 (5) | 0.800 (5) | 0.700 (5) | 0.500 (4) | 0.500 (4) | 0.333 (3) |");
+    expect(md).toContain("| q-ship-and-care | multi | 0.667 (2 of 3; missed 00000000) | 1 | – | – | – | 0.800 (00000000) | 3 |");
+    expect(md).toContain("| q-old-returns | history | 1.000 (1 of 1) | 1 | missed | no | – | 0.950 (00000000) | 2 |");
+    expect(md).toContain("| q-moon | absent | – | – | – | – | right | 0.300 (00000000) | 2 |");
+    expect(md).toContain("| q-mars | absent | – | – | – | – | wrong | 0.600 (00000000) | 1 |");
   });
 });
 
@@ -389,9 +389,9 @@ describe("comparing two runs", () => {
     // multi: recall 2/3 → 1/3.
     expect(c.strata.multi!.delta).toMatchObject({ hitRate: 0, mrr: 0, exactRate: null, notRecordedRate: null });
     expect(c.strata.multi!.delta.recall).toBeCloseTo(-1 / 3, 12);
-    expect(c.strata.history!.delta).toEqual({ recall: 0, hitRate: 0, mrr: 0, exactRate: 0, notRecordedRate: null });
+    expect(c.strata.history!.delta).toEqual({ recall: 0, hitRate: 0, mrr: 0, exactRate: 0, exactAttachedRate: 0, notRecordedRate: null });
     // absent: one right of three before (moon), one after (mars).
-    expect(c.strata.absent!.delta).toEqual({ recall: null, hitRate: null, mrr: null, exactRate: null, notRecordedRate: 0 });
+    expect(c.strata.absent!.delta).toEqual({ recall: null, hitRate: null, mrr: null, exactRate: null, exactAttachedRate: null, notRecordedRate: 0 });
     // All: recall (1 + 1 + 1/3 + 1 + 0) / 5 = 2/3, from 11/15.
     expect(c.overall.delta.recall).toBeCloseTo(2 / 3 - 11 / 15, 12);
     expect(c.overall.a!.recall).toBeCloseTo(11 / 15, 12);
@@ -409,7 +409,7 @@ describe("comparing two runs", () => {
     expect([c.onlyInA, c.onlyInB]).toEqual([[], []]);
     const md = comparisonMarkdown(c);
     expect(md).toContain("- similarThreshold: 0.55 → 0.5");
-    expect(md).toContain("| lookup | 0.667 → 0.667 (0.000) | 0.667 → 0.667 (0.000) | 0.500 → 0.667 (+0.167) | 0.667 → 0.667 (0.000) | – → – (–) |");
+    expect(md).toContain("| lookup | 0.667 → 0.667 (0.000) | 0.667 → 0.667 (0.000) | 0.500 → 0.667 (+0.167) | 0.667 → 0.667 (0.000) | 0.667 → 0.667 (0.000) | – → – (–) |");
     expect(md).toContain("| multi | 0.667 → 0.333 (−0.333) |");
     expect(md).toContain("## Questions that got better (3)");
     expect(md).toContain("- q-sprocket [lookup]: a gold concept is now among the results");
@@ -425,7 +425,7 @@ describe("comparing two runs", () => {
     const c = compareEvaluations(run, run);
     expect(c.flips).toEqual([]);
     expect(c.differences).toEqual([]);
-    expect(c.overall.delta).toEqual({ recall: 0, hitRate: 0, mrr: 0, exactRate: 0, notRecordedRate: 0 });
+    expect(c.overall.delta).toEqual({ recall: 0, hitRate: 0, mrr: 0, exactRate: 0, exactAttachedRate: 0, notRecordedRate: 0 });
     expect(comparisonMarkdown(c)).toContain("Nothing that is recorded: same questions, index, settings and versions.");
   });
 
