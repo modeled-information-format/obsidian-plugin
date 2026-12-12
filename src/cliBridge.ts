@@ -360,6 +360,9 @@ export function indexStatusLines(s: IndexStatus): string[] {
   return [...lines, ...s.notes];
 }
 
+/** How the ledger names a concept: its bare id in lower case, whether a note or mif-cli wrote it with `urn:mif:` or without. */
+const ledgerKey = (id: string) => idFromUrn(id.trim()).toLowerCase();
+
 export class MifCli {
   /** Version reported by each binary that has been run, by path. */
   private readonly versions = new Map<string, [number, number, number] | null>();
@@ -887,7 +890,7 @@ export class MifCli {
   private async record(root: string, store: string, file: TFile, id: string, hash: string | undefined): Promise<boolean> {
     if (!hash) return false;
     const ledger = await this.ledger(root, store);
-    const key = idFromUrn(id).toLowerCase();
+    const key = ledgerKey(id);
     const first = !ledger[key];
     ledger[key] = { path: this.manager.toBundlePath(root, file.path), hash, at: new Date().toISOString() };
     return first;
@@ -1016,7 +1019,7 @@ export class MifCli {
     for (const file of all) {
       const fm = this.manager.get(file.path)?.frontmatter;
       const id = fm?.id;
-      if (typeof id !== "string" || !ledger[id.toLowerCase()]) continue;
+      if (typeof id !== "string" || !ledger[ledgerKey(id)]) continue;
       const block = embeddingReference(info, id);
       if (embeddingBlockState(fm?.embedding, block) === "match") continue;
       if (await this.manager.recordEmbedding(file, block)) written++;
@@ -1223,7 +1226,7 @@ export class MifCli {
       }
       started = this.hashOf(file);
       // The active index's ledger: when the ingest goes to another index, mif-cli itself skips what that one holds.
-      const entry = (await this.ledger(root))[a.frontmatter.id.toLowerCase()];
+      const entry = (await this.ledger(root))[ledgerKey(a.frontmatter.id)];
       if (entry?.hash === started) return;
       const r = await this.ingest(file, { background: true });
       done = "checks" in r;
@@ -1282,7 +1285,7 @@ export class MifCli {
     if (r.code !== 0) return this.fail(r);
     const removed = parsePrune(r.stdout);
     const ledger = await this.ledger(root, store);
-    for (const id of removed) delete ledger[idFromUrn(id).toLowerCase()];
+    for (const id of removed) delete ledger[ledgerKey(id)];
     await this.saveLedger(root, store);
     const digest = await ledgerDigest(ledger);
     await this.updateRegistry(root, (reg) => void (reg.indexes[store] = updatedRecord(reg.indexes[store], { now: new Date().toISOString(), pluginVersion: this.pluginVersion || undefined, cliVersion: this.cliVersion(), digest })));
@@ -1309,7 +1312,7 @@ export class MifCli {
       const id = a.frontmatter.id;
       const block = a.frontmatter.embedding;
       if (block !== undefined && block !== null) out.carried++;
-      if (typeof id !== "string" || !ledger[id.toLowerCase()]) continue;
+      if (typeof id !== "string" || !ledger[ledgerKey(id)]) continue;
       out.held++;
       if (block === undefined || block === null) out.missing++;
       else if (!info) out.unjudged++;

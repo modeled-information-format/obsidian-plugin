@@ -42,8 +42,8 @@ type Answer = { code: number; stdout?: string; stderr?: string };
  * unchanged under `--changed-only` when that store already holds the file's
  * text; `corpus-stats` counts what the store holds.
  */
-async function rig(opts: { disk?: Record<string, string>; settings?: Partial<MifSettings>; store?: boolean; answer?: (args: string[]) => Answer | undefined } = {}) {
-  const v = memoryApp(NOTES);
+async function rig(opts: { notes?: Record<string, string>; disk?: Record<string, string>; settings?: Partial<MifSettings>; store?: boolean; answer?: (args: string[]) => Answer | undefined } = {}) {
+  const v = memoryApp(opts.notes ?? NOTES);
   const disk = new Map<string, string>(Object.entries({ ...(opts.store === false ? {} : { ".mif/vectors.db": "db" }), ...(opts.disk ?? {}) }));
   const writes: string[] = [];
   const dirs = () => new Set([...disk.keys()].flatMap((f) => f.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
@@ -633,6 +633,13 @@ describe("a second index beside the first", () => {
 describe("the embedding block: on every note the active index holds, or on none", () => {
   beforeEach(() => void (notices.length = 0));
   const block = (id: string, info = MINI) => `embedding:\n  "@type": EmbeddingReference\n  model: ${info.model}\n  modelVersion: ${info.modelVersion}\n  dimensions: ${info.dimensions}\n  vectorUri: urn:mif:vector:${id}\n  normalized: true\n`;
+
+  it("finds a concept in the ledger whether its note writes the id bare or as a urn", async () => {
+    const r = await rig({ notes: { ...NOTES, "widget.md": note(`urn:mif:${ID.widget.toUpperCase()}`, "Widget policy", "Widgets are counted every Tuesday.") } });
+    expect(await r.cli.ingestBundle("")).toMatchObject({ stored: 3, blocks: 3 });
+    expect(r.text("widget.md")).toContain("vectorUri: urn:mif:vector:");
+    expect((await r.cli.indexStatus("")).blocks).toMatchObject({ held: 3, match: 3, missing: 0 });
+  });
 
   it("an ingest of the bundle that the user started writes it on every concept the index holds, stored now or already there", async () => {
     const r = await rig();

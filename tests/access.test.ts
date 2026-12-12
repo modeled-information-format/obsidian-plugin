@@ -298,6 +298,16 @@ describe("tracking access through the manager", () => {
     expect(again.accessOf("parts/widget.md")).toEqual({ count: 1, last: "2026-04-01T00:00:00Z" });
   });
 
+  it("writes what is unsaved before a reload reads the file again", async () => {
+    const v = await setup({ accessTracking: true });
+    v.manager.noteAccess("widgets/widget.md");
+    // Counted, and the ten seconds before a write have not passed.
+    expect(v.dotFiles.has(ACCESS)).toBe(false);
+    await v.manager.loadBundles();
+    expect(JSON.parse(v.dotFiles.get(ACCESS)!).concepts[WIDGET_ID]).toEqual({ count: 1, last: "2026-04-01T00:00:00Z" });
+    expect(v.manager.accessOf("widgets/widget.md")).toEqual({ count: 1, last: "2026-04-01T00:00:00Z" });
+  });
+
   it("loses only access data when the access file is deleted", async () => {
     const v = await setup({ accessTracking: true });
     v.manager.noteAccess("widgets/widget.md");

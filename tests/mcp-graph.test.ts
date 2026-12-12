@@ -554,6 +554,18 @@ describe("finding a concept's id by name", () => {
     await c.close();
   });
 
+  it("names the version that holds for a concept replaced more than once", async () => {
+    const notes = {
+      "a.md": concept(1, "Kettle rule first draft"),
+      "b.md": concept(2, "Kettle rule second draft", { relationships: [["supersedes", "/a.md"]] }),
+      "c.md": concept(3, "Kettle rule as adopted", { relationships: [["supersedes", "/b.md"]] }),
+    };
+    const c = await connect(await vault({ notes, dot: {} }));
+    const first = (await found(c, { name: "Kettle rule first draft" })).results[0]!;
+    expect([first.id, first.standing, first.replaced_by?.id]).toEqual([urn(1), "superseded", urn(3)]);
+    await c.close();
+  });
+
   it("matches the name of a concept's entity and the names and aliases of entities it refers to", async () => {
     const c = await connect(await vault());
     // The foundry's profile is titled otherwise but names its entity; the bearing only refers to the entity record.

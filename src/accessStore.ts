@@ -35,10 +35,13 @@ export class AccessStore {
   constructor(private readonly adapter: () => LocalAdapter, private readonly debug: (event: string, detail?: Record<string, unknown>) => void = () => undefined) {}
 
   /**
-   * Read every bundle's file afresh. Changes not yet written are dropped, so
-   * that a file somebody deleted is not brought back by a reload.
+   * Read every bundle's file afresh. What was counted and not yet written
+   * is written first, so that a reload loses no read. A file somebody
+   * deleted comes back holding only those reads, as it would at the next
+   * write without a reload.
    */
   async load(roots: readonly string[]): Promise<void> {
+    if (this.dirty.size) await this.flush();
     window.clearTimeout(this.timer);
     this.timer = 0;
     await this.writing;

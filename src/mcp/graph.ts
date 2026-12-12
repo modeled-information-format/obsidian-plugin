@@ -11,7 +11,7 @@ import * as z from "zod/v4";
 import { codesIn, matchNames, type NameCandidate, type NameMatch } from "../engine/names";
 import { RELATIONSHIP_ARG_TEXT_MAX, relationshipTypesText } from "../engine/relationship-text";
 import { neighbourhood, searchChains, shortestChains } from "../engine/traverse";
-import { standingOf } from "../engine/validity";
+import { currentVersion, standingOf } from "../engine/validity";
 import type { ConceptRef, ConceptSummary, EdgeView, McpHost, Weighing } from "./host";
 import {
   asOf, CHARACTER_LIMIT, DEFAULT_NEIGHBORHOOD_NODES, DEFAULT_PATHS, fail, finish, GRAPH_TOOL_NAMES, hidden, MAX_CHAIN, MAX_NAME_CANDIDATES, MAX_NEIGHBORHOOD_DEPTH, MAX_NEIGHBORHOOD_EDGES, MAX_NEIGHBORHOOD_NODES, MAX_PATHS,
@@ -384,7 +384,8 @@ export function searchByName(
       if (!concept) return [];
       const weighing = host.weigh(m.key, at);
       const standing = standingOf(m.key, source);
-      const replacement = standing === "superseded" ? source.replacements(m.key).find((r) => standingOf(r, source) === "current") : undefined;
+      // The version that holds, however many versions lie between.
+      const replacement = standing === "superseded" ? currentVersion(m.key, source) : undefined;
       const replacedBy = replacement === undefined ? undefined : refFor(replacement);
       return [
         {
