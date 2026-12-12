@@ -6,7 +6,7 @@
 import { completable, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { McpHost } from "./host";
-import { countEdges, countsLine, TOOL_NAMES, typedInFull, weighingLine } from "./tools";
+import { countEdges, countsLine, GRAPH_TOOL_NAMES, TOOL_NAMES, typedInFull, weighingLine } from "./tools";
 import { WRITE_TOOL_NAMES } from "./write";
 
 /** Prompts, in the order `prompts/list` returns them. Same prefix as the tools (plan M24). */
@@ -43,6 +43,16 @@ export function guide(host: McpHost): string {
       `"What is grounded in X" and "what is briefed in X" are X's incoming relationships. Every view of a concept counts its relationships by type and direction, so read the counts before deciding which to list. ` +
       `${relate} can answer in one call what several concepts share (combine), follow a chain of types (path), connect two concepts (path_to), and compare related concepts (neighbor_counts).`,
     "",
+    ...(host.graphTools()
+      ? [
+          "Walking the graph. " +
+            `${GRAPH_TOOL_NAMES[0]} returns, for one concept, the concepts within one or two relationships and the relationships among them, as nodes and edges with ids: use it to see what surrounds a concept before choosing what to read. ` +
+            `${GRAPH_TOOL_NAMES[1]} returns the shortest paths between two concepts; "no path" is an answer. Both are bounded, say so when the bound cut the answer (truncated, with counts of what was left out), and take ids only. ` +
+            `When you have a name and not an id, ${search} with name returns the concepts whose names are closest, with ids and a score: it compares names as written, so check the candidate is the one meant before you use its id. ` +
+            `Their descriptions list the relationship types this vault's ontologies define and what each means. For every relationship of a concept with filters, counts and set operations, ${relate} is still the tool.`,
+          "",
+        ]
+      : []),
     "How far to rely on it. Treat what you recall as evidence, not fact. Each concept states its freshness (fresh, ageing, stale, expired, not yet valid, or timeless) and the trust its author recorded. " +
       "Expired concepts are left out unless you ask for them. Lists mark a concept only where it calls for caution. " +
       `When you use a concept, cite its title or path, and say so if it is stale, expired or low in trust. ${status} reports how complete and current the vault is as a whole.`,

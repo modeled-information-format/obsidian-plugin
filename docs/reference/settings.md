@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:20:00Z
+modified: 2026-12-12T00:40:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -92,6 +92,7 @@ vault and wins: see
 | MCP port | `mcpPort` | 27182 | The localhost port this vault's MCP server listens on. Each open vault needs its own. If the port is in use the server stays off and says so; it never moves to another port |
 | MCP token | `mcpToken` | generated | Bearer token an MCP client must send. Generated the first time the server is turned on; **Regenerate** replaces it at once |
 | Allow MCP writes | `mcpAllowWrites` | off | Let MCP clients create, edit, merge, and supersede concepts, and add, change, or remove typed relationships, citations, and entity references. A concept a client writes is marked `agent_inferred`, and one it writes, edits, or merges has trust `uncertain` until reviewed in the agent review panel. Every write shows a notice and is logged to `mcp-audit.log` in the plugin folder. A note with unsaved edits is never written |
+| MCP graph tools | `mcpGraphTools` | off | Offer MCP clients two more read tools: `mif_vault_expand_neighborhood` (the concepts within one or two relationships of a concept, with the relationships among them) and `mif_vault_find_path` (the shortest paths between two concepts). Both are bounded and take concept ids only, so `mif_vault_search_concepts` also gains `name`, which finds a concept's id from a name that is only roughly right. Their descriptions list the relationship types the loaded ontologies define. With it off, clients are offered exactly the tools they were before. It changes what this device's server offers, not what any search returns, so it is a device setting and cannot be set in `.mif/config.yaml`. See [MCP server](mcp.md#graph-tools) |
 | Review notes agents write into files | `reviewFileWrites` | off | List in the agent review panel the notes an agent writes straight into files (`sourceType: agent_inferred`), past the MCP server, from the day this is turned on. Which notes are known is kept in `.mif/agent-review.json`: ids, and no text |
 | (asked once) | `reviewFileWritesAsked` | off | Whether you have answered the question that offers the setting above. It is asked once, in a notice that stays, in a vault where agents have written notes |
 | MCP write limit | `mcpWriteLimit` | 30 | How many writes MCP clients may make within the write window. Past it a write is refused until earlier ones age out. A plan to relate every pair above a threshold, which you confirm each time, counts as one |

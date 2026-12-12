@@ -79,7 +79,8 @@ async function tab(settings = {}, vault: Record<string, Record<string, unknown>>
     refreshCorpora: () => void refreshed.push(live.ontologyScope),
   };
   const refreshed: string[] = [];
-  const plugin = { settings: live, manager, store: { status: { cached: [] } }, mcp: { status: { state: "off" } }, saveSettings: async () => void saved.push(JSON.stringify(live)), reconcileStores: async () => undefined };
+  const synced: boolean[] = [];
+  const plugin = { settings: live, manager, store: { status: { cached: [] } }, mcp: { status: { state: "off" }, sync: async () => (synced.push(live.mcpGraphTools), { state: "off" }) }, saveSettings: async () => void saved.push(JSON.stringify(live)), reconcileStores: async () => undefined };
   const t = new MifSettingTab({} as never, plugin as never);
   const defs = () => t.getSettingDefinitions() as unknown as Def[];
   /** Draw one row, and give back its description and the controls it drew. */
@@ -90,7 +91,7 @@ async function tab(settings = {}, vault: Record<string, Record<string, unknown>>
     item.render(new Setting({} as never));
     return { desc: item.desc, controls: controls.slice(from) };
   };
-  return { t, defs, row, live, saved, refreshed };
+  return { t, defs, row, live, saved, refreshed, synced };
 }
 
 describe("settings tab", () => {
@@ -105,7 +106,7 @@ describe("settings tab", () => {
     const declared = defs().flatMap((d) => (d.type === "group" ? [...(d.heading ? [{ name: d.heading, desc: "", heading: true }] : []), ...d.items!.map((i) => ({ name: i.name, desc: i.desc, heading: false }))] : []));
     (t as unknown as { draw(): void }).draw();
     expect(made).toEqual(declared);
-    expect(declared.filter((d) => !d.heading)).toHaveLength(38);
+    expect(declared.filter((d) => !d.heading)).toHaveLength(39);
   });
 
   it("gives every row a name of its own and a description, so that a search can find it", async () => {
@@ -231,6 +232,19 @@ describe("settings tab", () => {
       await row.controls[0]!.change!("all" as never);
       expect(held.live.ontologyScope).toBe("all");
       expect(held.saved).toEqual([]);
+    });
+
+    it("offers the MCP graph tools as a switch that is off, and brings the server in line when it is turned", async () => {
+      const open = await tab();
+      const graph = await open.row("MCP graph tools");
+      expect(graph.desc).toContain("Off by default; with it off, clients are offered exactly the tools they were before.");
+      expect(graph.controls).toMatchObject([{ kind: "toggle", value: false }]);
+      await graph.controls[0]!.change!(true as never);
+      expect(open.live.mcpGraphTools).toBe(true);
+      expect(open.saved).toHaveLength(1);
+      expect(open.synced).toEqual([true]);
+      // It is a device setting: a bundle's configuration file cannot hold it.
+      expect(RETRIEVAL_KEY_NAMES).not.toContain("mcpGraphTools");
     });
 
     it("has a row for every retrieval setting", async () => {

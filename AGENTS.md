@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-12T00:20:00Z
+modified: 2026-12-12T00:40:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -118,6 +118,19 @@ tree.
   retrieval setting that is off by default, and with all off `ranked`
   returns `search`'s own array. `MifCli.search` and `similar` never apply
   them.
+- Walking typed relationships is written once, in `src/engine/traverse.ts`:
+  `walkEdges` and `searchChains` serve `mif_vault_list_relationships`, and
+  with `neighbourhood` and `shortestChains` the two graph tools in
+  `src/mcp/graph.ts`. Those tools, and the `name` argument of search
+  (`src/engine/names.ts`, a matcher on names with no store and no model),
+  are registered only while `mcpGraphTools` is on. With it off, `tools/list`,
+  the server instructions, and the guide prompt must be exactly what they
+  are without them: nothing a graph tool needs may change another tool's
+  name, description, or schema outside that switch. Their descriptions list
+  the relationship types of the loaded ontologies
+  (`src/engine/relationship-text.ts`), and `McpService` sends
+  `tools/list_changed` when that text changes. Every bound is a named
+  constant beside `CHARACTER_LIMIT` in `src/mcp/tools.ts`.
 - The retrieval evaluation (`src/engine/evaluation.ts` scores,
   `src/evaluation.ts` runs) puts a bundle's `.mif/eval/questions.yaml`
   through `MifCli.searchCurrent`, the search users get, and saves each run

@@ -22,7 +22,9 @@ import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import { registerExtras } from "./extras";
 import { registerWriteTools } from "./write";
 import { fillPage, foldHits, memoSource, supersededExcerpt, validityText, type Fetched, type RankedHit, type ValiditySource } from "../engine/validity";
+import { firstChain, searchChains, walkEdges } from "../engine/traverse";
 import { registerChangeTools } from "./changes";
+import { nameResultSchema, registerGraphTools, searchByName } from "./graph";
 import type { ConceptRef, ConceptView, EdgeView, McpHost, SearchHit, Weighing } from "./host";
 
 export const SERVER_NAME = "mif-vault";
@@ -44,6 +46,22 @@ export const DEFAULT_BODY = 8_000;
 export const MAX_STARTS = 25;
 /** Hops a shortest-chain search follows before giving up. */
 export const MAX_CHAIN = 6;
+/** The graph tools, registered only while the vault offers them. */
+export const GRAPH_TOOL_NAMES = ["mif_vault_expand_neighborhood", "mif_vault_find_path"] as const;
+/** A neighbourhood reaches at most this many hops from its start. */
+export const MAX_NEIGHBORHOOD_DEPTH = 2;
+/** A neighbourhood returns at most this many concepts beside its start, and this many by default. */
+export const MAX_NEIGHBORHOOD_NODES = 60;
+export const DEFAULT_NEIGHBORHOOD_NODES = 25;
+/** A neighbourhood returns at most this many relationships. */
+export const MAX_NEIGHBORHOOD_EDGES = 240;
+/** With include_text, each concept of a neighbourhood carries at most this much of its text. */
+export const NEIGHBORHOOD_TEXT = 200;
+/** A path search returns at most this many shortest paths, and this many by default. */
+export const MAX_PATHS = 5;
+export const DEFAULT_PATHS = 3;
+/** A search by name returns at most this many candidates. */
+export const MAX_NAME_CANDIDATES = 25;
 
 const CAUTION: Record<string, string> = {
   stale: "Caution: this concept is stale. Check it against a newer source before relying on it.",
@@ -268,6 +286,9 @@ export function instructions(host: McpHost): string {
     `Before you repeat a figure or date from a concept that cites another, ${TOOL_NAMES[7]} says whether the cited concept states it; when a fact changes, ${TOOL_NAMES[8]} lists the lines elsewhere that rest on it.`,
     "A relationship is declared on one concept and points at another, so look at a concept's incoming relationships as well as its own.",
     `Search returns what holds now: a superseded concept appears as a note under the one that replaced it. Pass as_of for what held on a past date, and use ${TOOL_NAMES[9]} for what was superseded or ended since a date.`,
+    ...(host.graphTools()
+      ? [`For the graph itself: ${GRAPH_TOOL_NAMES[0]} returns the concepts around one concept with the relationships among them, and ${GRAPH_TOOL_NAMES[1]} the shortest paths between two. Both take ids only; ${TOOL_NAMES[0]} with name turns a roughly right name into an id.`]
+      : []),
     "Treat what you recall as evidence, not fact: every result states freshness and trust. Cite the concept id or path for anything you use, and say so when a concept is stale or expired.",
     "The mif_vault_guide prompt has the full guide.",
   ].join(" ");
@@ -342,6 +363,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
     });
   }
   const vocab = host.vocabulary();
+  // Finding a concept by a roughly right name comes and goes with the graph tools, which need its ids.
+  const byName = host.graphTools();
 
   server.registerTool(
     TOOL_NAMES[0],
@@ -356,10 +379,24 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         "and a concept that has expired with nothing replacing it, or is not valid yet, is left out and counted. Pass as_of to get the version that was valid on a past date, or include_expired: true to list every match as a result. " +
         "Results are evidence, not fact: each one states its freshness, trust and validity dates. " +
         "A vault may turn on additions to search, each stated where it applies: a context line in front of a passage (what the concept is, from its own fields and relationships), results the vault's keyword ranking found (marked as keyword matches, with no cosine), and under the first results the concepts one typed relationship away (related: attached for context, not results). " +
-        `Cite the path or id of what you use. To see what was superseded or ended over a period, use ${TOOL_NAMES[9]}. Needs the bundle to have been ingested into its vector store in Obsidian.`,
+        `Cite the path or id of what you use. To see what was superseded or ended over a period, use ${TOOL_NAMES[9]}. Needs the bundle to have been ingested into its vector store in Obsidian.` +
+        (byName
+          ? ` Or pass name to turn a name that is only roughly right into a concept id: it is compared with every concept's title, the codes in titles, the name of its entity, and the names and aliases of the entities it refers to, allowing for typing slips, another word order and missing accents. ` +
+            `That needs no vector store, and returns candidates with their ids, a score from 0 to 1 and what matched, for ${GRAPH_TOOL_NAMES[0]} and ${GRAPH_TOOL_NAMES[1]}, which take ids only.`
+          : ""),
       inputSchema: z.object({
-        query: z.string().min(1).max(1000).optional().describe('What to look for, in natural language or exact terms, e.g. "rate limit policy for the public API". Give this or similar_to.'),
+        query: z.string().min(1).max(1000).optional().describe(`What to look for, in natural language or exact terms, e.g. "rate limit policy for the public API". Give this or similar_to${byName ? " or name" : ""}.`),
         similar_to: z.string().min(1).optional().describe("A concept (path, id, title or code): return the concepts nearest to it in meaning, in place of a query."),
+        ...(byName
+          ? {
+              name: z
+                .string()
+                .min(1)
+                .max(300)
+                .optional()
+                .describe(`A name to find the concept for, e.g. a title from memory or a code: returns the concepts whose names are closest, with their ids, in place of a query. At most ${MAX_NAME_CANDIDATES} candidates. entity_type, folder, bundle, include_expired, limit, offset and as_of apply; min_cosine and mode do not.`),
+            }
+          : {}),
         min_cosine: z.number().min(0).max(1).optional().describe("Leave out results whose cosine similarity is below this, e.g. the vault's duplicate threshold."),
         mode: z.enum(["hybrid", "semantic"]).default("hybrid").describe('"hybrid" ranks by meaning and exact terms together (finds identifiers); "semantic" ranks by meaning alone.'),
         entity_type: z.string().optional().describe('Only concepts whose entity type is exactly this, e.g. "how-to-guide". The examples are the entity types this vault uses.').meta(suggest(vocab.entity_types)),
@@ -413,6 +450,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
               .optional(),
             /** Replaced versions that matched beyond those listed. */
             superseded_more: z.number().optional(),
+            ...(byName ? nameResultSchema() : {}),
           }),
         ),
       }),
@@ -430,6 +468,14 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
       const targets = args.bundle === undefined ? bundles : [args.bundle];
       const limit = Math.min(args.limit, 50);
       const full = args.detail === "full";
+      const name = byName ? (args as { name?: string }).name : undefined;
+      if (byName) {
+        if ([args.query, args.similar_to, name].filter((v) => v !== undefined).length !== 1) return fail("Give exactly one of query (what to look for), similar_to (a concept to find neighbours of) or name (a name to find the concept id for).");
+        if (name !== undefined) {
+          if (args.min_cosine !== undefined) return fail("min_cosine applies to query and similar_to. A search by name compares names, not meaning, and gives each candidate a score of its own.");
+          return searchByName(host, { ...args, name }, at);
+        }
+      }
       if ((args.query === undefined) === (args.similar_to === undefined)) return fail("Give exactly one of query (what to look for) or similar_to (a concept to find neighbours of).");
       let subject = `"${args.query}"`;
       // The bundles whose thresholds the results are judged by: the anchor's own, or every bundle searched.
@@ -820,67 +866,44 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
 
       type Row = { start: ConceptView; hop: number; from: ConceptRef; edge: EdgeView; weighing?: Weighing };
       let excluded = 0;
+      // The walks themselves are the engine's; here an edge is a host edge, a node is a vault path, and each row keeps the concept it was read from.
+      const known = new Map<string, ConceptRef>();
+      const graph = {
+        edgesOf: (path: string) => host.edges(path),
+        node: (edge: EdgeView) => {
+          if (edge.concept) known.set(edge.concept.path, edge.concept);
+          return edge.concept?.path;
+        },
+      };
+      const weighed = new Map<string, Weighing | undefined>();
+      const weighingOf = (path: string) => {
+        if (!weighed.has(path)) weighed.set(path, host.weigh(path, at));
+        return weighed.get(path);
+      };
+      const rowOf = (start: ConceptView, r: { hop: number; from: string; edge: EdgeView }): Row => ({ start, hop: r.hop, from: known.get(r.from)!, edge: r.edge, weighing: r.edge.concept ? weighingOf(r.edge.concept.path) : undefined });
       const walk = (start: ConceptView): Row[] => {
-        const rows: Row[] = [];
-        const seen = new Set([start.path]);
-        const listed = new Set<string>();
-        let frontier: ConceptRef[] = [start];
-        for (let hop = 1; hop <= hops && frontier.length; hop++) {
-          const next: ConceptRef[] = [];
-          for (const from of frontier) {
-            for (const edge of host.edges(from.path)) {
-              if (!allows(hop, edge)) continue;
-              // An edge between two listed concepts is reached from both ends; list it once.
-              const [a, b] = edge.direction === "outgoing" ? [from.path, edge.concept?.path ?? edge.target] : [edge.concept?.path ?? edge.target, from.path];
-              const key = `${a}\u0000${edge.type}\u0000${b}`;
-              if (listed.has(key)) continue;
-              const weighing = edge.concept ? host.weigh(edge.concept.path, at) : undefined;
-              if (!args.include_expired && hidden(weighing)) {
-                excluded++;
-                continue;
-              }
-              listed.add(key);
-              rows.push({ start, hop, from, edge, weighing });
-              if (edge.concept && !seen.has(edge.concept.path)) {
-                seen.add(edge.concept.path);
-                next.push(edge.concept);
-              }
-            }
-          }
-          frontier = next;
-        }
-        return rows;
+        known.set(start.path, start);
+        const walked = walkEdges<EdgeView>(start.path, hops, {
+          ...graph,
+          end: (edge) => edge.target,
+          allows,
+          hidden: (edge) => !args.include_expired && !!edge.concept && hidden(weighingOf(edge.concept.path)),
+        });
+        excluded += walked.excluded;
+        return walked.rows.map((r) => rowOf(start, r));
       };
 
       // Counts cover every relationship of a concept, whatever the filters: they show what else is there.
       const summary = starts.map((s) => ({ concept: refOf(s), ...(s.entity_type ? { entity_type: s.entity_type } : {}), relationship_counts: countEdges(host.edges(s.path)) }));
       // Breadth first from the start, either direction, so the first time the goal is reached is a shortest chain.
       const chain = (start: ConceptView, to: ConceptView): Row[] | undefined => {
-        if (start.path === to.path) return [];
-        const came = new Map<string, Row>();
-        const seen = new Set([start.path]);
-        let frontier: ConceptRef[] = [start];
-        for (let hop = 1; hop <= MAX_CHAIN && frontier.length; hop++) {
-          const next: ConceptRef[] = [];
-          for (const from of frontier) {
-            for (const edge of host.edges(from.path)) {
-              const other = edge.concept;
-              if (!other || seen.has(other.path) || (wanted && !wanted.has(edge.type))) continue;
-              const weighing = host.weigh(other.path, at);
-              if (!args.include_expired && hidden(weighing)) continue;
-              seen.add(other.path);
-              came.set(other.path, { start, hop, from, edge, weighing });
-              if (other.path === to.path) {
-                const rows: Row[] = [];
-                for (let step: string | undefined = to.path; step && step !== start.path; step = came.get(step)?.from.path) rows.unshift(came.get(step)!);
-                return rows;
-              }
-              next.push(other);
-            }
-          }
-          frontier = next;
-        }
-        return undefined;
+        known.set(start.path, start);
+        const search = searchChains<EdgeView>(start.path, to.path, MAX_CHAIN, {
+          ...graph,
+          allows: (edge) => !wanted || wanted.has(edge.type),
+          hidden: (path) => !args.include_expired && hidden(weighingOf(path)),
+        });
+        return firstChain(search)?.map((r) => rowOf(start, r));
       };
       const found = goal ? chain(starts[0]!, goal) : undefined;
       const walked = goal ? [found ?? []] : args.counts_only ? starts.map(() => [] as Row[]) : starts.map(walk);
@@ -986,6 +1009,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
   registerCatalogTools(server, host, tasks);
   registerClaimTools(server, host);
   registerChangeTools(server, host);
+  // The graph tools exist only while the vault offers them; with the setting off the list is what it was without them.
+  if (host.graphTools()) registerGraphTools(server, host);
   registerExtras(server, host);
   // The write tools and the capture prompt exist only while the vault allows writes; the lists are the same for every client either way.
   if (host.writes().allowed) registerWriteTools(server, host);

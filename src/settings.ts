@@ -72,6 +72,8 @@ export interface MifSettings {
   mcpPurpose: string;
   /** Let MCP clients write: create and supersede concepts, change relationships, add citations and entities, ingest. Off until turned on. */
   mcpAllowWrites: boolean;
+  /** Offer MCP clients the two graph traversal tools (a bounded neighbourhood, and the shortest paths between two concepts) and finding a concept's id by a roughly right name. Off until turned on. */
+  mcpGraphTools: boolean;
   /** Writes an MCP client may make within the window below; more are refused until the window moves on. */
   mcpWriteLimit: number;
   /** List notes agents write straight into files in the agent review panel, from the day this is turned on. */
@@ -130,6 +132,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   mcpToken: "",
   mcpPurpose: "",
   mcpAllowWrites: false,
+  mcpGraphTools: false,
   mcpWriteLimit: 30,
   reviewFileWrites: false,
   reviewFileWritesAsked: false,

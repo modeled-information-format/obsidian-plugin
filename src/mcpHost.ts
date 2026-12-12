@@ -5,7 +5,7 @@
 
 import type { App } from "obsidian";
 import type { Hit, IndexStatus, MifCli } from "./cliBridge";
-import { buildProfile, chainSchema, checkClaims, ontologyScopeText, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
+import { buildProfile, chainSchema, checkClaims, ontologyScopeText, openingText, orderRelationshipTypes, relationshipTypesOf, relationshipTypesText, type RelationshipTypeInfo, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
@@ -540,6 +540,33 @@ export class VaultMcpHost implements McpHost {
     });
   }
 
+  graphTools(): boolean {
+    return this.settings().mcpGraphTools === true;
+  }
+
+  relationshipTypes(): RelationshipTypeInfo[] {
+    const roots = this.manager.bundleRoots();
+    const infos = roots.flatMap((root) => this.manager.bundleInfo(root) ?? []);
+    // A bundle's own declared types (.mif/config.yaml relationship_types); the core types are added by the engine.
+    const own = infos.flatMap((info) => [...info.registry.types.values()].filter((t) => !t.core).map((t): RelationshipTypeInfo => ({ type: t.token, ...(t.description ? { description: t.description } : {}), from: [], to: [], source: "bundle configuration" })));
+    return orderRelationshipTypes(relationshipTypesOf(infos.map((info) => info.corpus), own), this.vocabulary().relationship_types);
+  }
+
+  entityNames(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const a of this.manager.all()) {
+      const entity = a.isConcept ? a.frontmatter?.entity : undefined;
+      const name = entity && typeof entity === "object" ? str((entity as Record<string, unknown>).name) : undefined;
+      if (name) out.set(a.path, name);
+    }
+    return out;
+  }
+
+  opening(path: string, max: number): string | undefined {
+    const a = this.manager.get(path);
+    return a?.isConcept ? openingText(a.frontmatter ?? {}, a.body ?? "", max) || undefined : undefined;
+  }
+
   ontologyScopes(bundles: string[]): OntologyScopeView[] {
     return bundles.flatMap((bundle) => {
       const status = this.manager.ontologyStatus(bundle);
@@ -872,7 +899,7 @@ export class SwitchMirror {
  */
 export class McpService {
   private endpoint?: McpEndpoint;
-  private running?: { port: number; writes: boolean };
+  private running?: { port: number; writes: boolean; graph: string };
   private queue: Promise<unknown> = Promise.resolve();
   /** The resources as last told to clients, to work out what changed since. */
   private told?: Map<string, string>;
@@ -917,6 +944,7 @@ export class McpService {
         this.endpoint.promptsChanged();
         this.log("mcp-tools-changed", { writes: s.mcpAllowWrites });
       }
+      this.graphChanged();
       return this.status;
     }
     const http = this.http();
@@ -934,7 +962,7 @@ export class McpService {
         version: this.version,
         onError: (error) => this.log("mcp-error", { message: error.message }),
       });
-      this.running = { port: s.mcpPort, writes: s.mcpAllowWrites };
+      this.running = { port: s.mcpPort, writes: s.mcpAllowWrites, graph: this.graphSignature() };
       this.told = this.host.signatures();
       this.log("mcp-started", { port: s.mcpPort });
       return (this.status = { state: "running", url: this.endpoint.url });
@@ -944,6 +972,26 @@ export class McpService {
       this.log("mcp-start-failed", { port: s.mcpPort, code });
       return (this.status = { state: "failed", reason });
     }
+  }
+
+  /**
+   * What the tool list says about the graph tools: whether they are offered, and the relationship types
+   * their descriptions name, which come from the loaded ontologies.
+   */
+  private graphSignature(): string {
+    return this.host.graphTools() ? `on\n${relationshipTypesText(this.host.relationshipTypes())}` : "off";
+  }
+
+  /** Tell listening clients the tool list changed when the graph tools were turned on or off, or the relationship types they describe changed. */
+  private graphChanged(): void {
+    if (!this.endpoint || !this.running) return;
+    const now = this.graphSignature();
+    if (now === this.running.graph) return;
+    const offered = (sig: string) => sig !== "off";
+    const toggled = offered(now) !== offered(this.running.graph);
+    this.running.graph = now;
+    this.endpoint.toolsChanged();
+    this.log("mcp-tools-changed", { graph: offered(now), ...(toggled ? {} : { relationshipTypes: true }) });
   }
 
   /**
@@ -969,6 +1017,8 @@ export class McpService {
     for (const uri of updated) this.endpoint.resourceUpdated(uri);
     if (listChanged) this.endpoint.resourcesChanged();
     if (updated.length || listChanged) this.log("mcp-resources-changed", { updated: updated.length, listChanged });
+    // The ontologies may have changed with the vault, and the graph tools' descriptions with them.
+    this.graphChanged();
   }
 
   async dispose(): Promise<void> {

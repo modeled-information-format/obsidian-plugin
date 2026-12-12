@@ -159,3 +159,15 @@ export {
   checkClaims, citationMismatches, ClaimChecker, CLAIM_PROBLEM_TEXT, contentStems, dependentLines, lineFigures, LinkResolver, proseLines, removedLines, statedRelationship,
   type ClaimProblem, type ClaimProblemKind, type ClaimReport, type DependentLine, type StatedRelationship, type UnverifiableLine,
 } from "./claims";
+export {
+  edgeOrder, firstChain, neighbourhood, searchChains, shortestChains, walkEdges,
+  type ChainOptions, type Chains, type ChainSearch, type ChainStep, type NeighbourEdge, type NeighbourNode, type Neighbourhood, type NeighbourOptions, type WalkEdge, type WalkOptions, type WalkRow, type WalkSource,
+} from "./traverse";
+export {
+  codesIn, editDistance, matchNames, NAME_KIND_WEIGHT, NAME_MIN_SCORE, NAME_WORD_LIKENESS, normalizeName, squashCode, wordLikeness,
+  type NameCandidate, type NameHow, type NameKind, type NameMatch, type NameSource,
+} from "./names";
+export {
+  oneLineMeaning, orderRelationshipTypes, RELATIONSHIP_ARG_TEXT_MAX, RELATIONSHIP_ENDS, RELATIONSHIP_MEANING_MAX, RELATIONSHIP_TEXT_MAX, relationshipTypesOf, relationshipTypesText, relationshipTypeText,
+  type RelationshipTypeInfo,
+} from "./relationship-text";

@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-12T00:20:00Z
+modified: 2026-12-12T00:40:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -89,6 +89,129 @@ Always offered.
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
 | `mif_vault_list_changes` | Lists what changed over a period, oldest first: each concept that was superseded, with the concept that replaced it and when that took effect, then each concept whose validity ended with nothing replacing it. Reads the graph only; needs no vector store. | `since`, `until`, `bundle`, `type`, `namespace`, `entity_type`, `folder`, `limit`, `offset` |
+
+## Graph tools
+
+Offered only while **Settings → MIF → MCP graph tools** is on. It is off by
+default, and with it off `tools/list`, the server's instructions, and the
+guide prompt are what they were before these tools existed. Turning it on or
+off needs no restart: a client listening for list changes is told at once,
+and one that keeps the list for the minute the server allows sees the change
+when it asks again. The setting adds read tools only; it neither adds nor
+removes a write tool.
+
+| Tool | What it does | Main options |
+|---|---|---|
+| `mif_vault_expand_neighborhood` | Returns the concepts within one or two typed relationships of a concept, and the relationships among them, as nodes and edges. A node has the concept's id, path, title, entity type, hop, freshness, validity dates, and trust; an edge has the id that declares it, its type, and the id it points at. Reads the graph only. | `id`, `depth`, `types`, `direction`, `include_expired`, `include_text`, `limit`, `as_of` |
+| `mif_vault_find_path` | Returns the shortest paths between two concepts: each an ordered list of concepts, each with the relationship types and direction that lead to the next. Finding no path is an answer (`found: false`), not an error. Reads the graph only. | `from`, `to`, `max_hops`, `types`, `direction`, `include_expired`, `limit`, `as_of` |
+| `mif_vault_search_concepts` with `name` | Finds a concept's id from a name that is only roughly right. Give exactly one of `query`, `similar_to`, and `name`. Needs no vector store and no `mif-cli`. | `name`, `entity_type`, `folder`, `bundle`, `include_expired`, `limit`, `offset`, `as_of` |
+
+### Ids only
+
+`id`, `from`, and `to` take `urn:mif:<uuid>` or the uuid alone. A title, a
+code, or a path is refused, and the message says to call
+`mif_vault_search_concepts` with `name`. Every other tool's results carry
+ids, so a walk that starts from a search or a listing needs no name at all.
+An id carried by two notes is refused as well, with the paths of both.
+
+A note with no valid id can still be a node. It is named by its vault path,
+in the node (which then has no `id`) and in the `from` and `to` of its
+edges.
+
+### Bounds
+
+| Bound | Value |
+|---|---|
+| Depth of a neighbourhood | 1 or 2; a larger `depth` is refused |
+| Concepts in a neighbourhood, beside the start | 25 by default, 60 at most; a larger `limit` is treated as 60 |
+| Relationships in a neighbourhood | 240 at most |
+| Text per concept with `include_text` | 200 characters: its `summary`, or the start of its text |
+| Hops of a path | `max_hops` 1 to 6, 4 by default |
+| Paths returned | 3 by default, 5 at most, all of the shortest length |
+| Candidates for a name | 10 by default, 25 at most |
+| Size of any answer | 25,000 characters, in the format returned |
+
+A neighbourhood is walked breadth first. The relationships of each concept
+are followed by type, then those it declares before those declared to it,
+then by the path of the concept at the other end, so the same call returns
+the same graph. The nearest concepts are kept. When a bound cut the answer,
+`truncated` is true and `omitted` counts the concepts and relationships
+within the depth that are not in it; `total_nodes` and `total_edges` are the
+counts before the bound. Only relationships between two returned concepts
+are returned. `omitted.expired` counts concepts left out for having expired
+or not yet being valid, and `omitted.unresolved` counts relationships whose
+target is not a concept of the bundle. Relationships stay inside a bundle,
+so a neighbourhood and a path do too.
+
+Paths are ordered by the titles of the concepts they pass through, step by
+step from `from`, then by path. `total_paths` is the number of different
+shortest paths, counted by the concepts they pass through, and `truncated`
+is true when it is more than were returned. Two concepts joined by several
+relationships are one step that lists each type and direction. In a step's
+`to_next`, `outgoing` means the concept of that step declares the
+relationship and `incoming` means the next one does.
+
+`direction` on a neighbourhood applies at every hop: `outgoing` follows the
+relationships each concept declares, `incoming` those declared to it. On a
+path, `outgoing` follows relationships only in the direction declared, from
+`from` towards `to`, and `incoming` only against it.
+
+### Validity
+
+Both tools judge validity at `as_of`, or now. A concept that has expired or
+is not yet valid is left out of a neighbourhood and counted, and neither
+tool walks through one, unless `include_expired` is true. The two ends of a
+path are never left out for that reason. A superseded concept is kept and
+marked `standing: "superseded"`, since the relationship that replaces it is
+part of the graph. Nodes and steps state freshness, validity dates, and
+trust like every other result.
+
+### Finding an id by name
+
+`name` is compared with the names each concept goes by:
+
+| Name | `matched_name.kind` | Weight |
+|---|---|---|
+| Its title | `title` | 1 |
+| A code in its title, such as `WID-P-92`, `v2.1`, or `RFC7231` | `code` | 1 |
+| The name of its own entity (`entity.name`) | `entity-name` | 0.97 |
+| The name or an alias of an entity record it refers to | `referenced-entity` | 0.8 |
+
+Names are compared after folding case, accents, and punctuation, word by
+word in any order, each word allowed a small typing slip (one edit in a word
+of four to six letters, two up to eleven, three beyond; a swap of two
+neighbouring letters is one edit). A number matches only itself. A code
+matches however it is written: `WID-P-92`, `wid p 92`, and `widp92` are the
+same code. Each candidate has `name_score` from 0 to 1 and `matched_name`
+with the name that matched, its kind, and `how` (`exact`, `code`, `words`,
+or `close`). A score of 1 is the same name; candidates below 0.5 are not
+returned. Ties go to the concept that holds at the date asked about, then
+the shorter name, then the name, then the path.
+
+Nothing is searched by meaning, and no model or vector store is used, so the
+same name returns the same candidates on every device. Expired and
+not-yet-valid concepts are left out and counted unless `include_expired` is
+true. A superseded concept is listed, marked, with the concept that replaced
+it. `min_cosine` is refused with `name`, and `mode` has no effect.
+
+### Relationship types in the descriptions
+
+The descriptions of the two tools, and of their `types` argument, list the
+relationship types the vault can use: those its bundles' loaded ontologies
+declare, each with the first sentence of its description and the entity
+types it joins where the ontology says so (`fits-on (widget → part): …`),
+then a bundle's own `relationship_types`, then the MIF core types no
+ontology describes. The types the vault's concepts use come first; each
+group is in name order. The list is cut at 1,500 characters in a tool's
+description and 500 in an argument's, and ends "and n more" with the number
+left out. With no ontology loaded it says so and lists the core types.
+
+The list follows the ontologies each bundle has loaded, so it follows
+[`ontologyScope`](settings.md#ontologies-to-load): with `vault`, a cached
+ontology the vault does not use is not described. When the ontologies
+change, or a relationship type is used for the first time, the descriptions
+are made again and clients are sent `notifications/tools/list_changed`. A
+`types` value the vault does not have is refused, with the ones it has.
 
 ### What search returns for expired and superseded concepts
 
@@ -428,6 +551,7 @@ resource subscriptions. To a client listening on `subscriptions/listen`:
 | `notifications/resources/updated` | a concept, entity or ontology the client subscribed to changed |
 | `notifications/resources/list_changed` | one was added or removed |
 | `notifications/tools/list_changed`, `notifications/prompts/list_changed` | **Allow MCP writes** was switched |
+| `notifications/tools/list_changed` | **MCP graph tools** was switched; or, while it is on, the relationship types its tools' descriptions list changed |
 
 ## Tasks
 

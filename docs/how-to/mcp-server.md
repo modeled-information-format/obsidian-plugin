@@ -2,7 +2,7 @@
 id: ea1df436-4f66-4229-acbe-321b20c7d603
 type: procedural
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T23:27:48Z
+modified: 2026-12-12T00:40:00Z
 namespace: _procedural/learning
 title: Give an AI agent your vault as memory over MCP
 tags:
@@ -27,6 +27,8 @@ relationships:
   target: ../reference/settings.md
 - type: relates-to
   target: semantic-search.md
+- type: relates-to
+  target: ontologies-and-entities.md
 ontology:
   "@type": OntologyReference
   id: mif-docs
@@ -35,7 +37,7 @@ ontology:
 entity:
   name: Give an AI agent your vault as memory over MCP
   entity_type: how-to-guide
-description: Turn on the plugin's MCP server for a vault, connect Claude Code to it, let an agent read and, if you choose, write concepts, and review what it wrote (desktop only).
+description: Turn on the plugin's MCP server for a vault, connect Claude Code to it, let an agent read, walk the graph and, if you choose, write concepts, and review what it wrote (desktop only).
 diataxis_type: how-to
 ---
 
@@ -110,7 +112,40 @@ Search by meaning needs `mif-cli` and an ingested bundle: see
 [Search concepts by meaning with mif-cli](semantic-search.md). Without them
 the agent is told so and uses titles and lists.
 
-## 4. Let an agent write, if you want that
+## 4. Let an agent walk the graph, if you want that
+
+The agent can already list a concept's relationships. Two more tools return
+a piece of the graph itself, by id, without reading any concept:
+
+1. **Settings → MIF → MCP graph tools:** turn it on. It is off by default.
+   The server does not restart. Claude Code picks the tools up when it next
+   asks for the list; if they do not show, run `/mcp` and reconnect.
+2. Ask a question about how things are connected:
+   - "What surrounds the returns policy?" The agent calls
+     `mif_vault_expand_neighborhood` and gets the concepts one or two
+     relationships away, with the relationships among them.
+   - "How is the sprocket connected to the foundry?" The agent calls
+     `mif_vault_find_path` and gets the shortest paths between the two. If
+     there is none within the hops it looked, it is told so.
+3. When the agent has a name and no id, it calls
+   `mif_vault_search_concepts` with `name`. That matches the name against
+   titles, codes in titles, and entity names and aliases, and allows for
+   typing slips, another word order, and missing accents. It needs no
+   vector store.
+
+Both tools are bounded: at most two relationships out and 60 concepts for a
+neighbourhood, at most six hops and five paths for a path. An answer that
+was cut says so and counts what was left out. The tools' descriptions list
+the relationship types your ontologies define, so the agent knows what each
+type means in this vault. To keep that list to the ontologies the vault
+uses, set **Ontologies to load** to **Only those the vault uses**: see
+[Use ontologies, namespaces, and entities](ontologies-and-entities.md).
+
+Turning the setting off removes the two tools and the `name` argument and
+leaves everything else as it was. [MCP server](../reference/mcp.md#graph-tools)
+has the details.
+
+## 5. Let an agent write, if you want that
 
 Agents can only read until you turn **Settings → MIF → Allow MCP writes**
 on. With it on, an agent can:
@@ -134,7 +169,7 @@ What protects the vault:
   in `mcp-audit.log` in the plugin's folder.
 - **MCP write limit** caps writes at 30 in 10 minutes unless you change it.
 
-## 5. Review what an agent wrote
+## 6. Review what an agent wrote
 
 A concept an agent writes, edits or merges into is marked as unverified,
 with the agent's name. Until you review it, anyone recalling it is told its
@@ -194,3 +229,4 @@ refused, because the token is another vault's.
 - relates-to [MCP server](../reference/mcp.md)
 - relates-to [Settings](../reference/settings.md)
 - relates-to [Search concepts by meaning with mif-cli](semantic-search.md)
+- relates-to [Use ontologies, namespaces, and entities](ontologies-and-entities.md)

@@ -2,6 +2,7 @@
 // Obsidian: the plugin supplies a host backed by MifManager and the mif-cli
 // bridge (src/mcpHost.ts), and tests supply one over the in-memory vault.
 
+import type { RelationshipTypeInfo } from "../engine/relationship-text";
 import type { ConceptValidity } from "../engine/validity";
 
 /** How much a recalled concept can be relied on. Returned with every concept. */
@@ -538,6 +539,21 @@ export interface McpHost {
   accessStatus(bundles: string[]): AccessView;
   /** The retrieval settings in force for each of these bundles, and where each value comes from. */
   retrievalSettings(bundles: string[]): RetrievalSettingsView[];
+  /**
+   * Whether the vault offers the graph traversal tools (a bounded neighbourhood, the shortest paths between two
+   * concepts) and finding a concept's id by a roughly right name. Off unless the user turned it on.
+   */
+  graphTools(): boolean;
+  /**
+   * The relationship types the vault can use, for a tool description: those its bundles' loaded ontologies and
+   * configuration declare, each with its meaning and the entity types it joins where stated, then the MIF core
+   * types none of them describes. The types concepts use come first; each group is by name.
+   */
+  relationshipTypes(): RelationshipTypeInfo[];
+  /** The name each concept gives its own entity (`entity.name`), by vault path. */
+  entityNames(): Map<string, string>;
+  /** What stands for the concept at a vault path beside another result: its summary, or the start of its text, at most `max` characters. */
+  opening(path: string, max: number): string | undefined;
   /** Which ontologies each of these bundles has loaded, under which scope, and how many cached ones were left out. */
   ontologyScopes(bundles: string[]): OntologyScopeView[];
 
