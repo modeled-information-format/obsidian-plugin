@@ -20,6 +20,8 @@ import {
 
 /** Prefixes the spec reserves (§10.2). */
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
+export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
+
 /** An ontology reference's `version` that means "the version of the definition loaded for this id" (MIF 1.5.0, §4.3). */
 export const LATEST_ONTOLOGY_VERSION = "latest";
 
@@ -31,7 +33,6 @@ export const LATEST_ONTOLOGY_VERSION = "latest";
 export function newOntologyReference(id: string, loaded: boolean): { id: string; version?: string } {
   return loaded ? { id, version: LATEST_ONTOLOGY_VERSION } : { id };
 }
-export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
 
 export interface SemanticContext {
   corpus: Corpus;
