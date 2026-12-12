@@ -1,8 +1,8 @@
 {
   "repo": "modeled-information-format/MIF",
-  "commit": "f4a1879ec1a3a11cb475945818dbda18f8c2b2f5",
+  "commit": "106f55c37c25aaf5da41ca7cc5b2619a6c903b3b",
   "branch": "origin/main",
-  "syncedAt": "2026-10-08T14:03:40.760Z",
+  "syncedAt": "2026-12-12T23:25:34.112Z",
   "files": [
     "citation.schema.json",
     "container.schema.json",

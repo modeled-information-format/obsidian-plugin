@@ -20,6 +20,8 @@ import {
 
 /** Prefixes the spec reserves (§10.2). */
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
+/** An ontology reference's `version` that means "the version of the definition loaded for this id" (MIF 1.5.0, §4.3). */
+export const LATEST_ONTOLOGY_VERSION = "latest";
 export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
 
 export interface SemanticContext {
@@ -98,7 +100,8 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
       out.push(warn("ontology-chain", `Ontology '${ontologyId}': ${(err as Error).message}.`, ["ontology"]));
     }
     const def = ctx.corpus.get(ontologyId);
-    if (declaredId && def && typeof ref?.version === "string" && ref.version !== def.version) {
+    // `latest` (MIF 1.5.0, §4.3) is the loaded definition's own version: never a mismatch.
+    if (declaredId && def && typeof ref?.version === "string" && ref.version !== LATEST_ONTOLOGY_VERSION && ref.version !== def.version) {
       out.push(info("ontology-version", `Declares ${declaredId} ${ref.version}; the loaded definition is ${def.version}.`, ["ontology", "version"]));
     }
   }

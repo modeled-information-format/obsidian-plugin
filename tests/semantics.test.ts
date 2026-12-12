@@ -32,6 +32,21 @@ describe("MIF example memories", () => {
   it("accept _semantic/land against an ontology that declares semantic/land", () => {
     expect(codes("agriculture/soil-profile-example.md")).toEqual(["ontology-version"]);
   });
+  it("report a pinned ontology version that differs from the loaded definition", () => {
+    const loaded = corpus.get("regenerative-agriculture")!.version;
+    const r = run({ ontology: { id: "regenerative-agriculture", version: "9.9.9" } });
+    expect(loaded).not.toBe("9.9.9");
+    expect(r.diagnostics.filter((d) => d.code === "ontology-version").map((d) => d.message)).toEqual([`Declares regenerative-agriculture 9.9.9; the loaded definition is ${loaded}.`]);
+  });
+  it("report no version mismatch for the loaded version, for latest, or for no version", () => {
+    const loaded = corpus.get("regenerative-agriculture")!.version;
+    for (const ontology of [{ id: "regenerative-agriculture", version: loaded }, { id: "regenerative-agriculture", version: "latest" }, { id: "regenerative-agriculture" }]) {
+      expect(run({ ontology }).diagnostics.map((d) => d.code)).not.toContain("ontology-version");
+    }
+  });
+  it("treat only the exact word latest as following the definition", () => {
+    expect(run({ ontology: { id: "regenerative-agriculture", version: "Latest" } }).diagnostics.map((d) => d.code)).toContain("ontology-version");
+  });
   it("flag the publishing ontology that exists nowhere", () => {
     expect(codes("publishing/state-adoption-example.md")).toEqual(["ontology-unknown"]);
   });
