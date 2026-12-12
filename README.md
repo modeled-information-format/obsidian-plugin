@@ -88,7 +88,7 @@ published. See
 
 The optional **mif-cli bridge** (desktop only, off until `mif-cli` is found
 on `PATH`, in a usual install folder, or at **Settings → MIF → mif-cli
-path**) runs mif-rs's `mif-cli` (0.13.0 or later) on your machine. The plugin
+path**) runs mif-rs's `mif-cli` (0.15.0 or later) on your machine. The plugin
 itself sends nothing; `mif-cli ingest` downloads its embedding model
 (`sentence-transformers/all-MiniLM-L6-v2`) from Hugging Face the first time
 and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a record of what the plugin ingested in `.mif/ingest-ledger.json` and of the embedding model that built the index in `.mif/index.json`. A search with a `mif-cli` that embeds with another model is refused, and a second index can be built beside the first before switching. Search lists what holds now: a match in a superseded concept is shown under the concept that replaced it, with its validity dates, and expired concepts are left out unless asked for. A retrieval evaluation runs your own questions through that search and reports recall and exact match per kind of question, on your machine, with no model as judge ([how-to](docs/how-to/measure-retrieval.md)).

@@ -54,7 +54,7 @@ fails if this list and the source disagree.
 
 | Command | What it does |
 |---|---|
-| New concept | Create a concept from a dialog (type, title, ontology, entity type, namespace, folder) |
+| New concept | Create a concept from a dialog (type, title, ontology, entity type, namespace, folder). When the chosen ontology is loaded, the concept's reference says `version: latest`: it follows the loaded definition |
 | Convert note to a concept | Add MIF frontmatter to the open note |
 | Add relationship | *Concept.* Add a typed relationship (frontmatter and body mirror) |
 | Regenerate body relationships from frontmatter | *Concept.* Rewrite the `## Relationships` section from frontmatter |
@@ -125,7 +125,7 @@ there. They read the ontology chain of the active note's bundle.
 | Remove embedding blocks from notes | Take the `embedding` block out of every concept that carries one, after saying how many and asking. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged. The vector store, its ledger, and the index registry are not touched, and no note reads as changed since ingest because of it. While **Write the embedding reference into notes** is on for a bundle, the next ingest of that bundle you start writes the blocks again: turn it off first to keep them out |
 | Write retrieval settings to the vault configuration | Write the retrieval settings now in force for a bundle (the two freshness bands, the three similarity thresholds, access tracking and whether it keeps concepts fresh, background ingest, the embedding reference, and the expected embedding model when one is known) into `obsidian_mif.retrieval` of that bundle's `.mif/config.yaml`, after saying what will be written and asking. The bundle is the active note's; with no note open and several bundles, it asks which. The file and its folder are created if they are not there; every other key, comment, and line of the file stays as it is. A file that is not valid YAML, or whose `obsidian_mif` block is written between braces on one line, is left untouched and the report says why. Afterwards the configuration is reloaded and a report lists what was written. From then on those values hold on every device that reads the vault. See [Settings](settings.md#retrieval-settings-in-the-vault-configuration-file) |
 
-## mif-cli (desktop, when mif-cli 0.13.0 or later is found)
+## mif-cli (desktop, when mif-cli 0.15.0 or later is found)
 
 | Command | What it does |
 |---|---|

@@ -22,6 +22,18 @@ import {
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
 export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
 
+/** An ontology reference's `version` that means "the version of the definition loaded for this id" (MIF 1.5.0, §4.3). */
+export const LATEST_ONTOLOGY_VERSION = "latest";
+
+/**
+ * The ontology reference a newly created concept carries. When the definition is loaded the reference
+ * follows it (`version: latest`), so it does not go stale when the definition's version rises. When it is
+ * not loaded there is nothing to follow, and the reference states no version.
+ */
+export function newOntologyReference(id: string, loaded: boolean): { id: string; version?: string } {
+  return loaded ? { id, version: LATEST_ONTOLOGY_VERSION } : { id };
+}
+
 export interface SemanticContext {
   corpus: Corpus;
   /** Custom reserved prefixes from .mif/config.yaml `reserved_prefixes`. */
@@ -98,7 +110,8 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
       out.push(warn("ontology-chain", `Ontology '${ontologyId}': ${(err as Error).message}.`, ["ontology"]));
     }
     const def = ctx.corpus.get(ontologyId);
-    if (declaredId && def && typeof ref?.version === "string" && ref.version !== def.version) {
+    // `latest` (MIF 1.5.0, §4.3) is the loaded definition's own version: never a mismatch.
+    if (declaredId && def && typeof ref?.version === "string" && ref.version !== LATEST_ONTOLOGY_VERSION && ref.version !== def.version) {
       out.push(info("ontology-version", `Declares ${declaredId} ${ref.version}; the loaded definition is ${def.version}.`, ["ontology", "version"]));
     }
   }

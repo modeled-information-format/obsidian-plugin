@@ -80,8 +80,12 @@ export function parseVersion(stdout: string): [number, number, number] | undefin
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
 }
 
-/** The oldest mif-cli the bridge works with: `search --format json` and its match fields arrive in 0.13.0. */
-export const MIN_CLI_VERSION: [number, number, number] = [0, 13, 0];
+/**
+ * The oldest mif-cli the bridge works with. 0.15.0 validates against the MIF 1.5.0 schema, in which an
+ * ontology reference may say `version: latest`, as the concepts this plugin creates do; an older mif-cli
+ * refuses such a concept. (`search --format json` and its match fields arrived in 0.13.0.)
+ */
+export const MIN_CLI_VERSION: [number, number, number] = [0, 15, 0];
 
 export function versionAtLeast(v: [number, number, number], min: [number, number, number] = MIN_CLI_VERSION): boolean {
   for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i]! > min[i]!;

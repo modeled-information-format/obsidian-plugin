@@ -90,7 +90,7 @@ disagree.
 |---|---|---|---|
 | `ontology-unknown` | warning | The declared ontology is not loaded | Download it from mif-spec.dev |
 | `ontology-chain` | warning | The ontology's `extends` chain cannot be resolved | — |
-| `ontology-version` | info | The declared version differs from the loaded definition | — |
+| `ontology-version` | info | The declared version is a number that differs from the loaded definition's. `version: latest` means the loaded definition's version and never raises it | — |
 | `namespace-reserved` | info | An underscore namespace root that is not a known reserved one | — |
 | `namespace-type` | warning | `_semantic` / `_episodic` / `_procedural` root does not match `type` | Set the matching root |
 | `namespace-shared` | info | A `_shared/<agreement>` with no agreement file | — |

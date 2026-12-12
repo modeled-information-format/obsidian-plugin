@@ -199,7 +199,7 @@ const HEADER: EvalHeader = {
   notRecordedThresholdFrom: "similarThreshold",
   index: { store: "vectors.db", active: true, model: "example/mini-embed", dimensions: 384 },
   pluginVersion: "9.9.9",
-  cliVersion: "0.13.0",
+  cliVersion: "0.15.0",
   retrieval: Object.fromEntries(RETRIEVAL_KEY_NAMES.map((k) => [k, { value: RETRIEVAL_DEFAULTS[k], source: "default" }])),
   overrides: {},
 };
@@ -285,7 +285,7 @@ describe("scoring a set worked by hand", () => {
     expect(md).toContain("- Question file: .mif/eval/questions.yaml (SHA-256 " + "a".repeat(64) + ")");
     expect(md).toContain("- Results looked at per question (k): 3 (from the question file)");
     expect(md).toContain("- Index: vectors.db (the active index), example/mini-embed, 384 dimensions");
-    expect(md).toContain("- mif-cli: 0.13.0");
+    expect(md).toContain("- mif-cli: 0.15.0");
     expect(md).toContain("- Not-recorded threshold: cosine 0.55 (the similar threshold in force)");
     expect(md).toContain("similarThreshold 0.55 (default)");
     expect(md).toContain("- Overridden for this run: nothing");
@@ -438,7 +438,7 @@ describe("comparing two runs", () => {
 
   it("says what else differs between the runs, and which questions only one of them has", async () => {
     const a = await handRun();
-    const b = await handRun(RESULTS, { ...HEADER, k: 5, mode: "semantic", questionsSha256: "b".repeat(64), cliVersion: "0.14.0", index: { store: "vectors.example-large-embed.db", active: false, model: "example/large-embed", dimensions: 768, digest: "d2" } });
+    const b = await handRun(RESULTS, { ...HEADER, k: 5, mode: "semantic", questionsSha256: "b".repeat(64), cliVersion: "0.16.0", index: { store: "vectors.example-large-embed.db", active: false, model: "example/large-embed", dimensions: 768, digest: "d2" } });
     b.questions = b.questions.filter((q) => q.id !== "q-moon");
     b.questions.push({ ...a.questions[0]!, id: "q-new" });
     const c = compareEvaluations(a, b);
@@ -449,7 +449,7 @@ describe("comparing two runs", () => {
       "Index: vectors.db → vectors.example-large-embed.db",
       "Index model: example/mini-embed, 384 dimensions → example/large-embed, 768 dimensions",
       "The index's content digest differs: the concepts ingested were not the same.",
-      "mif-cli: 0.13.0 → 0.14.0",
+      "mif-cli: 0.15.0 → 0.16.0",
     ]);
     expect(c.onlyInA).toEqual(["q-moon"]);
     expect(c.onlyInB).toEqual(["q-new"]);
@@ -570,7 +570,7 @@ const STORE: Record<string, Array<[number, number]>> = {
 };
 
 const MINI = { model: "example/mini-embed", modelVersion: "aaaa1111bbbb2222", dimensions: 384, normalized: true };
-const REGISTRY = JSON.stringify({ version: 1, active: "vectors.db", indexes: { "vectors.db": { ...MINI, pluginVersion: "9.9.8", cliVersion: "0.13.0", builtAt: "2026-05-01T00:00:00.000Z", documents: 8, passages: 16, digest: "d1", previous: { digest: "d0" } } } });
+const REGISTRY = JSON.stringify({ version: 1, active: "vectors.db", indexes: { "vectors.db": { ...MINI, pluginVersion: "9.9.8", cliVersion: "0.15.0", builtAt: "2026-05-01T00:00:00.000Z", documents: 8, passages: 16, digest: "d1", previous: { digest: "d0" } } } });
 /** The instant every run here judges validity at: version 3 of the returns policy is in force. */
 const AT = new Date("2026-06-15T00:00:00Z");
 const QUESTIONS = ".mif/eval/questions.yaml";
@@ -591,7 +591,7 @@ async function bundle(opts: { disk?: Record<string, string>; settings?: Partial<
   const calls: string[][] = [];
   const exec = (_file: string, args: string[], _o: unknown, cb: (e: (Error & { code?: number }) | null, out: string, err: string) => void) => {
     const a = args.slice(2);
-    if (a[0] === "--version") return cb(null, "mif-cli 0.13.0\n", "");
+    if (a[0] === "--version") return cb(null, "mif-cli 0.15.0\n", "");
     calls.push(a);
     if (a[0] === "search") {
       const top = (ranking[byText.get(a[1]!) ?? ""] ?? []).slice(0, Number(a[a.indexOf("--limit") + 1]));
@@ -647,8 +647,8 @@ describe("a run against a bundle", () => {
     const h = run.header;
     expect(h).toMatchObject({
       bundle: "", questionFile: QUESTIONS, questionsSha256: await sha256(FILE), k: 3, kFrom: "file", mode: "hybrid", asOf: "2026-06-15T00:00:00Z",
-      notRecordedThreshold: 0.55, notRecordedThresholdFrom: "similarThreshold", pluginVersion: "9.9.9", cliVersion: "0.13.0", overrides: {},
-      index: { store: "vectors.db", active: true, ...MINI, pluginVersion: "9.9.8", cliVersion: "0.13.0", builtAt: "2026-05-01T00:00:00.000Z", documents: 8, passages: 16, digest: "d1" },
+      notRecordedThreshold: 0.55, notRecordedThresholdFrom: "similarThreshold", pluginVersion: "9.9.9", cliVersion: "0.15.0", overrides: {},
+      index: { store: "vectors.db", active: true, ...MINI, pluginVersion: "9.9.8", cliVersion: "0.15.0", builtAt: "2026-05-01T00:00:00.000Z", documents: 8, passages: 16, digest: "d1" },
       binaryModel: MINI,
     });
     expect(h.index).not.toHaveProperty("previous");
@@ -658,7 +658,7 @@ describe("a run against a bundle", () => {
     expect(h.retrieval).toMatchObject({ duplicateThreshold: { value: 0.8, source: "vault" }, mislinkThreshold: { value: 0.2, source: "device" }, similarThreshold: { value: 0.55, source: "default" }, embeddingModel: { value: "", source: "default" } });
     const md = evaluationMarkdown(run);
     expect(md).toContain("- Index: vectors.db (the active index), example/mini-embed, version aaaa1111bbbb2222, 384 dimensions");
-    expect(md).toContain("- mif-cli: 0.13.0, embedding with example/mini-embed, version aaaa1111bbbb2222, 384 dimensions");
+    expect(md).toContain("- mif-cli: 0.15.0, embedding with example/mini-embed, version aaaa1111bbbb2222, 384 dimensions");
     expect(md).toContain("duplicateThreshold 0.8 (vault file), similarThreshold 0.55 (default), mislinkThreshold 0.2 (this device)");
   });
 

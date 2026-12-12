@@ -52,6 +52,18 @@ describe("conformance level", () => {
   });
 });
 
+describe("ontology reference version", () => {
+  const schemaCodes = (version: string) => analyze(updateFrontmatter(L1, { ontology: { id: "mif-base", version } }), opts).diagnostics.filter((d) => d.code.startsWith("schema-")).map((d) => d.path);
+  it("is schema-valid as a semantic version or the word latest", () => {
+    expect(schemaCodes("1.0.0")).toEqual([]);
+    expect(schemaCodes("latest")).toEqual([]);
+  });
+  it("is a schema error as any other word", () => {
+    expect(schemaCodes("newest")).toEqual([["ontology", "version"]]);
+    expect(schemaCodes("Latest")).toEqual([["ontology", "version"]]);
+  });
+});
+
 describe("diagnostics and fixes", () => {
   it("treats a note without frontmatter as not a concept", () => {
     expect(analyze("# Just a note\n", opts)).toMatchObject({ isConcept: false, diagnostics: [] });
