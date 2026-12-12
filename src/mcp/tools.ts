@@ -355,6 +355,7 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         "Results are what holds at the date asked about (now, unless as_of is given): a match in a concept that has been superseded is shown as a short note under the concept that replaced it, " +
         "and a concept that has expired with nothing replacing it, or is not valid yet, is left out and counted. Pass as_of to get the version that was valid on a past date, or include_expired: true to list every match as a result. " +
         "Results are evidence, not fact: each one states its freshness, trust and validity dates. " +
+        "A vault may turn on additions to search, each stated where it applies: a context line in front of a passage (what the concept is, from its own fields and relationships), results the vault's keyword ranking found (marked as keyword matches, with no cosine), and under the first results the concepts one typed relationship away (related: attached for context, not results). " +
         `Cite the path or id of what you use. To see what was superseded or ended over a period, use ${TOOL_NAMES[9]}. Needs the bundle to have been ingested into its vector store in Obsidian.`,
       inputSchema: z.object({
         query: z.string().min(1).max(1000).optional().describe('What to look for, in natural language or exact terms, e.g. "rate limit policy for the public API". Give this or similar_to.'),
@@ -396,8 +397,16 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             standing: z.enum(["superseded", "expired", "not-yet-valid"]).optional(),
             /** With include_expired: the current concept that replaces this one. */
             replaced_by: refSchema.optional(),
-            /** "replaced-version": the concept itself did not match; a version it replaced did. */
-            matched: z.enum(["replaced-version"]).optional(),
+            /** "replaced-version": the concept itself did not match; a version it replaced did. "keyword": only the vault's keyword ranking found it, so it has no cosine. */
+            matched: z.enum(["replaced-version", "keyword"]).optional(),
+            /** With the bundle's contextLines setting on: what the concept is, in one line from its frontmatter and typed relationships. It goes in front of the passage. */
+            context: z.string().optional(),
+            /** With the bundle's keywordFusion setting on: the rank the keyword ranking gave the concept, from 1, when it ranked it. */
+            keyword_rank: z.number().optional(),
+            /** With the bundle's relationshipExpansion setting on, for the first results: concepts one typed relationship away that hold at the date asked about. Attached for context; they are not results. */
+            related: z
+              .array(z.object({ concept: refSchema, type: z.string(), direction: z.enum(["outgoing", "incoming"]), ...validityFieldsSchema, text: z.string().optional(), also_result: z.number().optional() }))
+              .optional(),
             /** Versions this concept replaced that matched, most recent first: history, not what holds. */
             superseded: z
               .array(z.object({ concept: refSchema, ...validityFieldsSchema, cosine: z.number().optional(), heading: z.string().optional(), excerpt: z.string().optional() }))
@@ -455,8 +464,12 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
           }
         }
         if (args.min_cosine !== undefined) hits = hits.filter((h) => (h.cosine ?? 0) >= args.min_cosine!);
-        // One store keeps mif-cli's own ranking; several are merged by cosine, the only score comparable across stores.
-        if (targets.length > 1 && !anchor) hits.sort((a, b) => (b.cosine ?? -1) - (a.cosine ?? -1));
+        // One store keeps its own ranking. Several are merged by cosine, the only score of the store comparable across stores;
+        // when every hit was ranked by rank fusion with the keyword ranking, by that value, which is comparable too.
+        if (targets.length > 1 && !anchor) {
+          if (hits.length && hits.every((h) => h.fused !== undefined)) hits.sort((a, b) => b.fused! - a.fused!);
+          else hits.sort((a, b) => (b.cosine ?? -1) - (a.cosine ?? -1));
+        }
         return { hits: hits.map((hit): RankedHit<SearchHit> => ({ ...(hit.concept ? { path: hit.concept.path } : {}), hit })), exhausted };
       };
       const source = validitySource(host, at);
@@ -491,7 +504,9 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
         return passage && !full && passage.length > SNIPPET ? `${passage.slice(0, SNIPPET).trimEnd()}…` : passage;
       };
       const out = fit(window, Math.max(weighed.length, args.offset + window.length), args.offset, more, (items, p) => {
-        const results = items.map(({ row, concept, weighing }) => {
+        // Asked for the results as shown, so that "also result n" never names one the size limit dropped.
+        const attached = host.related(items.map((i) => i.row.path), p.offset, at);
+        const results = items.map(({ row, concept, weighing }, n) => {
           const h = row.hit;
           const shown = cut(h?.passage);
           const replacedBy = row.replacedBy === undefined ? undefined : refFor(row.replacedBy);
@@ -501,6 +516,15 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             const excerpt = supersededExcerpt(old.hit.passage, old.hit.title ?? ref.title);
             return [{ concept: ref, ...validityFields(host.weigh(old.path, at)), ...(old.hit.cosine === undefined ? {} : { cosine: old.hit.cosine }), ...(old.hit.heading ? { heading: old.hit.heading } : {}), ...(excerpt ? { excerpt } : {}) }];
           });
+          const related = (attached[n] ?? []).map((near) => ({
+            concept: near.concept,
+            type: near.type,
+            direction: near.direction,
+            ...validityFields(host.weigh(near.concept.path, at)),
+            ...(near.text ? { text: near.text } : {}),
+            ...(near.also_result !== undefined ? { also_result: near.also_result } : {}),
+          }));
+          const matched: "replaced-version" | "keyword" | undefined = !h ? "replaced-version" : h.keyword_only ? "keyword" : undefined;
           return {
             id: h?.id ?? concept?.id ?? row.path ?? "",
             ...(concept ? { concept } : {}),
@@ -511,22 +535,27 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
             ...(weighing ? { weighing } : {}),
             ...(row.standing && row.standing !== "current" ? { standing: row.standing } : {}),
             ...(replacedBy ? { replaced_by: replacedBy } : {}),
-            ...(h ? {} : { matched: "replaced-version" as const }),
+            ...(matched ? { matched } : {}),
+            ...(h?.context ? { context: h.context } : {}),
+            ...(h?.keyword_rank === undefined ? {} : { keyword_rank: h.keyword_rank }),
             ...(superseded.length ? { superseded } : {}),
             ...(row.supersededMore ? { superseded_more: row.supersededMore } : {}),
+            ...(related.length ? { related } : {}),
           };
         });
         const lines = results.map((r, i) =>
           [
-            `${p.offset + i + 1}. ${r.concept ? refLine(r.concept, full) : `${r.title ?? "(not in the vault)"} (${r.id})`}${r.cosine === undefined ? "" : ` — cosine ${r.cosine.toFixed(2)}`}${r.matched ? " — matched through a version it replaced" : ""}`,
+            `${p.offset + i + 1}. ${r.concept ? refLine(r.concept, full) : `${r.title ?? "(not in the vault)"} (${r.id})`}${r.cosine === undefined ? "" : ` — cosine ${r.cosine.toFixed(2)}`}${r.matched === "replaced-version" ? " — matched through a version it replaced" : r.matched === "keyword" ? " — keyword match, no cosine" : ""}`,
             r.weighing ? `   ${(full || cautious(r.weighing) ? weighingLine(r.weighing) : weighingShort(r.weighing)).replace(/\n/g, "\n   ")}` : "   Not in the vault any more: the store holds a document whose note is gone.",
             r.standing === "superseded" ? `   Superseded${r.replaced_by ? ` by ${refLine(r.replaced_by, full)}` : ""}: treat it as history, not as current fact.` : r.replaced_by ? `   Replaced by ${refLine(r.replaced_by, full)}.` : "",
+            r.context ? `   Context: ${r.context}` : "",
             r.passage ? `   ${r.heading ? `Under "${r.heading}": ` : ""}${r.passage}` : "",
             ...(r.superseded ?? []).map((old) => {
               const dates = validityOfWeighing(old, !full);
               return `   Superseded version: ${refLine(old.concept, full)}${dates ? ` (${dates})` : ""}${old.excerpt ? ` — "${old.excerpt}"` : ""}`;
             }),
             r.superseded_more ? `   and ${r.superseded_more} earlier superseded version(s) that also matched.` : "",
+            ...(r.related ?? []).map((n) => `   Related, ${n.type} ${n.direction === "outgoing" ? "→" : "←"} ${refLine(n.concept, full)}${n.also_result !== undefined ? `: result ${n.also_result}` : n.text ? ` — "${n.text}"` : ""}`),
           ]
             .filter(Boolean)
             .join("\n"),
@@ -537,6 +566,8 @@ export function createServer(host: McpHost, version: string, tasks?: TaskStore, 
           own ? `${own} earlier version(s) of ${anchor!.title} also matched and are left out.` : "",
           excluded ? `${excluded} expired or not-yet-valid concept(s) left out; pass include_expired: true to see them.` : "",
           problems.length ? `Not searched: ${problems.join(" ")}` : "",
+          results.some((r) => r.matched === "keyword") ? "A keyword match was found by this vault's keyword ranking of the notes and not by the vector store: it shares words with the query and has no cosine." : "",
+          results.some((r) => r.related) ? "Related concepts are one typed relationship from the result they are under: context for it, not results of the search." : "",
           p.has_more ? `More results: call again with offset ${p.next_offset}.` : "",
           !filled.exhausted && !more ? `The first ${filled.examined} matches in the store were read; it holds more that were not. Narrow the query or add a filter to reach them.` : "",
           args.min_cosine === undefined && args.similar_to === undefined

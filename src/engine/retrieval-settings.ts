@@ -36,6 +36,12 @@ export interface RetrievalValues {
   writeEmbeddingReference: boolean;
   /** The embedding model the index is expected to be built with; empty for whatever mif-cli uses. */
   embeddingModel: string;
+  /** Put a line composed from each result's frontmatter and relationships in front of its passage. */
+  contextLines: boolean;
+  /** Fuse the vector store's ranking with the plugin's own keyword ranking over the notes. */
+  keywordFusion: boolean;
+  /** Attach to the top results the concepts one typed relationship away, with their text. */
+  relationshipExpansion: boolean;
 }
 
 export type RetrievalKey = keyof RetrievalValues;
@@ -79,6 +85,9 @@ export const RETRIEVAL_KEYS: { readonly [K in RetrievalKey]: RetrievalKeySpec & 
   backgroundIngest: { type: "boolean", label: "Background ingest", default: false },
   writeEmbeddingReference: { type: "boolean", label: "Write the embedding reference into notes", default: true },
   embeddingModel: { type: "string", label: "Expected embedding model", default: "", maxLength: 200 },
+  contextLines: { type: "boolean", label: "Context lines in search results", default: false },
+  keywordFusion: { type: "boolean", label: "Keyword fusion", default: false },
+  relationshipExpansion: { type: "boolean", label: "Relationship expansion", default: false },
 };
 
 export const RETRIEVAL_KEY_NAMES = Object.keys(RETRIEVAL_KEYS) as RetrievalKey[];

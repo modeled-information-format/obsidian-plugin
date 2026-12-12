@@ -83,7 +83,7 @@ export class MifSettingTab extends PluginSettingTab {
         );
       },
     });
-    const retrievalToggle = (name: string, desc: string, key: "accessTracking" | "accessReinforcesFreshness" | "backgroundIngest" | "writeEmbeddingReference", after?: (on: boolean) => Promise<void> | void): Row => ({
+    const retrievalToggle = (name: string, desc: string, key: "accessTracking" | "accessReinforcesFreshness" | "backgroundIngest" | "writeEmbeddingReference" | "contextLines" | "keywordFusion" | "relationshipExpansion", after?: (on: boolean) => Promise<void> | void): Row => ({
       name,
       desc: says(desc, key),
       render: (setting) => {
@@ -415,6 +415,9 @@ export class MifSettingTab extends PluginSettingTab {
             );
           },
         },
+        retrievalToggle("Context lines in search results", "Search results carry one line in front of the matching passage, composed from the concept's type, entity type, title, namespace, tags, key fields, validity dates and typed relationships. No model is called. It does not change what mif-cli embeds or how the vector store ranks; with keyword fusion on, the keyword ranking also reads the line. Off by default: keep it on only if “Run the retrieval evaluation” shows it helps this vault's own kinds of question.", "contextLines"),
+        retrievalToggle("Keyword fusion", "Search also ranks the bundle's concepts by the words they share with the query (title, body, and the context line when that is on), and fuses that ranking with the vector store's by reciprocal rank fusion. A concept only the keyword ranking finds is listed as a keyword match with no cosine. The keyword index is built in memory from the notes when a search first needs it; nothing is written. mif-cli's hybrid ranking already fuses meaning with exact terms in passage text: this adds the fields it does not read. Off by default: such a change commonly helps some kinds of question and hurts others, so keep it on only if the evaluation shows it helps this vault.", "keywordFusion"),
+        retrievalToggle("Relationship expansion", "Search attaches to its first five results the concepts one typed relationship away, up to four each, with the relationship's type and direction and the start of each neighbour's text. They are attached to the result, not listed as results. Answers get longer. Off by default: keep it on only if the evaluation shows it helps this vault's own kinds of question.", "relationshipExpansion"),
         threshold("Duplicate threshold", "Cosine similarity, 0 to 1, at or above which a new concept is reported as a likely duplicate of an existing one.", "duplicateThreshold"),
         threshold("Similar threshold", "Cosine similarity at or above which two concepts with no typed relationship appear in the relationship gap report and the related panel offers to link them.", "similarThreshold"),
         threshold("Mislink threshold", "Cosine similarity at or below which a typed relationship appears in the gap report as a possible mislink.", "mislinkThreshold"),

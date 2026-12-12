@@ -4,13 +4,13 @@
 // mcpWrites.ts.
 
 import type { App } from "obsidian";
-import type { IndexStatus, MifCli } from "./cliBridge";
+import type { Hit, IndexStatus, MifCli } from "./cliBridge";
 import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { AccessView, ClaimsView, DependentView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, RelatedView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -316,7 +316,7 @@ export class VaultMcpHost implements McpHost {
     return why ? { unavailable: `This needs mif-cli: ${why}` } : undefined;
   }
 
-  private hit(h: { id: string; path?: string; title?: string; cosine?: number; heading?: string; text?: string }): SearchHit {
+  private hit(h: Hit): SearchHit {
     const concept = h.path ? this.ref(h.path) : undefined;
     return {
       id: h.id,
@@ -325,7 +325,21 @@ export class VaultMcpHost implements McpHost {
       ...(h.cosine === undefined ? {} : { cosine: h.cosine }),
       ...(h.heading ? { heading: h.heading } : {}),
       ...(h.text ? { passage: h.text } : {}),
+      ...(h.context ? { context: h.context } : {}),
+      ...(h.fused === undefined ? {} : { fused: h.fused }),
+      ...(h.keywordRank === undefined ? {} : { keyword_rank: h.keywordRank }),
+      ...(h.keywordOnly ? { keyword_only: true } : {}),
     };
+  }
+
+  related(paths: Array<string | undefined>, offset: number, asOf: Date): RelatedView[][] {
+    const found = this.manager.expand(paths, asOf, { offset });
+    return paths.map((_, i) =>
+      (found?.[i] ?? []).flatMap((n) => {
+        const concept = this.ref(n.path);
+        return concept ? [{ concept, type: n.type, direction: n.direction, ...(n.text ? { text: n.text } : {}), ...(n.also !== undefined ? { also_result: n.also } : {}) }] : [];
+      }),
+    );
   }
 
   async similar(path: string, limit: number): Promise<SearchHit[] | Unavailable> {
@@ -333,7 +347,7 @@ export class VaultMcpHost implements McpHost {
     if (down) return down;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!file || !("extension" in file)) return { unavailable: `No note at ${path}.` };
-    const hits = await this.cli.similar(file as never, limit);
+    const hits = await this.cli.similarRanked(file as never, limit);
     if (!Array.isArray(hits)) return { unavailable: [hits.title, hits.detail].filter(Boolean).join(": ") };
     return hits.map((h) => this.hit(h));
   }
@@ -789,24 +803,15 @@ export class VaultMcpHost implements McpHost {
   async search(request: SearchRequest): Promise<SearchHit[] | Unavailable> {
     const why = this.cli.unavailable() ?? (await this.cli.checkVersion());
     if (why) return { unavailable: `Semantic search needs mif-cli: ${why}` };
-    const hits = await this.cli.search(request.bundle, request.query, {
+    // The search the dialog and the evaluation use: the store's list, with what the bundle's retrieval settings add to it.
+    const hits = await this.cli.ranked(request.bundle, request.query, {
       limit: request.limit,
       semantic: request.semantic,
       ...(request.entityType ? { entityType: request.entityType } : {}),
       ...(request.folder ? { folder: request.folder } : {}),
     });
     if (!Array.isArray(hits)) return { unavailable: [hits.title, hits.detail].filter(Boolean).join(": ") };
-    return hits.map((h) => {
-      const concept = h.path ? this.ref(h.path) : undefined;
-      return {
-        id: h.id,
-        ...(concept ? { concept } : {}),
-        ...(h.title ? { title: h.title } : {}),
-        ...(h.cosine === undefined ? {} : { cosine: h.cosine }),
-        ...(h.heading ? { heading: h.heading } : {}),
-        ...(h.text ? { passage: h.text } : {}),
-      };
-    });
+    return hits.map((h) => this.hit(h));
   }
 }
 

@@ -45,6 +45,12 @@ export interface MifSettings {
   writeEmbeddingReference: boolean;
   /** The embedding model the vector store is expected to be built with; empty for whatever mif-cli uses. */
   embeddingModel: string;
+  /** Search results carry a line composed from the concept's type, title, key fields and relationships, in front of the passage. */
+  contextLines: boolean;
+  /** Search fuses the vector store's ranking with the plugin's own keyword ranking over the notes. */
+  keywordFusion: boolean;
+  /** Search attaches to its top results the concepts one typed relationship away, with their text. */
+  relationshipExpansion: boolean;
   /** Cosine similarity at or above which a new concept is reported as a likely duplicate. */
   duplicateThreshold: number;
   /** Cosine similarity at or above which two unrelated concepts are a relationship gap. */
@@ -108,6 +114,9 @@ export const DEFAULT_SETTINGS: MifSettings = {
   backgroundIngest: false,
   writeEmbeddingReference: true,
   embeddingModel: "",
+  contextLines: false,
+  keywordFusion: false,
+  relationshipExpansion: false,
   duplicateThreshold: 0.55,
   similarThreshold: 0.55,
   mislinkThreshold: 0.1,

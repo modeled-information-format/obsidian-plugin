@@ -49,6 +49,20 @@ import {
   WriteError,
   memoSource,
   validityOf,
+  buildKeywordIndex,
+  contextLine,
+  expandRows,
+  EXPAND_TEXT,
+  idFromUrn,
+  isHistory,
+  keywordPassage,
+  keywordRank,
+  openingText,
+  titleOf,
+  type KeywordIndex,
+  type KeywordPassage,
+  type Related,
+  type RelatedEdge,
   type Analysis,
   type ConceptValidity,
   type ValiditySource,
@@ -204,6 +218,9 @@ export class MifManager extends Events {
   private rebuildTook = 0;
   private indexTimer = 0;
   private renameBatch?: RenameBatch;
+
+  /** Each bundle index's keyword indexes, without and with context lines, built when a search first needs one. */
+  private readonly keywordIndexes = new WeakMap<BundleIndex, { plain?: KeywordIndex; context?: KeywordIndex }>();
 
   /** What this device knows of how often and how lately each concept was read; kept beside the bundle, never in a note. */
   readonly access: AccessStore;
@@ -524,6 +541,124 @@ export class MifManager extends Events {
       });
     };
     return memoSource({ at: now.getTime(), validity: (path) => this.validityOf(path, now), replacements: (path) => ends(path, "incoming"), replaces: (path) => ends(path, "outgoing") });
+  }
+
+  // --- search additions ---------------------------------------------------------------
+
+  /** A concept's typed relationships, one hop and both directions, to concepts of its bundle, by bundle path. */
+  private neighbours(index: BundleIndex, bundlePath: string): RelatedEdge[] {
+    const out: RelatedEdge[] = [];
+    for (const e of index.outgoing.get(bundlePath) ?? []) if (e.resolved && e.resolved !== bundlePath && index.concepts.has(e.resolved)) out.push({ type: e.type, direction: "outgoing", path: e.resolved });
+    for (const e of index.incoming.get(bundlePath) ?? []) if (e.from !== bundlePath) out.push({ type: e.type, direction: "incoming", path: e.from });
+    return out;
+  }
+
+  private contextOf(index: BundleIndex, bundlePath: string): string {
+    const c = index.concepts.get(bundlePath);
+    if (!c) return "";
+    const name = (p: string) => titleOf(index.concepts.get(p)) ?? p.split("/").pop()!.replace(/\.md$/, "");
+    return contextLine(c.frontmatter, this.neighbours(index, bundlePath).map((e) => ({ type: e.type, direction: e.direction, title: name(e.path) })));
+  }
+
+  /**
+   * A concept's context line: what it is, in one line composed from its
+   * frontmatter and its typed relationships (`contextLine` in the engine).
+   * Undefined for a path that is not a concept of an indexed bundle.
+   */
+  contextLine(path: string): string | undefined {
+    const ctx = this.indexFor(path);
+    return ctx?.index.concepts.has(ctx.bundlePath) ? this.contextOf(ctx.index, ctx.bundlePath) : undefined;
+  }
+
+  /**
+   * The keyword index of a bundle's concepts as they are now: title, body,
+   * and the context line when `withContext`. Built in memory the first time
+   * it is asked for after the bundle's index was rebuilt; nothing is written.
+   * Concepts with no id are left out, as the vector store cannot hold them.
+   */
+  keywordIndex(root: string, withContext: boolean): KeywordIndex | undefined {
+    const index = this.bundles.get(root)?.index;
+    if (!index) return undefined;
+    let held = this.keywordIndexes.get(index);
+    if (!held) this.keywordIndexes.set(index, (held = {}));
+    const slot = withContext ? "context" : "plain";
+    if (!held[slot]) {
+      const started = performance.now();
+      const docs = [...index.concepts.values()]
+        .filter((c) => typeof c.frontmatter.id === "string" && c.frontmatter.id)
+        .map((c) => ({ key: c.path, title: titleOf(c) ?? "", context: withContext ? this.contextOf(index, c.path) : "", body: c.body }));
+      held[slot] = buildKeywordIndex(docs);
+      this.debug("keyword-index", { root, concepts: docs.length, withContext, ms: Math.round(performance.now() - started) });
+    }
+    return held[slot];
+  }
+
+  /**
+   * A bundle's concepts ranked by the words they share with a query, best
+   * first. `entityType` and `folder` (a vault folder) leave concepts out as
+   * the same filters of the vector store do.
+   */
+  keywordSearch(root: string, query: string, opts: { limit: number; withContext: boolean; entityType?: string; folder?: string }): Array<{ path: string; id: string; title?: string; entityType?: string; conceptType?: string; score: number; fallback: string; passage?: KeywordPassage }> {
+    const index = this.bundles.get(root)?.index;
+    const keywords = this.keywordIndex(root, opts.withContext);
+    if (!index || !keywords) return [];
+    const prefix = opts.folder === undefined ? "" : this.toBundlePath(root, opts.folder).replace(/^\/+|\/+$/g, "");
+    const typeOf = (fm: Frontmatter) => (fm.entity as { entity_type?: unknown } | undefined)?.entity_type;
+    const allow = (key: string) => {
+      if (prefix && !key.startsWith(`${prefix}/`)) return false;
+      return opts.entityType === undefined || typeOf(index.concepts.get(key)!.frontmatter) === opts.entityType;
+    };
+    return keywordRank(keywords, query, { limit: opts.limit, allow }).map(({ key, score }) => {
+      const c = index.concepts.get(key)!;
+      const title = titleOf(c);
+      const entityType = typeOf(c.frontmatter);
+      const passage = keywordPassage(c.body, query);
+      return {
+        path: this.toVaultPath(root, key),
+        id: `urn:mif:${idFromUrn(c.frontmatter.id as string)}`,
+        ...(title ? { title } : {}),
+        ...(typeof entityType === "string" && entityType ? { entityType } : {}),
+        ...(typeof c.frontmatter.type === "string" ? { conceptType: c.frontmatter.type } : {}),
+        score,
+        fallback: openingText(c.frontmatter, c.body, EXPAND_TEXT),
+        ...(passage ? { passage } : {}),
+      };
+    });
+  }
+
+  /**
+   * One hop of typed relationships for the results of a page, by vault path:
+   * for each of the first results, its neighbours that hold at `now`, with
+   * their text (`expandRows` in the engine). A result in a bundle whose
+   * `relationshipExpansion` setting is off gets none; `overrides` replaces
+   * settings for this call. Undefined when the setting is off for every
+   * result, so that nothing is attached.
+   */
+  expand(paths: ReadonlyArray<string | undefined>, now = new Date(), opts: { offset?: number; overrides?: Record<string, unknown> } = {}): Related[][] | undefined {
+    const byRoot = new Map<string | null, boolean>();
+    const wanted = (path: string) => {
+      const root = this.rootFor(path);
+      if (!byRoot.has(root)) byRoot.set(root, root !== null && this.retrievalWith(root, opts.overrides).values.relationshipExpansion);
+      return byRoot.get(root)!;
+    };
+    if (!paths.some((p) => p !== undefined && wanted(p))) return undefined;
+    const validity = this.validitySource(now);
+    return expandRows(
+      paths,
+      {
+        edges: (path) => {
+          const ctx = wanted(path) ? this.indexFor(path) : undefined;
+          return ctx ? this.neighbours(ctx.index, ctx.bundlePath).map((e) => ({ ...e, path: this.toVaultPath(ctx.info.root, e.path) })) : [];
+        },
+        text: (path) => {
+          const ctx = this.indexFor(path);
+          const c = ctx?.index.concepts.get(ctx.bundlePath);
+          return c ? openingText(c.frontmatter, c.body, EXPAND_TEXT) || undefined : undefined;
+        },
+        current: (path) => !isHistory(path, validity),
+      },
+      { ...(opts.offset !== undefined ? { offset: opts.offset } : {}) },
+    );
   }
 
   /**

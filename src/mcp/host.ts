@@ -253,6 +253,26 @@ export interface SearchHit {
   heading?: string;
   /** The matching passage's text. */
   passage?: string;
+  /** The concept's context line, when the bundle's contextLines setting is on. */
+  context?: string;
+  /** With the bundle's keywordFusion setting on: the reciprocal rank fusion value the hit was ranked by. */
+  fused?: number;
+  /** With keywordFusion on: the rank the keyword ranking gave the concept, from 1, when it ranked it. */
+  keyword_rank?: number;
+  /** Found by the keyword ranking alone: the vector store did not return it, so it has no cosine. */
+  keyword_only?: boolean;
+}
+
+/** A concept one typed relationship away from a search result. */
+export interface RelatedView {
+  concept: ConceptRef;
+  type: string;
+  /** outgoing: the result declares the relationship. incoming: this concept declares it to the result. */
+  direction: "outgoing" | "incoming";
+  /** Its summary, or the start of its text. Absent when it is itself a result of the page. */
+  text?: string;
+  /** Its number among the results, when it is one of them. */
+  also_result?: number;
 }
 
 export interface SearchRequest {
@@ -456,6 +476,13 @@ export interface McpHost {
   /** A concept's validity at an instant: its state, the dates it states, when it began and when it ends. */
   validity(path: string, asOf: Date): ConceptValidity | undefined;
   search(request: SearchRequest): Promise<SearchHit[] | Unavailable>;
+  /**
+   * For the results of one page, by vault path and in order (undefined for one not in the vault), the concepts
+   * one typed relationship away that hold at `asOf`, with their text: one list per result. Every list is empty
+   * unless the result's bundle has its relationshipExpansion setting on. `offset` is how many results came
+   * before the page.
+   */
+  related(paths: Array<string | undefined>, offset: number, asOf: Date): RelatedView[][];
   /** Every concept in the vault, sorted by path. */
   concepts(): ConceptSummary[];
   /** Entity records and referenced entities of every bundle, sorted by urn. */

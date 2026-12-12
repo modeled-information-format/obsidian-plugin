@@ -18,6 +18,7 @@ import {
   type BlockCounts, type Coverage, type EmbeddingInfo, type GapPair, type IndexRecord, type IndexRegistry, type IndexSnapshot, type IndexVerification, type IngestResult, type Ledger, type Match,
   type Problem, type StoreStats,
   fillPage, foldHits, supersededExcerpt, validityText, type FilledPage, type RetrievalOverrides, type RetrievalValues, type Standing, type ValidRow,
+  fuseRanks, type Related,
 } from "./engine";
 import { localPath, readLocalFile, writeLocalFile, type LocalAdapter } from "./localState";
 import type { MifManager } from "./manager";
@@ -122,6 +123,19 @@ function systemEnv(): LookupEnv {
 export interface Hit extends Match {
   /** Vault path of the concept, when it is in the vault. */
   path?: string;
+  /** The concept's context line, when the bundle's `contextLines` setting is on. */
+  context?: string;
+  /** With `keywordFusion` on: the reciprocal rank fusion value of the store's rank and the keyword rank. */
+  fused?: number;
+  /** With `keywordFusion` on: the rank the plugin's keyword ranking gave the concept, from 1, when it ranked it. */
+  keywordRank?: number;
+  /** Found by the keyword ranking alone: the store did not return it, so it has no cosine. */
+  keywordOnly?: true;
+}
+
+/** A validity-aware result, with the concepts one typed relationship away when `relationshipExpansion` is on. */
+export interface CurrentRow extends ValidRow<Hit> {
+  related?: Related[];
 }
 
 /** How validity is applied to a search: the instant asked about, and whether history is listed as results. */
@@ -134,6 +148,7 @@ export interface ValidityOptions {
 
 /** One page of validity-aware results: at most the limit asked for, and whether more were found. */
 export interface CurrentHits extends FilledPage<Hit> {
+  rows: CurrentRow[];
   more: boolean;
 }
 
@@ -1493,6 +1508,70 @@ export class MifCli {
     return this.resolve(root, matches);
   }
 
+  /**
+   * The search users and MCP clients get: the store's ranked list (`search`),
+   * with what the bundle's settings add to it. With `keywordFusion` on, the
+   * plugin's keyword ranking of the bundle's concepts for the same query and
+   * filters is fused with the store's list by reciprocal rank fusion, and the
+   * best `limit` are returned; a concept only the keyword side found has no
+   * cosine and is marked. With `contextLines` on, each hit carries its
+   * concept's context line. With both off this is `search`, unchanged.
+   */
+  async ranked(root: string, query: string, options: SearchOptions = {}): Promise<Hit[] | Problem> {
+    const hits = await this.search(root, query, options);
+    if (!Array.isArray(hits)) return hits;
+    const settings = this.manager.retrievalWith(root, options.retrieval).values;
+    if (!settings.keywordFusion && !settings.contextLines) return hits;
+    const fused = settings.keywordFusion ? this.fuse(root, query, hits, options, settings.contextLines) : hits;
+    return settings.contextLines ? this.withContext(fused) : fused;
+  }
+
+  private withContext(hits: Hit[]): Hit[] {
+    return hits.map((h) => {
+      const context = h.path ? this.manager.contextLine(h.path) : undefined;
+      return context ? { ...h, context } : h;
+    });
+  }
+
+  private fuse(root: string, query: string, hits: Hit[], o: SearchOptions, withContext: boolean): Hit[] {
+    const limit = o.limit ?? 10;
+    const found = this.manager.keywordSearch(root, query, { limit, withContext, ...(o.entityType ? { entityType: o.entityType } : {}), ...(o.folder !== undefined ? { folder: o.folder } : {}) });
+    const key = (id: string) => idFromUrn(id).toLowerCase();
+    const fromStore = new Map<string, Hit>();
+    for (const h of hits) if (!fromStore.has(key(h.id))) fromStore.set(key(h.id), h);
+    const fromKeywords = new Map(found.map((k) => [key(k.id), k]));
+    return fuseRanks([hits.map((h) => key(h.id)), found.map((k) => key(k.id))])
+      .slice(0, limit)
+      .map((f): Hit => {
+        const keywordRank = f.ranks[1];
+        const own = fromStore.get(f.key);
+        if (own) return { ...own, fused: f.score, ...(keywordRank !== undefined ? { keywordRank } : {}) };
+        const k = fromKeywords.get(f.key)!;
+        const text = k.passage?.text ?? k.fallback;
+        return {
+          score: f.score,
+          id: k.id,
+          path: k.path,
+          ...(k.title ? { title: k.title } : {}),
+          ...(k.entityType ? { entityType: k.entityType } : {}),
+          ...(k.conceptType ? { conceptType: k.conceptType } : {}),
+          ...(k.passage?.heading ? { heading: k.passage.heading } : {}),
+          ...(text ? { text } : {}),
+          ...(k.passage ? { startLine: k.passage.startLine } : {}),
+          fused: f.score,
+          keywordRank: keywordRank!,
+          keywordOnly: true,
+        };
+      });
+  }
+
+  /** The store's nearest neighbours of a note (`similar`), each with its context line when the bundle's `contextLines` setting is on. */
+  async similarRanked(file: TFile, limit = 10, index?: string, retrieval?: RetrievalOverrides): Promise<Hit[] | Problem> {
+    const hits = await this.similar(file, limit, index);
+    if (!Array.isArray(hits)) return hits;
+    return this.manager.retrievalWith(this.manager.rootFor(file.path), retrieval).values.contextLines ? this.withContext(hits) : hits;
+  }
+
   async similar(file: TFile, limit = 10, index?: string): Promise<Hit[] | Problem> {
     const root = this.manager.rootFor(file.path);
     const id = this.manager.get(file.path)?.frontmatter?.id;
@@ -1516,20 +1595,21 @@ export class MifCli {
    */
   async searchCurrent(root: string, query: string, options: SearchOptions & ValidityOptions = {}): Promise<CurrentHits | Problem> {
     const { includeExpired, at, limit, ...rest } = options;
-    return this.current(limit ?? 10, { includeExpired, at }, (n) => this.search(root, query, { ...rest, limit: n }));
+    return this.current(limit ?? 10, { includeExpired, at }, (n) => this.ranked(root, query, { ...rest, limit: n }), undefined, rest.retrieval);
   }
 
   /** The concepts nearest to a note that hold at an instant, folded as in `searchCurrent`; the note's own earlier versions are left out. */
-  async similarCurrent(file: TFile, options: ValidityOptions & { limit?: number; index?: string } = {}): Promise<CurrentHits | Problem> {
+  async similarCurrent(file: TFile, options: ValidityOptions & { limit?: number; index?: string; retrieval?: RetrievalOverrides } = {}): Promise<CurrentHits | Problem> {
     // The note itself is the store's nearest match, so one more is asked for.
     return this.current(options.limit ?? 10, options, async (n) => {
-      const hits = await this.similar(file, n + 1, options.index);
+      const hits = await this.similarRanked(file, n + 1, options.index, options.retrieval);
       return Array.isArray(hits) ? hits.filter((h) => h.path !== file.path) : hits;
-    }, file.path);
+    }, file.path, options.retrieval);
   }
 
-  private async current(limit: number, o: ValidityOptions, fetch: (n: number) => Promise<Hit[] | Problem>, anchor?: string): Promise<CurrentHits | Problem> {
-    const source = this.manager.validitySource(o.at ?? new Date());
+  private async current(limit: number, o: ValidityOptions, fetch: (n: number) => Promise<Hit[] | Problem>, anchor?: string, retrieval?: RetrievalOverrides): Promise<CurrentHits | Problem> {
+    const at = o.at ?? new Date();
+    const source = this.manager.validitySource(at);
     const filled = await fillPage<Hit, Problem>(
       limit + 1,
       async (n) => {
@@ -1539,7 +1619,10 @@ export class MifCli {
       (hits) => foldHits(hits, source, { includeExpired: o.includeExpired, ...(anchor ? { anchor } : {}) }),
     );
     if ("title" in filled) return filled;
-    return { ...filled, rows: filled.rows.slice(0, limit), more: filled.rows.length > limit };
+    const rows: CurrentRow[] = filled.rows.slice(0, limit);
+    // After ranking and folding: the neighbours of the first results, where the bundle's setting asks for them.
+    const related = this.manager.expand(rows.map((r) => r.path), at, { ...(retrieval ? { overrides: retrieval } : {}) });
+    return { ...filled, rows: related ? rows.map((r, i) => (related[i]!.length ? { ...r, related: related[i]! } : r)) : rows, more: filled.rows.length > limit };
   }
 
   /** A concept's title and validity at an instant, for a line of a result. */
@@ -1748,14 +1831,14 @@ export class SearchModal extends Modal {
     if (notes.length) el.createEl("p", { cls: "mif-search-note mif-muted", text: notes.join(" ") });
   }
 
-  private row(el: HTMLElement, r: ValidRow<Hit>) {
+  private row(el: HTMLElement, r: CurrentRow) {
     const h = r.hit;
     const known = r.path === undefined ? undefined : this.cli.describe(r.path);
     const item = el.createDiv({ cls: "mif-search-hit" });
     if (r.standing && r.standing !== "current") item.addClass("mif-search-history");
     const row = item.createDiv({ cls: "mif-rel-row" });
     // Hybrid scores are rank-fusion values with no scale of their own; cosine is the readable one.
-    if (h) row.createSpan({ cls: "mif-muted", text: (h.cosine ?? h.score).toFixed(2) });
+    if (h) row.createSpan({ cls: "mif-muted", text: h.keywordOnly ? "keyword match" : (h.cosine ?? h.score).toFixed(2) });
     if (r.path) {
       this.link(row, known?.title ?? h?.title ?? r.path, h ?? { id: "", score: 0, path: r.path });
     } else {
@@ -1772,6 +1855,7 @@ export class SearchModal extends Modal {
       by.createSpan({ text: "Replaced by " });
       this.link(by, this.cli.describe(r.replacedBy).title, { id: "", score: 0, path: r.replacedBy });
     }
+    if (h?.context) item.createDiv({ cls: "mif-search-context mif-muted", text: h.context });
     const text = snippet(h?.text, h?.title);
     if (text) item.createDiv({ cls: "mif-search-snippet mif-muted", text });
     for (const old of r.superseded) {
@@ -1783,6 +1867,12 @@ export class SearchModal extends Modal {
       note.createSpan({ text: `${was.validity ? ` (${was.validity})` : ""}${excerpt ? ` — “${excerpt}”` : ""}` });
     }
     if (r.supersededMore) item.createDiv({ cls: "mif-search-superseded mif-muted", text: `and ${plural(r.supersededMore, "earlier superseded version")} that also matched` });
+    for (const n of r.related ?? []) {
+      const line = item.createDiv({ cls: "mif-search-related mif-muted" });
+      line.createSpan({ text: `${n.type} ${n.direction === "outgoing" ? "→" : "←"} ` });
+      this.link(line, this.cli.describe(n.path).title, { id: "", score: 0, path: n.path });
+      line.createSpan({ text: n.also !== undefined ? ` (result ${n.also})` : n.text ? ` — ${n.text}` : "" });
+    }
   }
 
   override onClose() {

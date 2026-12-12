@@ -113,6 +113,11 @@ export {
   type EvalComparison, type EvalHeader, type EvalHit, type EvalMetric, type EvalQuestion, type EvalRun, type EvalSearch, type EvalSummary, type Flip, type QuestionProblem, type QuestionResult, type QuestionSet,
   type RunOptions, type RunOutcome, type SummaryDelta,
 } from "./evaluation";
+export {
+  BM25_B, BM25_K1, buildKeywordIndex, CONTEXT_FIELDS, CONTEXT_LINE_MAX, CONTEXT_RELATIONSHIPS, CONTEXT_TAGS, contextLine, EXPAND_HITS, EXPAND_NEIGHBOURS, EXPAND_TEXT, expandRows, FIELD_WEIGHTS, fuseRanks,
+  KEYWORD_PASSAGE, keywordPassage, keywordRank, openingText, RRF_K, tokenize, typeRank,
+  type ExpansionSource, type Fused, type KeywordDoc, type KeywordHit, type KeywordIndex, type KeywordPassage, type Related, type RelatedDirection, type RelatedEdge, type RelatedTitle,
+} from "./retrieve";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,
