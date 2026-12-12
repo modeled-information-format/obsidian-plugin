@@ -1,3 +1,4 @@
+import { ONTOLOGY_SCOPES, type OntologyScope } from "./engine/retrieval-settings";
 import { FOLD_MODES, type FoldMode } from "./frontmatterFold";
 
 export type SyncMode = "observe" | "sync";
@@ -21,6 +22,8 @@ export interface MifSettings {
   downloadOntologies: boolean;
   /** Ontology used for namespace hints when a concept declares none. */
   defaultOntology: string;
+  /** Which downloaded ontologies a bundle loads: "all" of them, or with "vault" only those its concepts declare, the default one, and what they extend. A bundle's own .mif/ontologies files are loaded either way. */
+  ontologyScope: OntologyScope;
   /** Decay strength at or above which a concept is "fresh". */
   freshThreshold: number;
   /** Decay strength at or above which a concept is "ageing" (else "stale"). */
@@ -102,6 +105,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   showDevCommands: false,
   downloadOntologies: true,
   defaultOntology: "mif-base",
+  ontologyScope: "all",
   freshThreshold: 0.75,
   ageingThreshold: 0.5,
   accessTracking: false,
@@ -156,6 +160,7 @@ export function loadSettings(data: unknown): MifSettings {
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
   settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
+  if (!ONTOLOGY_SCOPES.includes(settings.ontologyScope)) settings.ontologyScope = DEFAULT_SETTINGS.ontologyScope;
   settings.embeddingModel = typeof settings.embeddingModel === "string" ? settings.embeddingModel.trim() : DEFAULT_SETTINGS.embeddingModel;
   // A vault that used the plugin before the fold existed keeps its frontmatter as it was; only a new install folds.
   const savedFold: unknown = saved.foldFrontmatter;

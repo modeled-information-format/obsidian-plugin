@@ -1,5 +1,6 @@
 // The settings that change what search, similarity, freshness, ingest and
-// access tracking return, and where each one's value comes from: the bundle's
+// access tracking return, and which ontologies a bundle loads, and where each
+// one's value comes from: the bundle's
 // own configuration file (`obsidian_mif.retrieval` in `.mif/config.yaml`),
 // which travels with the vault, or the settings of this device. The file wins.
 // The list is defined once, here; a new retrieval setting is one more entry.
@@ -42,7 +43,13 @@ export interface RetrievalValues {
   keywordFusion: boolean;
   /** Attach to the top results the concepts one typed relationship away, with their text. */
   relationshipExpansion: boolean;
+  /** Which ontologies a bundle loads: "all" is every cached one, "vault" only those the bundle uses and what they extend. */
+  ontologyScope: OntologyScope;
 }
+
+/** Which ontologies a bundle loads from the device's download cache. */
+export type OntologyScope = "all" | "vault";
+export const ONTOLOGY_SCOPES: readonly OntologyScope[] = ["all", "vault"];
 
 export type RetrievalKey = keyof RetrievalValues;
 export type RetrievalValue = number | boolean | string;
@@ -67,6 +74,8 @@ interface StringKey extends KeyBase {
   type: "string";
   default: string;
   maxLength: number;
+  /** The only values the setting takes, when it is a choice. */
+  options?: readonly string[];
 }
 export type RetrievalKeySpec = NumberKey | BooleanKey | StringKey;
 
@@ -88,6 +97,7 @@ export const RETRIEVAL_KEYS: { readonly [K in RetrievalKey]: RetrievalKeySpec & 
   contextLines: { type: "boolean", label: "Context lines in search results", default: false },
   keywordFusion: { type: "boolean", label: "Keyword fusion", default: false },
   relationshipExpansion: { type: "boolean", label: "Relationship expansion", default: false },
+  ontologyScope: { type: "string", label: "Ontologies to load", default: "all", maxLength: 10, options: ONTOLOGY_SCOPES },
 };
 
 export const RETRIEVAL_KEY_NAMES = Object.keys(RETRIEVAL_KEYS) as RetrievalKey[];
@@ -105,6 +115,7 @@ export function retrievalValueProblem(key: RetrievalKey, value: unknown): string
   if (spec.type === "boolean") return typeof value === "boolean" ? undefined : `must be true or false, not ${show(value)}`;
   if (spec.type === "string") {
     if (typeof value !== "string") return `must be text, not ${show(value)}`;
+    if (spec.options && !spec.options.includes(value.trim())) return `must be ${spec.options.map((o) => JSON.stringify(o)).join(" or ")}, not ${show(value)}`;
     return value.length > spec.maxLength ? `must be at most ${spec.maxLength} characters` : undefined;
   }
   if (typeof value !== "number" || !Number.isFinite(value)) return `must be a number, not ${show(value)}`;

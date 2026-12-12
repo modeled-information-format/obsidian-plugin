@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:10:00Z
+modified: 2026-12-12T00:20:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -49,8 +49,8 @@ diataxis_type: reference
 `npm run check:docs` fails if this table and the plugin's settings disagree.
 
 Settings are kept per device, in the plugin's `data.json`. The ones that
-change what search, similarity, freshness, ingest, and access tracking return
-can also be set in a bundle's own `.mif/config.yaml`, which travels with the
+change what search, similarity, freshness, ingest, and access tracking
+return, and which ontologies a bundle loads, can also be set in a bundle's own `.mif/config.yaml`, which travels with the
 vault and wins: see
 [Retrieval settings in the vault configuration file](#retrieval-settings-in-the-vault-configuration-file).
 
@@ -61,6 +61,7 @@ vault and wins: see
 | Excluded folders | `excludedFolders` | `_spike`, `templates` | Folders never treated as MIF |
 | Download ontologies from mif-spec.dev | `downloadOntologies` | on | Fetch declared ontologies (and their `extends`), verified by sha256, cached in the plugin folder; the trash button clears the cache |
 | Default ontology | `defaultOntology` | `mif-base` | Namespace hints for concepts that declare no ontology |
+| Ontologies to load | `ontologyScope` | All cached ontologies (`all`) | Which downloaded ontologies a bundle works with. *All cached ontologies* (`all`): every ontology in this device's cache. *Only those the vault uses* (`vault`): the ontologies the bundle's concepts declare, the default ontology, and everything those extend, and no other cached ontology. A bundle's own `.mif/ontologies/` files are loaded either way. See [Ontologies to load](#ontologies-to-load) |
 | Note folders for the ontology views | `ontologyNoteFolders` | none | Folders, relative to the bundle, whose concepts the ontology views count as notes; every other concept counts as a document, so the views can show documents alone |
 | Thresholds — fresh | `freshThreshold` | 0.75 | Decay strength at or above which a concept is *fresh* |
 | Thresholds — ageing | `ageingThreshold` | 0.5 | At or above: *ageing*; below: *stale* |
@@ -235,6 +236,57 @@ own. Adding one would mean a model download and a new dependency, so there
 is no reranking setting. It becomes possible if mif-cli gains a rerank
 command that runs on the device.
 
+## Ontologies to load
+
+Nothing is built into the plugin: an ontology is either a file in the
+bundle's `.mif/ontologies/` or one in this device's download cache, which
+holds what was downloaded because a concept declared it (with what it
+extends) and whatever **MIF: Download all ontologies from the spec catalog**
+fetched. A bundle file wins over a cached ontology of the same id.
+
+With `ontologyScope` at `all`, the default, a bundle works with every
+ontology in the cache. What is loaded then depends on what this device
+happens to have downloaded, so two devices can offer different entity types
+for the same vault.
+
+With `vault`, a bundle loads:
+
+- every file in its own `.mif/ontologies/`;
+- the ontologies its concepts declare in `ontology.id`;
+- the default ontology;
+- everything any of those extend, at any depth.
+
+Each is taken from the bundle's files first and from the cache otherwise. No
+other cached ontology is loaded for that bundle. An ontology a concept
+declares is never left out: it is loaded as soon as a note declares it, and
+let go once no note in the bundle does.
+
+What follows the loaded set, and so changes with the scope:
+
+- the entity types, namespaces, and relationship types that the checks, the
+  new-concept dialog, the action box, the properties panel, the ontology
+  views, and bases offer;
+- the traits an entity type can draw on. A trait resolves from every loaded
+  ontology, so under `vault` a trait defined only by a cached ontology that
+  nothing in the vault declares or extends no longer resolves. The
+  `trait-unresolved` warning then names that ontology and says how to load
+  it: copy it into `.mif/ontologies/`, have an ontology the vault uses extend
+  it, or set the scope to `all`;
+- what the MCP server offers: the ontologies listed and served as resources,
+  the entity types of `mif_vault_list_entity_types`, subtype matching in
+  filters, and the relationship types named in the descriptions of the graph
+  tools.
+
+The bundle report (**MIF: Open bundle report**) has a line per bundle with
+the scope, each ontology loaded with its version and whether it came from a
+bundle file or the cache, and under `vault` why it is loaded and which cached
+ontologies were left out. The setting's own description in **Settings → MIF**
+says the same, and an MCP client reads it from `mif_vault_get_status`.
+
+The key can be set in a bundle's `.mif/config.yaml` like the retrieval
+settings below, so that every device loads the same ontologies for the
+bundle whatever its cache holds.
+
 ## Retrieval settings in the vault configuration file
 
 Two devices that open the same vault with different settings get different
@@ -267,6 +319,7 @@ obsidian_mif:
     contextLines: false
     keywordFusion: false
     relationshipExpansion: false
+    ontologyScope: vault
 ```
 
 Every key is optional. The MIF configuration schema allows other top-level
@@ -290,6 +343,12 @@ ignore it.
 | `contextLines` | `true` or `false` |
 | `keywordFusion` | `true` or `false` |
 | `relationshipExpansion` | `true` or `false` |
+| `ontologyScope` | `all` or `vault` |
+
+`ontologyScope` is in this list though it is not about search: it decides
+which entity types and relationship types a device offers and checks, and
+which the MCP server describes, so it has to be the same on every device for
+those to agree. See [Ontologies to load](#ontologies-to-load).
 
 No other setting is read from the file. The MCP token and port, the mif-cli
 path, the bundle roots and excluded folders, and everything about how

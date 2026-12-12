@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-12T00:10:00Z
+modified: 2026-12-12T00:20:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -84,7 +84,7 @@ Always offered.
 | `mif_vault_list_relationships` | Lists typed relationships of one or several concepts: in one call, those each concept declares and those other concepts declare to it, with the entity type of the concept asked about and of each related concept that declares one. | `direction`, `types`, `depth`, `combine` (each, intersect, union, subtract), `path`, `path_to`, `neighbor_counts`, `counts_only`, `as_of` |
 | `mif_vault_list_concepts` | Lists concepts by their facts. | `type`, `namespace`, `entity_type`, `folder`, `bundle`, `title_contains`, `freshness`, `trust`, `relationship`, `group_by`, `sort`, `limit`, `offset` |
 | `mif_vault_list_entities` | Lists the entities concepts refer to. | `type`, `name_contains`, `bundle`, `referenced_by`, `include_references`, `group_by_type` |
-| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (per bundle: vector store coverage, and under `index` the bundle's vector indexes as `.mif/index.json` records them: for each its store file, whether it is the active one, embedding model, model version, dimensions, plugin and mif-cli versions, when it was built and last written, documents and passages when last counted, ledger entries, the index digest, and what it held before it was built again with whether the digest matches; the model of the mif-cli in use when this device knows it; the expected model; why search is refused, if it is; and how many concepts the active index holds carry a matching `embedding` block, none, or one of another model), `settings` (per bundle, each retrieval setting in force with its value and its source: `vault` for the bundle's `.mif/config.yaml`, `device` for this device's settings, `default` for the built-in value; and what is wrong with the file's block, if anything), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
+| `mif_vault_get_status` | Reports on the vault: `graph` (counts, freshness, trust, ontologies, under `ontology_scope` per bundle the scope in force (`all` or `vault`) and where it is set, each ontology loaded with its version, whether it came from a bundle file or this device's cache and why it is loaded, and how many cached ontologies the scope left out and which, ids carried twice, concepts awaiting review, and whether access is tracked, with each bundle's access file and how many concepts it holds), `store` (per bundle: vector store coverage, and under `index` the bundle's vector indexes as `.mif/index.json` records them: for each its store file, whether it is the active one, embedding model, model version, dimensions, plugin and mif-cli versions, when it was built and last written, documents and passages when last counted, ledger entries, the index digest, and what it held before it was built again with whether the digest matches; the model of the mif-cli in use when this device knows it; the expected model; why search is refused, if it is; and how many concepts the active index holds carry a matching `embedding` block, none, or one of another model), `settings` (per bundle, each retrieval setting in force with its value and its source: `vault` for the bundle's `.mif/config.yaml`, `device` for this device's settings, `default` for the built-in value; and what is wrong with the file's block, if anything), `links` (the `relates-to` links whose own document states a typed relationship, each with the sentence that states it, apart from those a type is only on offer for), `gaps` (similar concepts with no relationship; relationships between unalike concepts). | `report`, `bundle`, `scope`, `limit`, `offset` |
 | `mif_vault_list_entity_types` | Lists the types an entity may be recorded as. | `bundle`, `source`, `name_contains` |
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
@@ -300,6 +300,32 @@ counts towards freshness; the two values at its top are true when they hold
 for any bundle.
 
 No MCP tool writes `.mif/config.yaml`.
+
+## Which ontologies the server knows
+
+The server describes the ontologies each bundle has loaded, and nothing
+else: the ontologies it lists and serves as resources, the entity types of
+`mif_vault_list_entity_types`, the subtypes a filter by entity type matches,
+and the typed relationships the `links` report offers all come from that
+set. Which ontologies a bundle loads is the `ontologyScope` setting, one of
+the settings the `settings` report lists: `all` is every ontology in the
+device's download cache with the bundle's own files, and `vault` is only the
+bundle's files, the ontologies its concepts declare, the default ontology,
+and what those extend. See [Settings](settings.md#ontologies-to-load).
+
+The `graph` report states it per bundle under `ontology_scope`:
+
+| Field | Meaning |
+|---|---|
+| `scope` | `all` or `vault` |
+| `scope_source` | `vault` (the bundle's configuration file), `device`, or `default` |
+| `loaded` | each ontology: `id`, `version`, `source` (`bundle` for a file in the bundle's `.mif/ontologies/`, `cache` for the device's download cache), and `reasons` (`bundle-file`, `declared`, `default`, `extended`; with scope `all` a cached ontology loaded for no other reason has `cached`) |
+| `left_out`, `left_out_ids` | how many cached ontologies the scope left out of the bundle, and which; always none with `all` |
+| `missing` | ontologies that are declared, the default, or extended, and are neither a bundle file nor cached |
+
+With scope `all`, two devices can describe different ontologies for the same
+vault, because their caches differ. With `vault` set in the bundle's file
+they describe the same ones, as far as each has them.
 
 ## Reading and access tracking
 

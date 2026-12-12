@@ -499,3 +499,111 @@ export function discover(chain: OntologyDef[], text: string, path: string, opts:
   }
   return hits;
 }
+
+// --- which ontologies a bundle loads -----------------------------------------------------
+
+/** Why an ontology is loaded for a bundle. */
+export type OntologyReason = "bundle-file" | "declared" | "default" | "extended" | "cached";
+
+export interface LoadedOntology {
+  id: string;
+  version: string;
+  /** "bundle": a file in the bundle's own .mif/ontologies. "cache": this device's download cache. */
+  from: "bundle" | "cache";
+  /** Every reason it is loaded, in the order of OntologyReason. With scope "all" a cached ontology needs none: it is "cached". */
+  reasons: OntologyReason[];
+}
+
+export interface OntologySelection {
+  scope: "all" | "vault";
+  /** What the bundle works with: the definitions selected, a bundle file winning over a cached one of the same id. */
+  corpus: Corpus;
+  /** The same, as a report, sorted by id. */
+  loaded: LoadedOntology[];
+  /** Cached ontologies the scope left out of this bundle, sorted. Always empty with scope "all". */
+  leftOut: string[];
+  /** Ids that are declared, the default, or extended, and are neither a bundle file nor cached, sorted. */
+  missing: string[];
+}
+
+export interface OntologySelectionInput {
+  scope: "all" | "vault";
+  /** Definitions from the bundle's own .mif/ontologies. Always loaded. */
+  local: readonly OntologyDef[];
+  /** This device's download cache. */
+  cached: Corpus;
+  /** Ontology ids the bundle's concepts declare (`ontology.id`). */
+  declared: Iterable<string>;
+  /** The ontology assumed for a concept that declares none. */
+  defaultOntology?: string;
+}
+
+const REASON_ORDER: OntologyReason[] = ["bundle-file", "declared", "default", "extended", "cached"];
+
+/**
+ * The ontologies a bundle loads. With scope "all": every cached ontology,
+ * overlaid with the bundle's own files. With scope "vault": the bundle's own
+ * files, the ontologies its concepts declare, the default ontology, and
+ * everything any of those extend, each taken from the bundle's files first
+ * and the cache otherwise; no other cached ontology. An ontology a concept
+ * declares is therefore loaded under either scope whenever it is available.
+ */
+export function selectOntologies(input: OntologySelectionInput): OntologySelection {
+  const local = new Map(input.local.map((d) => [d.id, d]));
+  const find = (id: string) => local.get(id) ?? input.cached.get(id);
+  const declared = new Set([...input.declared].filter((id) => typeof id === "string" && id));
+  const reasons = new Map<string, Set<OntologyReason>>();
+  const missing = new Set<string>();
+  const want = (id: string, reason: OntologyReason) => {
+    if (!find(id)) return void missing.add(id);
+    reasons.set(id, (reasons.get(id) ?? new Set()).add(reason));
+  };
+  for (const id of local.keys()) want(id, "bundle-file");
+  for (const id of declared) want(id, "declared");
+  if (input.defaultOntology) want(input.defaultOntology, "default");
+  // Everything the wanted ones extend, at any depth; a cycle ends where it closes.
+  const walked = new Set<string>();
+  const queue = [...reasons.keys()];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (walked.has(id)) continue;
+    walked.add(id);
+    for (const parent of find(id)?.extends ?? []) {
+      want(parent, "extended");
+      if (find(parent)) queue.push(parent);
+    }
+  }
+  if (input.scope === "all") for (const id of input.cached.keys()) if (!reasons.has(id)) reasons.set(id, new Set<OntologyReason>(["cached"]));
+  const corpus: Corpus = new Map();
+  // Cached definitions in the cache's own order, then the bundle's files over them: the order every reader of the corpus saw before there was a scope.
+  for (const [id, def] of input.cached) if (reasons.has(id)) corpus.set(id, def);
+  for (const [id, def] of local) corpus.set(id, def);
+  const loaded = [...corpus.values()]
+    .map((def): LoadedOntology => ({ id: def.id, version: def.version, from: local.has(def.id) ? "bundle" : "cache", reasons: REASON_ORDER.filter((r) => reasons.get(def.id)?.has(r)) }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const leftOut = [...input.cached.keys()].filter((id) => !corpus.has(id)).sort();
+  return { scope: input.scope, corpus, loaded, leftOut, missing: [...missing].sort() };
+}
+
+const REASON_TEXT: Record<OntologyReason, string> = { "bundle-file": "bundle file", declared: "declared by concepts", default: "the default ontology", extended: "extended by another", cached: "in the cache" };
+
+/** One loaded ontology in words: its id, version, where it came from, and with scope "vault" why it is loaded. */
+export function loadedOntologyText(o: LoadedOntology, scope: "all" | "vault"): string {
+  const why = o.reasons.filter((r) => r !== "bundle-file" && r !== "cached").map((r) => REASON_TEXT[r]);
+  return `${o.id} ${o.version} (${o.from === "bundle" ? "bundle file" : "cache"}${scope === "vault" && why.length ? `; ${why.join(", ")}` : ""})`;
+}
+
+/**
+ * A selection in one sentence or two: the scope, what is loaded (at most
+ * `most` named, the rest counted), and how many cached ontologies were left
+ * out.
+ */
+export function ontologyScopeText(selection: OntologySelection, most = 12): string {
+  const { scope, loaded, leftOut, missing } = selection;
+  const named = loaded.slice(0, most).map((o) => loadedOntologyText(o, scope));
+  const list = loaded.length ? `${named.join(", ")}${loaded.length > named.length ? `, and ${loaded.length - named.length} more` : ""}` : "none";
+  const what = scope === "vault" ? "only the ontologies the vault uses are loaded" : "every cached ontology is loaded";
+  const left = scope === "vault" ? ` ${leftOut.length} cached ontolog${leftOut.length === 1 ? "y was" : "ies were"} left out${leftOut.length ? ` (${leftOut.slice(0, most).join(", ")}${leftOut.length > most ? `, and ${leftOut.length - most} more` : ""})` : ""}.` : "";
+  const absent = missing.length ? ` Not available as a bundle file or in the cache: ${missing.join(", ")}.` : "";
+  return `Ontology scope "${scope}": ${what}. Loaded (${loaded.length}): ${list}.${left}${absent}`;
+}

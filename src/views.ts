@@ -2,7 +2,7 @@
 
 import { ItemView, MarkdownView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 
-import { modelText, recordedModel, retrievalLine, TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
+import { modelText, ontologyScopeText, recordedModel, retrievalLine, TRUST_LEVELS, trustOf, type Diagnostic, type Level, type Severity } from "./engine";
 import type { MifCli, StoreStatus } from "./cliBridge";
 import type { FileAnalysis, MifManager } from "./manager";
 import type { MifSettings } from "./settings";
@@ -350,6 +350,9 @@ export class ReportView extends ItemView {
     for (const root of this.host.manager.bundleRoots()) {
       // Each setting in force for the bundle, and whether its configuration file, this device, or the default gives it.
       this.summaryEl.createEl("p", { cls: "mif-muted", text: `Retrieval settings of ${root ? `bundle "${root}"` : "the vault bundle"} (${this.host.manager.configPath(root)}): ${retrievalLine(this.host.manager.retrieval(root))}.` });
+      const ontologies = this.host.manager.ontologyStatus(root);
+      // Which ontologies the bundle works with, where each came from, and what its scope left out of the cache.
+      if (ontologies) this.summaryEl.createEl("p", { cls: "mif-muted", text: `Ontologies of ${root ? `bundle "${root}"` : "the vault bundle"}: ${ontologyScopeText(ontologies.selection, 40)}` });
       const access = this.host.manager.accessStatus(root);
       const where = `${access.concepts} concept${access.concepts === 1 ? " has" : "s have"} access data in ${access.file}`;
       this.summaryEl.createEl("p", {

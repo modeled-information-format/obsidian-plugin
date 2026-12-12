@@ -4,7 +4,7 @@
 import { Notice, Platform, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
 
 import { BUILD_ID } from "./build";
-import { slugify, vaultOverride, type RetrievalKey, type VaultOverride } from "./engine";
+import { ontologyScopeText, slugify, vaultOverride, type RetrievalKey, type VaultOverride } from "./engine";
 import type MifPlugin from "./main";
 import { newToken } from "./mcp/guard";
 import { mcpServing, SwitchMirror } from "./mcpHost";
@@ -56,6 +56,18 @@ export class MifSettingTab extends PluginSettingTab {
     const { update } = this as { update?: () => void };
     if (update) update.call(this);
     else this.draw();
+  }
+
+  /** What each bundle has loaded now, for the description of the scope setting. */
+  private ontologyLine(): string {
+    const manager = this.plugin.manager;
+    return manager
+      .bundleRoots()
+      .flatMap((root) => {
+        const status = manager.ontologyStatus(root);
+        return status ? [`${root ? `Bundle "${root}"` : "The vault bundle"} now: ${ontologyScopeText(status.selection, 8)}`] : [];
+      })
+      .join(" ");
   }
 
   private sections(): Section[] {
@@ -212,7 +224,24 @@ export class MifSettingTab extends PluginSettingTab {
               t.setPlaceholder("mif-base").setValue(s.defaultOntology).onChange(async (value) => {
                 s.defaultOntology = value.trim();
                 await this.plugin.saveSettings();
-                this.plugin.manager.recomputeSemantics();
+                // The default ontology is one of those a bundle loads under either scope.
+                this.plugin.manager.refreshCorpora();
+              }),
+            );
+          },
+        },
+        {
+          name: "Ontologies to load",
+          desc: says(`Which downloaded ontologies a bundle works with. All: every ontology in this device's cache, so what is loaded depends on what this device has downloaded. Only those the vault uses: the ontologies the bundle's concepts declare, the default ontology, and everything those extend; no other cached ontology. A bundle's own .mif/ontologies files are loaded either way. It decides which entity types, namespaces, traits, and relationship types are offered and checked, here and to MCP clients. ${this.ontologyLine()}`, "ontologyScope"),
+          render: (setting) => {
+            const o = held("ontologyScope");
+            setting.addDropdown((d) =>
+              d.addOptions({ all: "All cached ontologies", vault: "Only those the vault uses" }).setValue(o.locked && typeof o.value === "string" ? o.value : s.ontologyScope).setDisabled(o.locked).onChange(async (value) => {
+                if (o.locked) return;
+                s.ontologyScope = value === "vault" ? "vault" : "all";
+                await this.plugin.saveSettings();
+                this.plugin.manager.refreshCorpora();
+                this.redraw();
               }),
             );
           },

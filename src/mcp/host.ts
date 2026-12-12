@@ -362,6 +362,27 @@ export interface RetrievalSettingsView {
   problems: string[];
 }
 
+/**
+ * Which ontologies one bundle has loaded. With scope "all" that is every ontology in this device's download cache
+ * and the bundle's own files; with "vault" only the bundle's files, the ontologies its concepts declare, the
+ * default ontology, and what those extend.
+ */
+export interface OntologyScopeView {
+  bundle: string;
+  scope: "all" | "vault";
+  /** Where the scope setting comes from: the bundle's configuration file, this device's settings, or the built-in default. */
+  scope_source: "vault" | "device" | "default";
+  /** Each ontology loaded: "bundle" is a file in the bundle's .mif/ontologies, "cache" this device's download cache. */
+  loaded: Array<{ id: string; version: string; source: "bundle" | "cache"; reasons: string[] }>;
+  /** How many cached ontologies the scope left out of this bundle, and which. */
+  left_out: number;
+  left_out_ids: string[];
+  /** Ontologies that are declared, the default, or extended, and are neither a bundle file nor cached. */
+  missing: string[];
+  /** The same in words. */
+  text: string;
+}
+
 /** Why a request could not be served, in words an agent can act on. */
 export interface Unavailable {
   unavailable: string;
@@ -517,6 +538,8 @@ export interface McpHost {
   accessStatus(bundles: string[]): AccessView;
   /** The retrieval settings in force for each of these bundles, and where each value comes from. */
   retrievalSettings(bundles: string[]): RetrievalSettingsView[];
+  /** Which ontologies each of these bundles has loaded, under which scope, and how many cached ones were left out. */
+  ontologyScopes(bundles: string[]): OntologyScopeView[];
 
   // --- writes (plan, Phase 2). Offered only while the vault's "Allow writes" setting is on. ---
   // Every write: is refused while its note is open with unsaved edits or is the active editor;

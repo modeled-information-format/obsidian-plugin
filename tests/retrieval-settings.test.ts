@@ -346,7 +346,7 @@ describe("a bundle's retrieval settings in the manager", () => {
   afterEach(() => vi.useRealTimers());
 
   it("with nothing in the vault file are this device's, for every setting and every reader", async () => {
-    const device: Partial<MifSettings> = { freshThreshold: 0.9, ageingThreshold: 0.6, duplicateThreshold: 0.7, similarThreshold: 0.65, mislinkThreshold: 0.2, accessTracking: true, accessReinforcesFreshness: false, backgroundIngest: true, writeEmbeddingReference: false, embeddingModel: "widget-embed-v1", contextLines: true, keywordFusion: true, relationshipExpansion: true };
+    const device: Partial<MifSettings> = { freshThreshold: 0.9, ageingThreshold: 0.6, duplicateThreshold: 0.7, similarThreshold: 0.65, mislinkThreshold: 0.2, accessTracking: true, accessReinforcesFreshness: false, backgroundIngest: true, writeEmbeddingReference: false, embeddingModel: "widget-embed-v1", contextLines: true, keywordFusion: true, relationshipExpansion: true, ontologyScope: "vault" };
     const files: Array<Record<string, string>> = [{}, { ".mif/config.yaml": "namespaces:\n  wd: https://example.test/widgets#\n" }];
     for (const dot of files) {
       const v = await setup({ settings: device, dot });
@@ -468,7 +468,7 @@ describe("writing the settings in force to the vault configuration", () => {
     const out = await v.manager.writeRetrieval("");
     expect(out).toMatchObject({ path: ".mif/config.yaml", created: true, changed: true });
     expect(v.dotFiles.get(".mif/config.yaml")).toBe(
-      "obsidian_mif:\n  retrieval:\n    freshThreshold: 0.9\n    ageingThreshold: 0.5\n    duplicateThreshold: 0.55\n    similarThreshold: 0.55\n    mislinkThreshold: 0.1\n    accessTracking: true\n    accessReinforcesFreshness: true\n    backgroundIngest: false\n    writeEmbeddingReference: true\n    contextLines: false\n    keywordFusion: false\n    relationshipExpansion: false\n",
+      "obsidian_mif:\n  retrieval:\n    freshThreshold: 0.9\n    ageingThreshold: 0.5\n    duplicateThreshold: 0.55\n    similarThreshold: 0.55\n    mislinkThreshold: 0.1\n    accessTracking: true\n    accessReinforcesFreshness: true\n    backgroundIngest: false\n    writeEmbeddingReference: true\n    contextLines: false\n    keywordFusion: false\n    relationshipExpansion: false\n    ontologyScope: \"all\"\n",
     );
     expect([...v.dotFiles.keys()]).toEqual([".mif/config.yaml"]);
     expect(v.notes()).toEqual(notes);

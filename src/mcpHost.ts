@@ -5,12 +5,12 @@
 
 import type { App } from "obsidian";
 import type { Hit, IndexStatus, MifCli } from "./cliBridge";
-import { buildProfile, chainSchema, checkClaims, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
+import { buildProfile, chainSchema, checkClaims, ontologyScopeText, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
 import type { McpEndpoint, startEndpoint } from "./mcp/http";
-import type { AccessView, ClaimsView, DependentView, RelatedView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
+import type { AccessView, ClaimsView, DependentView, OntologyScopeView, RelatedView, RetrievalSettingsView, StoreIndexView, TypedLinksView } from "./mcp/host";
 import type { Author, ConceptEdit, ConceptRef, ConceptSummary, ConceptView, EdgeView, EntityTypeView, EntityView, GapOutcome, GapPlanView, GapRequest, GapsView, McpHost, NewConceptInput, OntologyView, RelationshipWrite, Refused, Resolved, SearchHit, SearchRequest, StoreView, Unavailable, Vocabulary, Weighing } from "./mcp/host";
 import { REVIEW_SOURCE, VaultWrites, type ReviewLevel } from "./mcpWrites";
 import type { MifSettings } from "./settings";
@@ -537,6 +537,24 @@ export class VaultMcpHost implements McpHost {
       const r = this.manager.retrieval(bundle);
       const file = this.manager.configPath(bundle);
       return { bundle, file, settings: { ...r.settings }, problems: r.problems.map((p) => `${file}${p.path}: ${p.message}`) };
+    });
+  }
+
+  ontologyScopes(bundles: string[]): OntologyScopeView[] {
+    return bundles.flatMap((bundle) => {
+      const status = this.manager.ontologyStatus(bundle);
+      if (!status) return [];
+      const { selection } = status;
+      return [{
+        bundle,
+        scope: status.scope,
+        scope_source: status.source,
+        loaded: selection.loaded.map((o) => ({ id: o.id, version: o.version, source: o.from, reasons: [...o.reasons] })),
+        left_out: selection.leftOut.length,
+        left_out_ids: [...selection.leftOut],
+        missing: [...selection.missing],
+        text: ontologyScopeText(selection, 40),
+      }];
     });
   }
 

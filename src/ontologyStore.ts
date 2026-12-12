@@ -141,6 +141,11 @@ export class OntologyStore {
     return { defs, errors };
   }
 
+  /** The definitions in this device's download cache, by id. */
+  cached(): Corpus {
+    return this.downloaded;
+  }
+
   /** Downloaded definitions overlaid with a bundle's own. */
   corpusFor(bundleLocal: OntologyDef[]): Corpus {
     const corpus: Corpus = new Map(this.downloaded);

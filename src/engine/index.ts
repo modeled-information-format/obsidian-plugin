@@ -59,15 +59,22 @@ export {
   loadedTraits,
   composeTraits,
   discover,
+  loadedOntologyText,
+  ontologyScopeText,
   parseOntology,
   resolveChain,
+  selectOntologies,
   visibleNamespaces,
   visibleTypes,
   type ComposedType,
   type Corpus,
   type DiscoveryHit,
   type EntityTypeDef,
+  type LoadedOntology,
   type OntologyDef,
+  type OntologyReason,
+  type OntologySelection,
+  type OntologySelectionInput,
   type RelationshipDecl,
 } from "./ontology";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
@@ -79,9 +86,9 @@ export {
   type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
 } from "./access";
 export {
-  isRetrievalKey, overrideRetrieval, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
+  isRetrievalKey, ONTOLOGY_SCOPES, overrideRetrieval, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
   VAULT_BLOCK, VAULT_BLOCK_KEYS, vaultBlockOf, vaultOverride, writeRetrievalBlock,
-  type BundleSetting, type OverriddenRetrieval, type RetrievalOverrides, type VaultOverride,
+  type BundleSetting, type OntologyScope, type OverriddenRetrieval, type RetrievalOverrides, type VaultOverride,
   type ResolvedSetting, type RetrievalKey, type RetrievalKeySpec, type RetrievalProblem, type RetrievalResolution, type RetrievalSource, type RetrievalValue, type RetrievalValues,
   type RetrievalWrite,
 } from "./retrieval-settings";

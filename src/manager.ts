@@ -82,6 +82,10 @@ import {
   temporalDiagnostics,
   overrideRetrieval,
   resolveRetrieval,
+  selectOntologies,
+  type OntologyScope,
+  type OntologySelection,
+  type RetrievalSource,
   RETRIEVAL_KEY_NAMES,
   vaultBlockOf,
   writeRetrievalBlock,
@@ -124,7 +128,10 @@ export interface BundleInfo {
   index?: BundleIndex;
   /** Definitions from the bundle's own .mif/ontologies/. */
   localOntologies: OntologyDef[];
+  /** The ontologies the bundle works with: its own files and, by its ontologyScope setting, all or some of the download cache. */
   corpus: Corpus;
+  /** How the corpus was chosen: what is loaded and why, and which cached ontologies the scope left out. */
+  ontologies?: OntologySelection;
   reservedPrefixes: string[];
   sharedAgreements: Set<string>;
   /** Entities from .mif/entities/, by urn. */
@@ -338,7 +345,7 @@ export class MifManager extends Events {
       const local = await this.store.loadBundleLocal(info.root);
       info.localOntologies = local.defs;
       info.configIssues.push(...local.errors);
-      info.corpus = this.store.corpusFor(local.defs);
+      this.selectCorpus(info);
     }
     if (await adapter.exists(`${mif}/shared-agreements`)) {
       for (const f of (await adapter.list(`${mif}/shared-agreements`)).files) {
@@ -359,11 +366,74 @@ export class MifManager extends Events {
     }
   }
 
-  /** Re-derive every bundle's corpus from the store (after a download). */
+  /** The ontology ids the concepts of a bundle declare. */
+  private declaredOntologies(root: string): Set<string> {
+    const out = new Set<string>();
+    for (const state of this.files.values()) {
+      if (state.root !== root || !state.analysis.isConcept) continue;
+      const id = (state.analysis.frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+      if (typeof id === "string" && id) out.add(id);
+    }
+    return out;
+  }
+
+  /**
+   * Choose a bundle's corpus by its ontologyScope setting; returns whether the set of definitions changed.
+   * `also`: ontology ids to count as declared besides those of the notes already read.
+   */
+  private selectCorpus(info: BundleInfo, also: string[] = []): boolean {
+    if (!this.store) return false;
+    // The bundle may not be among the loaded ones yet, so its settings are resolved from the block it carries.
+    const scope = resolveRetrieval(this.settings(), info.vaultBlock).values.ontologyScope;
+    const selection = selectOntologies({
+      scope,
+      local: info.localOntologies,
+      cached: this.store.cached(),
+      declared: [...this.declaredOntologies(info.root), ...also],
+      defaultOntology: this.settings().defaultOntology || undefined,
+    });
+    const before = info.corpus;
+    const same = before.size === selection.corpus.size && [...selection.corpus].every(([id, def]) => before.get(id) === def);
+    info.ontologies = selection;
+    if (!same) info.corpus = selection.corpus;
+    return !same;
+  }
+
+  /**
+   * With scope "vault" a bundle's corpus follows what its concepts declare: choose it again from the notes
+   * as they are now, and check again the concepts of a bundle whose corpus changed.
+   */
+  private followDeclared(): void {
+    for (const info of this.bundles.values()) {
+      if (info.ontologies?.scope !== "vault" || !this.selectCorpus(info)) continue;
+      for (const [path, state] of this.files) if (state.root === info.root) state.semantic = this.semanticFor(state, path);
+    }
+  }
+
+  /** Re-derive every bundle's corpus from the store (after a download, or a change of scope). */
   refreshCorpora(): void {
     if (!this.store) return;
-    for (const info of this.bundles.values()) info.corpus = this.store.corpusFor(info.localOntologies);
+    for (const info of this.bundles.values()) this.selectCorpus(info);
     this.recomputeSemantics();
+  }
+
+  /**
+   * Which ontologies a bundle has loaded and why, which cached ones its scope left out, and where the
+   * scope setting comes from.
+   */
+  ontologyStatus(root: string): { scope: OntologyScope; source: RetrievalSource; selection: OntologySelection } | undefined {
+    const info = this.bundles.get(root);
+    if (!info) return undefined;
+    const setting = this.retrieval(root).settings.ontologyScope;
+    // Chosen again from the notes as they are, so the reasons are current; the corpus in use is the one last chosen.
+    const selection = selectOntologies({
+      scope: info.ontologies?.scope ?? setting.value,
+      local: info.localOntologies,
+      cached: this.store?.cached() ?? new Map<string, OntologyDef>(),
+      declared: this.declaredOntologies(root),
+      defaultOntology: this.settings().defaultOntology || undefined,
+    });
+    return { scope: selection.scope, source: setting.source, selection };
   }
 
   /** Ontology ids concepts declare that no corpus has yet. */
@@ -416,6 +486,7 @@ export class MifManager extends Events {
       entities: info.entities,
       downloadable: this.store ? new Set([...this.store.catalogIds()].filter((id) => !info.corpus.has(id))) : new Set(),
       defaultOntology: this.settings().defaultOntology || undefined,
+      ...(info.ontologies?.scope === "vault" && this.store ? { leftOut: new Map(info.ontologies.leftOut.flatMap((id) => (this.store!.cached().has(id) ? [[id, this.store!.cached().get(id)!] as const] : []))) } : {}),
     });
   }
 
@@ -987,6 +1058,12 @@ export class MifManager extends Events {
 
     const concept = analysis.isConcept ? toBundleConcept(this.toBundlePath(root, file.path), text) : null;
     const state: FileState = { analysis, root, concept, legacy: legacySigns(file.path, text) };
+    // With scope "vault", an ontology this note is the first to declare is loaded before the note is checked against it.
+    const info = this.bundles.get(root);
+    const declares = (analysis.frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+    if (info?.ontologies?.scope === "vault" && analysis.isConcept && typeof declares === "string" && declares && !info.corpus.has(declares) && this.selectCorpus(info, [declares])) {
+      for (const [path, other] of this.files) if (other.root === root && path !== file.path) other.semantic = this.semanticFor(other, path);
+    }
     state.semantic = this.semanticFor(state, file.path);
     this.files.set(file.path, state);
     if (!opts.quiet) this.scheduleIndex();
@@ -1013,6 +1090,7 @@ export class MifManager extends Events {
   rebuildIndexes(): void {
     window.clearTimeout(this.indexTimer);
     const started = performance.now();
+    this.followDeclared();
     const diags = new Map<string, Diagnostic[]>();
     const allFiles = this.app.vault.getFiles();
     for (const info of this.bundles.values()) {

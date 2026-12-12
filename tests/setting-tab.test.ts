@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const made: Array<{ name: string; desc: string; heading: boolean }> = [];
 /** Every text box and switch a row drew: what it shows, whether it can be changed, and its change handler. */
-type Control = { kind: "text" | "toggle"; value?: unknown; placeholder?: string; disabled: boolean; change?: (v: never) => unknown };
+type Control = { kind: "text" | "toggle" | "dropdown"; value?: unknown; placeholder?: string; disabled: boolean; change?: (v: never) => unknown };
 const controls: Control[] = [];
 
 vi.mock("obsidian", async () => {
@@ -52,6 +52,9 @@ vi.mock("obsidian", async () => {
     addToggle(cb: (c: unknown) => unknown) {
       return this.control("toggle", cb);
     }
+    addDropdown(cb: (c: unknown) => unknown) {
+      return this.control("dropdown", cb);
+    }
   }
   return { ...stub, Setting };
 });
@@ -71,7 +74,11 @@ async function tab(settings = {}, vault: Record<string, Record<string, unknown>>
     retrievalAcross: (key: RetrievalKey) => Object.entries(vault).map(([root, block]) => ({ root, file: `${root ? `${root}/` : ""}.mif/config.yaml`, ...resolveRetrieval(live, { retrieval: block }).settings[key] })),
     trigger: () => undefined,
     scanAll: async () => undefined,
+    bundleRoots: () => Object.keys(vault),
+    ontologyStatus: () => undefined,
+    refreshCorpora: () => void refreshed.push(live.ontologyScope),
   };
+  const refreshed: string[] = [];
   const plugin = { settings: live, manager, store: { status: { cached: [] } }, mcp: { status: { state: "off" } }, saveSettings: async () => void saved.push(JSON.stringify(live)), reconcileStores: async () => undefined };
   const t = new MifSettingTab({} as never, plugin as never);
   const defs = () => t.getSettingDefinitions() as unknown as Def[];
@@ -83,7 +90,7 @@ async function tab(settings = {}, vault: Record<string, Record<string, unknown>>
     item.render(new Setting({} as never));
     return { desc: item.desc, controls: controls.slice(from) };
   };
-  return { t, defs, row, live, saved };
+  return { t, defs, row, live, saved, refreshed };
 }
 
 describe("settings tab", () => {
@@ -98,7 +105,7 @@ describe("settings tab", () => {
     const declared = defs().flatMap((d) => (d.type === "group" ? [...(d.heading ? [{ name: d.heading, desc: "", heading: true }] : []), ...d.items!.map((i) => ({ name: i.name, desc: i.desc, heading: false }))] : []));
     (t as unknown as { draw(): void }).draw();
     expect(made).toEqual(declared);
-    expect(declared.filter((d) => !d.heading)).toHaveLength(37);
+    expect(declared.filter((d) => !d.heading)).toHaveLength(38);
   });
 
   it("gives every row a name of its own and a description, so that a search can find it", async () => {
@@ -206,6 +213,24 @@ describe("settings tab", () => {
       expect(similar.controls).toMatchObject([{ value: "0.6", disabled: false }]);
       await similar.controls[0]!.change!("0.5" as never);
       expect(live.similarThreshold).toBe(0.5);
+    });
+
+    it("offers the ontology scope as a choice that reloads the ontologies, and holds it when the file sets it", async () => {
+      const open = await tab();
+      const scope = await open.row("Ontologies to load");
+      expect(scope.desc).toContain("Only those the vault uses: the ontologies the bundle's concepts declare, the default ontology, and everything those extend");
+      expect(scope.controls).toMatchObject([{ kind: "dropdown", value: "all", disabled: false }]);
+      await scope.controls[0]!.change!("vault" as never);
+      expect(open.live.ontologyScope).toBe("vault");
+      expect(open.saved).toHaveLength(1);
+      expect(open.refreshed).toEqual(["vault"]);
+      const held = await tab({}, { "": { ontologyScope: "vault" } });
+      const row = await held.row("Ontologies to load");
+      expect(row.desc).toContain(`Set to "vault" ${NOTE}`);
+      expect(row.controls).toMatchObject([{ kind: "dropdown", value: "vault", disabled: true }]);
+      await row.controls[0]!.change!("all" as never);
+      expect(held.live.ontologyScope).toBe("all");
+      expect(held.saved).toEqual([]);
     });
 
     it("has a row for every retrieval setting", async () => {

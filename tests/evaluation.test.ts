@@ -480,7 +480,7 @@ describe("retrieval settings given for one run", () => {
 
   it("can be given for every retrieval setting there is", () => {
     for (const key of RETRIEVAL_KEY_NAMES) {
-      const value = typeof RETRIEVAL_DEFAULTS[key] === "boolean" ? !RETRIEVAL_DEFAULTS[key] : typeof RETRIEVAL_DEFAULTS[key] === "number" ? (key === "ageingThreshold" ? 0.3 : 0.9) : "example/other-embed";
+      const value = typeof RETRIEVAL_DEFAULTS[key] === "boolean" ? !RETRIEVAL_DEFAULTS[key] : typeof RETRIEVAL_DEFAULTS[key] === "number" ? (key === "ageingThreshold" ? 0.3 : 0.9) : key === "ontologyScope" ? "vault" : "example/other-embed";
       const o = overrideRetrieval(base, { [key]: value });
       expect(o.problems, key).toEqual([]);
       expect(o.settings[key], key).toEqual({ value, source: "run" });

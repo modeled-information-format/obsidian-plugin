@@ -317,7 +317,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
       title: "Get the state of the vault's graph and vector store",
       description:
         "Report on this vault's MIF memory as a whole. report \"graph\": how many concepts, relationships and entities there are, by type, " +
-        "how many concepts have no typed relationship, how many relationship targets do not resolve, how fresh and trusted the concepts are, and whether this device tracks access and where it keeps that. " +
+        "how many concepts have no typed relationship, how many relationship targets do not resolve, how fresh and trusted the concepts are, which ontologies each bundle has loaded (every cached one, or only those the vault uses, each with where it came from, and how many cached ones were left out), and whether this device tracks access and where it keeps that. " +
         "report \"store\": whether semantic search covers the notes: concepts never ingested, changed since they were ingested, or refused; and which embedding model each vector index was built with, what it held when last counted, its digest, and whether search is refused because the model differs. " +
         "report \"settings\": the settings that change what search, similarity, freshness, ingest and access tracking return, per bundle, each with its value and whether it comes from the bundle's own configuration file (shared by every device that reads the vault), this device's settings, or the built-in default. Two devices give the same answers from one vault when those settings come from the file. " +
         "report \"links\": the generic relates-to links against the typed relationships the ontology offers: which of them the linking document itself states as a typed relationship (safe to type, each listed with the sentence that states it), and how many merely have a type on offer for their pair of entity types (a person must judge those; a type existing is not a statement). " +
@@ -358,6 +358,18 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             trust: z.record(z.string(), z.number()),
             entities: z.number(),
             ontologies: z.array(z.object({ id: z.string(), version: z.string(), uri: z.string(), published_at: z.string().optional(), address: z.enum(["declared", "catalog", "local"]), address_note: z.string().optional() })),
+            /** Per bundle: which ontologies it loads (scope "all": every cached one; "vault": only those it uses), each with where it came from, and the cached ones left out. */
+            ontology_scope: z.array(
+              z.object({
+                bundle: z.string(),
+                scope: z.enum(["all", "vault"]),
+                scope_source: z.enum(["vault", "device", "default"]),
+                loaded: z.array(z.object({ id: z.string(), version: z.string(), source: z.enum(["bundle", "cache"]), reasons: z.array(z.string()) })),
+                left_out: z.number(),
+                left_out_ids: z.array(z.string()),
+                missing: z.array(z.string()),
+              }),
+            ),
             duplicate_ids: z.array(z.object({ id: z.string(), paths: z.array(z.string()) })),
             /** Concepts an MCP client wrote or edited that the user has not reviewed since. */
             awaiting_review: z.number(),
@@ -491,6 +503,8 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           }
           weighings.push(host.weigh(c.path, at));
         }
+        const scopes = host.ontologyScopes(targets);
+        const SCOPE_SOURCE = { vault: "set by the bundle's configuration file", device: "set on this device", default: "the default" } as const;
         const graph = {
           bundles: targets,
           concepts: concepts.length,
@@ -507,6 +521,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
             .ontologies()
             .filter((o) => o.bundles.some((b) => targets.includes(b)))
             .map((o) => ({ id: o.id, version: o.version, uri: o.uri, ...(o.published_at ? { published_at: o.published_at } : {}), address: o.address, ...(o.address_note ? { address_note: o.address_note } : {}) })),
+          ontology_scope: scopes.map(({ text: _text, ...rest }) => rest),
           duplicate_ids: host.duplicateIds().filter((d) => d.paths.some((p) => concepts.some((c) => c.path === p))),
           awaiting_review: host.reviewQueue().filter((r) => concepts.some((c) => c.path === r.path)).length,
           access: host.accessStatus(targets),
@@ -521,6 +536,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
           `Trust: ${tallyLine(graph.trust)}.`,
           graph.awaiting_review ? `${graph.awaiting_review} concept(s) were written or edited by an MCP client and are not yet reviewed by the user; they read as trust: uncertain.` : "",
           graph.ontologies.length ? `Ontologies loaded, each readable as a resource at its urn:\n${graph.ontologies.map((o) => `  - ${o.id} ${o.version} — ${o.uri}${o.published_at ? `, published at ${o.published_at}` : ""}${o.address_note ? ` (${o.address_note})` : ""}`).join("\n")}` : "Ontologies loaded: none.",
+          ...scopes.map((o) => `Bundle "${o.bundle}": ${o.text} The scope is ${SCOPE_SOURCE[o.scope_source]}.`),
           graph.duplicate_ids.length
             ? `${graph.duplicate_ids.length} id(s) are carried by more than one note, so those notes cannot be told apart by id; address them by path:\n${graph.duplicate_ids.map((d) => `  - ${d.id}: ${d.paths.join(", ")}`).join("\n")}`
             : "No id is carried by more than one note.",

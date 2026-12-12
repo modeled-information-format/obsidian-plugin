@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-12T00:20:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -62,7 +62,8 @@ tree.
   percent-encode space, parentheses, angle brackets, and `%`;
   `resolveTarget` decodes them.
 - The settings that change what search, similarity, freshness, ingest, and
-  access tracking return are listed once, in `RETRIEVAL_KEYS`
+  access tracking return, and which ontologies a bundle loads, are listed
+  once, in `RETRIEVAL_KEYS`
   (`src/engine/retrieval-settings.ts`). A bundle's `.mif/config.yaml` may set
   them under `obsidian_mif.retrieval`, and that wins over the device's
   settings. Read them through `MifManager.retrieval(root)` (or
@@ -159,8 +160,14 @@ consistent, and document any new interpretation in the user docs:
   replaces nothing and states no `validFrom` has no beginning. Search and
   `mif_vault_list_changes` rest on both (`src/engine/validity.ts`).
 - An entity type's traits resolve from every loaded ontology, the declared
-  chain's definitions first (`loadedTraits`). An undefined trait is info
-  while catalog ontologies remain undownloaded, and a warning after.
+  chain's definitions first (`loadedTraits`). "Loaded" is the bundle's
+  corpus, which the `ontologyScope` setting decides (`selectOntologies`):
+  with `all`, every cached ontology and the bundle's own files; with
+  `vault`, the bundle's files, the ontologies its concepts declare, the
+  default ontology, and what those extend. An ontology a concept declares is
+  never left out. An undefined trait is info while catalog ontologies remain
+  undownloaded, and a warning after; under `vault` the warning names a
+  left-out cached ontology that defines the trait.
 - A warning from this plugin is not evidence of a defect in the spec, the
   ontologies, or mif-rs. Before saying so, check the specification's text and
   whether those projects' own validators check the same thing, and quote the

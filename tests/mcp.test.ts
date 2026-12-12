@@ -587,6 +587,7 @@ describe("the endpoint", () => {
       trust: { "(none)": 3, uncertain: 1 },
       entities: 1,
       ontologies: [{ id: "gateway-ops", version: "1.0.0", uri: "urn:mif:ontology:gateway-ops", published_at: "https://example.test/ontologies/gateway-ops", address: "declared" }],
+      ontology_scope: [{ bundle: "", scope: "all", scope_source: "default", loaded: [{ id: "gateway-ops", version: "1.0.0", source: "bundle", reasons: ["bundle-file", "declared"] }], left_out: 0, left_out_ids: [], missing: ["mif-base"] }],
       duplicate_ids: [],
       awaiting_review: 1,
       access: { tracking: false, reinforces_freshness: true, bundles: [{ bundle: "", tracking: false, reinforces_freshness: true, file: ".mif/local/access.json", concepts: 0 }] },

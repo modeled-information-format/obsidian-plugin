@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-07T04:41:00Z
+modified: 2026-12-12T00:20:00Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -38,6 +38,40 @@ concept's level.
   ontology a concept declares is downloaded with the ontologies it extends,
   checked against the catalog's sha256, and cached. **MIF: Download all
   ontologies from the spec catalog** fetches everything at once.
+
+## Load only the ontologies the vault uses
+
+By default a bundle works with every ontology in this device's cache. After
+**Download all ontologies**, that is the whole catalog: entity types from
+ontologies the vault never uses are offered in the new-concept dialog and the
+action box, and an MCP client is told about all of them.
+
+1. In **Settings → MIF → Ontologies**, set **Ontologies to load** to **Only
+   those the vault uses**. The bundle then loads its own `.mif/ontologies/`
+   files, the ontologies its concepts declare, the default ontology, and
+   everything those extend. The setting's description lists what each bundle
+   has loaded now and how many cached ontologies were left out.
+2. Open the bundle report (**MIF: Open bundle report**) and read the
+   **Ontologies** line of each bundle: every ontology loaded, its version,
+   whether it is a bundle file or from the cache, and why it is loaded.
+3. Look for a new `trait-unresolved` warning. A trait is resolved from every
+   loaded ontology, so a trait that came from a cached ontology nothing in
+   the vault declares or extends is no longer found. The warning names the
+   ontology that has it. Copy that ontology's file into `.mif/ontologies/`,
+   or have one of the vault's ontologies extend it, and run **MIF: Reload
+   bundle configuration**.
+4. To make every device load the same set, put the choice in the bundle's
+   `.mif/config.yaml` and reload:
+
+   ```yaml
+   obsidian_mif:
+     retrieval:
+       ontologyScope: vault
+   ```
+
+An ontology a concept declares is never left out. Declaring a new one in a
+note loads it at once, if it is a bundle file or cached; with **Download
+ontologies** on, one that is neither is downloaded as before.
 
 ## Declare and check
 
