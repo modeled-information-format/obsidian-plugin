@@ -273,6 +273,13 @@ describe("scoring a set worked by hand", () => {
     expect(await runEvaluation(SET, async (q) => (q.includes("sprockets") ? { failed: "the index is of another model" } : { hits: [] }), { header: HEADER })).toEqual({ failed: { question: "q-sprocket", message: "the index is of another model" } });
   });
 
+  it("keeps a table cell whole when an id holds a pipe or ends in a backslash", async () => {
+    const run = await handRun();
+    run.questions[0]!.id = "a|b\\";
+    // The backslash is escaped first, so it cannot undo the escape of the pipe after it.
+    expect(evaluationMarkdown(run)).toContain("| a\\|b\\\\ |");
+  });
+
   it("writes the report with every number of the run", async () => {
     const md = evaluationMarkdown(await handRun());
     expect(md).toContain("- Question file: .mif/eval/questions.yaml (SHA-256 " + "a".repeat(64) + ")");

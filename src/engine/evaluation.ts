@@ -427,7 +427,8 @@ const rate = (v: number | null | undefined) => (v === null || v === undefined ? 
 const cell = (v: number | null | undefined, n: number) => (v === null || v === undefined ? "–" : `${v.toFixed(3)} (${n})`);
 const setting = (v: unknown) => (typeof v === "string" ? (v ? JSON.stringify(v) : "not set") : String(v));
 const SOURCE: Record<string, string> = { vault: "vault file", device: "this device", default: "default", run: "this run" };
-const pipe = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ");
+/** Text for a table cell: a backslash is escaped before a pipe is, so one that ends an id cannot undo the pipe's escape. */
+const pipe = (text: string) => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s+/g, " ");
 const short = (id: string) => id.slice(0, 8);
 
 function modelWords(m: Record<string, unknown> | undefined): string {
