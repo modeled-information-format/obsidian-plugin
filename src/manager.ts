@@ -790,7 +790,9 @@ export class MifManager extends Events {
    * concept that carries them. While access is tracked, each note's values
    * are merged into the bundle's access file first (the larger count, the
    * later time) and that file is written before any note is changed; with
-   * tracking off they are not kept. A note that is being edited is skipped.
+   * tracking off they are not kept. Where the file cannot be read or was not
+   * written, the bundle's notes are skipped and keep their fields. A note
+   * that is being edited is skipped.
    * Returns what was done with every concept, by path.
    */
   async removeAccessFields(): Promise<AccessCleanRow[]> {
@@ -824,6 +826,12 @@ export class MifManager extends Events {
     if (any) await this.access.flush();
     for (const file of todo) {
       const state = this.files.get(file.path);
+      // Where the values are to be kept and the access file does not hold them, the note keeps its fields.
+      if (state && keep(state.root) && !this.access.saved(state.root)) {
+        const status = this.access.summary(state.root);
+        rows.push({ path: file.path, result: "skipped", detail: status.problem ?? `${status.file} could not be written, so the note's values would not be kept; the note is left as it is` });
+        continue;
+      }
       let removed: { count?: number; last?: string } | undefined;
       let ok: boolean;
       try {

@@ -1468,6 +1468,8 @@ export class MifCli {
     if (store === reg.active) return { title: "The active index is not removed", detail: `${store} is the index that is searched. Switch to another one first.` };
     const adapter = this.app.vault.adapter as { exists: (p: string) => Promise<boolean>; remove?: (p: string) => Promise<void> };
     if (typeof adapter.remove !== "function") return { title: "Files cannot be deleted here" };
+    // An ingest of the bundle may be writing to this very store, and records what it stored when each batch ends.
+    if (this.running.has(root)) return { title: "An ingest of this bundle is running", detail: `${store} is left as it is. Wait for the ingest to end, or stop it, and remove the index then.` };
     const removed: string[] = [];
     // No mif-cli command may be using the store while its file goes.
     await (this.queues.get(this.abs(this.dbPath(root, store))) ?? Promise.resolve());
@@ -1514,15 +1516,18 @@ export class MifCli {
    * plugin's keyword ranking of the bundle's concepts for the same query and
    * filters is fused with the store's list by reciprocal rank fusion, and the
    * best `limit` are returned; a concept only the keyword side found has no
-   * cosine and is marked. With `contextLines` on, each hit carries its
-   * concept's context line. With both off this is `search`, unchanged.
+   * cosine and is marked. A search asked to rank by meaning alone
+   * (`semantic`) is never fused: it is what a duplicate check compares
+   * cosines in. With `contextLines` on, each hit carries its concept's
+   * context line. With both off this is `search`, unchanged.
    */
   async ranked(root: string, query: string, options: SearchOptions = {}): Promise<Hit[] | Problem> {
     const hits = await this.search(root, query, options);
     if (!Array.isArray(hits)) return hits;
     const settings = this.manager.retrievalWith(root, options.retrieval).values;
-    if (!settings.keywordFusion && !settings.contextLines) return hits;
-    const fused = settings.keywordFusion ? this.fuse(root, query, hits, options, settings.contextLines) : hits;
+    const fusing = settings.keywordFusion && !options.semantic;
+    if (!fusing && !settings.contextLines) return hits;
+    const fused = fusing ? this.fuse(root, query, hits, options, settings.contextLines) : hits;
     return settings.contextLines ? this.withContext(fused) : fused;
   }
 

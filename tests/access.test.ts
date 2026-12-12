@@ -403,6 +403,32 @@ describe("removing access fields from notes", () => {
     expect(v.dotFiles.has(ACCESS)).toBe(false);
   });
 
+  it("leaves the notes of a bundle whose access file cannot be read, and says why", async () => {
+    const v = await setup({ accessTracking: true }, { [ACCESS]: "not an access file" });
+    const rows = await v.manager.removeAccessFields();
+    expect(rows.find((r) => r.path === "widgets/gadget.md")).toMatchObject({ result: "skipped", detail: expect.stringContaining("could not be read") });
+    expect(v.texts.get("widgets/gadget.md")).toBe(GADGET);
+    expect(v.dotFiles.get(ACCESS)).toBe("not an access file");
+  });
+
+  it("leaves the notes when the access file could not be written, and removes the fields once it can be", async () => {
+    const v = await setup({ accessTracking: true });
+    const adapter = v.app.vault.adapter as unknown as { write: (p: string, d: string) => Promise<void> };
+    const write = adapter.write;
+    adapter.write = async (p, d) => {
+      if (p === ACCESS) throw new Error("disk full");
+      return write(p, d);
+    };
+    const rows = await v.manager.removeAccessFields();
+    expect(rows.find((r) => r.path === "widgets/gadget.md")).toMatchObject({ result: "skipped", detail: expect.stringContaining("could not be written") });
+    expect(v.texts.get("widgets/gadget.md")).toBe(GADGET);
+    expect(v.dotFiles.has(ACCESS)).toBe(false);
+    adapter.write = write;
+    expect((await v.manager.removeAccessFields()).find((r) => r.path === "widgets/gadget.md")).toMatchObject({ result: "removed", kept: true });
+    expect(v.texts.get("widgets/gadget.md")).toBe(decaying(GADGET_ID, "Gadget"));
+    expect(JSON.parse(v.dotFiles.get(ACCESS)!).concepts[GADGET_ID]).toEqual({ count: 7, last: "2026-03-01T00:00:00Z" });
+  });
+
   it("with tracking off removes the fields and keeps them nowhere", async () => {
     const v = await setup();
     const dots = v.dots();

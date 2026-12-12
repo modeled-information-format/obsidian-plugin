@@ -297,6 +297,14 @@ describe("keyword fusion", () => {
     expect(hits[2]!.cosine).toBeUndefined();
   });
 
+  it("does not fuse a search asked to rank by meaning alone", async () => {
+    const v = await vault({ settings: { keywordFusion: true } });
+    const hits = (await v.cli.ranked("", Q, { limit: 10, semantic: true })) as Hit[];
+    // The store's list as it came: the keyword matches are not added, and nothing is marked as fused.
+    expect(hits.map((h) => h.path)).toEqual([PRESS]);
+    expect(hits.map((h) => [h.fused, h.keywordRank, h.keywordOnly])).toEqual([[undefined, undefined, undefined]]);
+  });
+
   it("keeps a store hit ahead of a keyword match at the same rank, and returns no more than was asked for", async () => {
     const v = await vault({ settings: { keywordFusion: true } });
     // Store: filler 1, filler 2, canteen. Keywords for "lunch": the rota alone.

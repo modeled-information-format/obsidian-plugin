@@ -596,6 +596,13 @@ describe("a second index beside the first", () => {
     expect(await r.cli.removeIndex("", "../notes.db")).toMatchObject({ title: "No such index" });
     const first = { store: r.disk.get(".mif/vectors.db"), ledger: r.disk.get(".mif/ingest-ledger.json") };
     const notes = new Map(r.v.texts);
+    // While an ingest of the bundle runs it may be writing to the store: nothing is removed.
+    const running = (r.cli as unknown as { running: Map<string, unknown> }).running;
+    const held = new Map(r.disk);
+    running.set("", {});
+    expect(await r.cli.removeIndex("", LARGE_STORE)).toMatchObject({ title: "An ingest of this bundle is running" });
+    expect(new Map(r.disk)).toEqual(held);
+    running.delete("");
     expect(await r.cli.removeIndex("", LARGE_STORE)).toEqual({ removed: [`.mif/${LARGE_STORE}`, ".mif/ingest-ledger.example-large-embed.json"] });
     expect([...r.disk.keys()].filter((k) => k.includes("large"))).toEqual([]);
     expect(Object.keys(r.registry()!.indexes)).toEqual([DEFAULT_STORE]);

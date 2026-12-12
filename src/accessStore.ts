@@ -27,6 +27,8 @@ export class AccessStore {
   private onDisk = new Set<string>();
   /** Concepts changed since the last write, by bundle: counted as read, or merged from a record kept elsewhere. */
   private dirty = new Map<string, Map<string, "read" | "fold">>();
+  /** Bundles whose last write did not succeed: the file does not hold what the log does. */
+  private unwritten = new Set<string>();
   private timer = 0;
   private writing: Promise<void> = Promise.resolve();
 
@@ -57,6 +59,7 @@ export class AccessStore {
     this.failed = failed;
     this.onDisk = onDisk;
     this.dirty = new Map();
+    this.unwritten = new Set();
   }
 
   entry(root: string, key: string): AccessEntry | undefined {
@@ -66,6 +69,15 @@ export class AccessStore {
   summary(root: string): AccessSummary {
     const problem = this.failed.get(root);
     return { file: localPath(root, ACCESS_FILE), concepts: this.logs.get(root)?.size ?? 0, ...(problem ? { problem } : {}) };
+  }
+
+  /**
+   * Whether what was recorded or merged for a bundle is in its file: the
+   * file could be read, and the last write of it succeeded. Asked after
+   * `flush`, before anything is done that relies on the file holding it.
+   */
+  saved(root: string): boolean {
+    return !this.failed.has(root) && !this.unwritten.has(root);
   }
 
   /** Count one read; false when it was counted less than an hour ago, or the bundle's file cannot be used. */
@@ -126,7 +138,13 @@ export class AccessStore {
         }
         await writeLocalFile(adapter, root, ACCESS_FILE, serializeAccess(log));
         this.onDisk.add(root);
+        this.unwritten.delete(root);
       } catch (err) {
+        this.unwritten.add(root);
+        // Still unsaved: the next write tries these again, with whatever changed since.
+        const again = this.dirty.get(root) ?? new Map<string, "read" | "fold">();
+        for (const [key, how] of keys) if (again.get(key) !== "fold") again.set(key, how);
+        this.dirty.set(root, again);
         this.debug("access-write-error", { root, message: (err as Error).message });
       }
     }
