@@ -2,7 +2,7 @@
 id: f069aae6-9344-56a7-9071-877176a455d6
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-12T00:10:00Z
 namespace: _procedural/learning
 title: Search concepts by meaning with mif-cli
 tags:
@@ -108,6 +108,26 @@ Both dialogs list what holds now:
   every match as a row of its own, in the store's order. Rows that are not
   current are marked `expired`, `superseded`, or `not yet valid`, and name
   the concept that replaced them.
+
+Three settings can add to what search returns. Each is off until you turn
+it on in **Settings → MIF**, and each works alone:
+
+- **Context lines in search results** puts one line above each passage that
+  says what the concept is: its type, tags, key fields, and typed
+  relationships. It does not change what mif-cli embeds or how it ranks.
+- **Keyword fusion** also ranks the notes by the words they share with the
+  query, including words in tags and in the titles of related concepts when
+  context lines are on, and merges that ranking with the store's. A result
+  only the keyword ranking found shows **keyword match** in place of a
+  number.
+- **Relationship expansion** lists, under each of the first five results,
+  the concepts one typed relationship away, with the start of their text.
+
+Turn one on only after measuring it on your own questions: a change like
+these commonly helps some kinds of question and hurts others. See
+[Measure a retrieval change](measure-retrieval.md), and
+[Search additions](../reference/settings.md#search-additions) for exactly
+what each does and costs.
 
 The store keeps old versions on purpose: that is how a match in an old
 version still leads you to the current one. To see how a concept came to be

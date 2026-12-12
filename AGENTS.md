@@ -108,6 +108,15 @@ tree.
   `similarCurrent`). `MifCli.search`, `similar`, and `duplicatesOf` return
   the store's own list, expired concepts included: duplicate checks and the
   gap report depend on that.
+- Three additions to search are composed in `src/engine/retrieve.ts`
+  (context line, keyword index and ranking, rank fusion, relationship
+  expansion) and applied in two places only: `MifCli.ranked` and
+  `similarRanked` (context lines, keyword fusion) and
+  `MifManager.expand` (related concepts, after folding). The dialog, the
+  evaluation, and the MCP search all go through those. Each is a
+  retrieval setting that is off by default, and with all off `ranked`
+  returns `search`'s own array. `MifCli.search` and `similar` never apply
+  them.
 - The retrieval evaluation (`src/engine/evaluation.ts` scores,
   `src/evaluation.ts` runs) puts a bundle's `.mif/eval/questions.yaml`
   through `MifCli.searchCurrent`, the search users get, and saves each run

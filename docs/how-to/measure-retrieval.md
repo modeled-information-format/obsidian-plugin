@@ -2,7 +2,7 @@
 id: 0c988d67-f12d-4a6c-b27a-64123225e049
 type: procedural
 created: 2026-12-11T23:43:54Z
-modified: 2026-12-11T23:43:54Z
+modified: 2026-12-12T00:10:00Z
 namespace: _procedural/learning
 title: Measure a retrieval change
 tags:
@@ -108,6 +108,12 @@ said. A not-recorded question is right when no result reaches the
 **Similar threshold** (the cosine at which two concepts count as similar).
 The rate is reported on its own and never mixed into recall.
 
+The rate measures one thing: whether anything scored at or above the
+threshold. Similarity alone may not separate a question the vault cannot
+answer from one it can, and no search setting makes it do so. Choose the
+threshold from your own runs: compare the top cosine of your not-recorded
+questions with the top cosine of the questions that have gold.
+
 ## 3. Run the baseline
 
 Run **MIF: Run the retrieval evaluation** and press **Run** with every field
@@ -130,6 +136,33 @@ for this run only** in the dialog, and give the value to try. It is used for
 that run and recorded in its report. The vault's configuration file and
 this device's settings stay as they are, so nothing changes for anyone
 until you decide.
+
+**A search addition.** Context lines, keyword fusion, and relationship
+expansion ([Search additions](../reference/settings.md#search-additions))
+are retrieval settings, so each is tried the same way. For example, to
+measure keyword fusion:
+
+1. Run the baseline with every field as it is. Its header shows
+   `keywordFusion false`.
+2. Run again. Under **Retrieval settings for this run only**, set **Keyword
+   fusion** to on, and nothing else.
+3. Compare the two runs. **What differs between the runs** reads
+   `keywordFusion: false → true`.
+4. Read the strata. Typically a stratum of questions that name an
+   identifier or a tag gains, because the keyword ranking finds the exact
+   term, while a stratum of questions in everyday words loses a little:
+   notes that merely share a common word come onto the page and push a
+   right answer past `k`. **Questions that got worse** names each one.
+5. Keep the setting only if the strata you rely on gained and none you
+   care about lost more than you accept. Otherwise leave it off: nothing
+   was changed by trying.
+
+Try the additions one at a time first, then together: keyword fusion reads
+context lines only when both are on. Context lines alone do not change the
+ranking, so recall stays the same. Text that context lines and relationship
+expansion attach to a result is never counted as the result's own passage:
+it shows in the column **Exact with attached text**, beside **Exact
+match**, so you can see what the attached text added.
 
 **An index built with another model.** Build the second index first
 ([Change the embedding model](semantic-search.md#8-change-the-embedding-model)).

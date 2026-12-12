@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-12T00:10:00Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -80,6 +80,9 @@ vault and wins: see
 | Background ingest | `backgroundIngest` | off | Desktop, with mif-cli and an existing vector store: ingest a concept a few seconds after it is added or changed, and catch up on everything new or changed when Obsidian starts. Updates the store only; never writes a note and never starts a store |
 | Write the embedding reference into notes | `writeEmbeddingReference` | on | The rule for the `embedding` block (model, version, dimensions, vector address). On: every concept the active vector index holds carries the block, naming that index's model. An ingest of the bundle that you start writes it on every such note that lacks it or names another model, whether the note was stored in that run or was already in the store; ingesting one note writes that note's. A note is written once you have left it. Background ingest and an MCP ingest never write a note, so notes they stored are without the block until your next ingest of the bundle; the bundle report and the coverage panel count them. Nothing is written while the index's model is not recorded, or into notes for an index that is not the active one. Off: no block is ever written. Blocks already in notes stay until you run **Remove embedding blocks from notes**. The store is the same either way, and the block does not count as a change to the note. mif-cli itself embeds a note once more after its block is written or removed |
 | Expected embedding model | `embeddingModel` | empty | The embedding model the vault's vector index is expected to be built with, as mif-cli names it (for example the `model` in a note's `embedding` block, or in `.mif/index.json`). When set, search, similarity, the duplicate check, and the gap report are refused while the active index records another model or the installed mif-cli embeds with another, and an ingest with another model goes to a second index, never into the active one. Empty: the model the index records is the one that holds. mif-cli has no model option, so this names a model and does not choose one |
+| Context lines in search results | `contextLines` | off | Search results carry one line in front of the matching passage that says what the concept is: its type and entity type, title, namespace, tags, entity name, key fields, summary, validity dates, and typed relationships as `type → title` (declared by the concept) or `type ← title` (declared to it). The line is composed from the note and the relationship index; no model is called. It does not change what mif-cli embeds or how the vector store ranks. With **Keyword fusion** on, the keyword ranking reads the line too. See [Search additions](#search-additions) |
+| Keyword fusion | `keywordFusion` | off | Search also ranks the bundle's concepts by the words they share with the query, over each concept's title, body, and (with **Context lines** on) context line, and fuses that ranking with the vector store's by reciprocal rank fusion. A concept only the keyword ranking finds is listed as a keyword match, with no cosine. The keyword index is built in memory from the notes; nothing is written. See [Search additions](#search-additions) |
+| Relationship expansion | `relationshipExpansion` | off | Search attaches to its first five results the concepts one typed relationship away, up to four each, with the relationship's type and direction and the start of each neighbour's text. They are attached to the result and are not results themselves. See [Search additions](#search-additions) |
 | Duplicate threshold | `duplicateThreshold` | 0.55 | Cosine similarity at or above which a new concept is reported as a likely duplicate |
 | Similar threshold | `similarThreshold` | 0.55 | Cosine similarity at or above which two unrelated concepts are a relationship gap |
 | Mislink threshold | `mislinkThreshold` | 0.1 | Cosine similarity at or below which a typed relationship is reported as a possible mislink |
@@ -95,6 +98,142 @@ vault and wins: see
 | Vault purpose | `mcpPurpose` | empty | One line telling an agent what this vault's memory is for |
 | Pinned actions | `pinnedActions` | none | Actions pinned in the action box, in the order pinned. Set with the pin on each action. How often you use each action is kept on this device only, not in the settings |
 | Developer commands | `showDevCommands` | off | Show the spike commands and write a developer log to the plugin folder |
+
+## Search additions
+
+Three settings add to what search returns: **Context lines in search
+results**, **Keyword fusion**, and **Relationship expansion**. Each is off
+by default and each works on its own. With all three off, search returns
+exactly what it returned before they existed. They apply to the search
+dialog, to **Find concepts similar to this note** (context lines only), to
+the MCP tool `mif_vault_search_concepts`, and to the
+[retrieval evaluation](evaluation.md), which can turn each on or off for one
+run.
+
+Keep one on only if the evaluation shows that it helps this vault's own
+kinds of question. A change of this kind commonly helps some kinds of
+question and hurts others, so compare the strata, not only the total. See
+[Measure a retrieval change](../how-to/measure-retrieval.md).
+
+None of them changes the vector store. The store belongs to mif-cli: the
+plugin cannot change which text mif-cli embeds for a passage or how it
+ranks. Each addition works on the list the store returns.
+
+### What mif-cli already does
+
+mif-cli's default ranking, `hybrid`, already fuses two rankings inside the
+binary by reciprocal rank fusion: the semantic one (cosine similarity of
+passage embeddings) and a lexical one over passage text. The passage text
+of a document is its summary passage (title, entity name, and summary or
+opening text) and its body sections. So an exact term in a title, a summary
+or a body is already found by the store. The lexical ranking does not read
+tags, the namespace, the entity type, relationship types, or the titles of
+related concepts: those are what the plugin's keyword ranking adds.
+
+### Context lines
+
+The line for a concept, in this order, with a part left out when the note
+does not state it:
+
+```text
+[type · entity type] Title | namespace … | tags … | entity … | key: value | summary | valid …, recorded … | type → Title | type ← Title
+```
+
+| Part | From |
+|---|---|
+| Type, entity type, title | The note's `type`, `entity.entity_type`, and `title` |
+| Namespace | The note's `namespace` |
+| Tags | The note's `tags`, at most 8 |
+| Entity | The note's `entity.name`, when it differs from the title |
+| Key fields | The text, number, and true-or-false values of the note's `entity` block besides `name` and `entity_type` (where the attributes an ontology declares for the entity type are written), then those of its `properties` block; at most 6, each at most 60 characters. The ontology is not consulted: the line states what the note states |
+| Summary | The note's `summary`, at most 120 characters |
+| Validity | The note's `temporal.validFrom`, `validUntil`, and `recordedAt`, to the day |
+| Relationships | At most 6, both directions, to concepts of the same bundle, each as the relationship type and the other concept's title. Types a bundle or an ontology declares come first, then MIF's core types, then `relates-to`; within those, relationships the concept declares before ones declared to it |
+
+The line is at most 400 characters. When it would be longer, parts are left
+out in this order until it fits: the summary, the key fields, the tags, the
+validity dates, the namespace, the relationships from the last, the entity
+name.
+
+Cost: an answer is longer by up to 400 characters a result.
+
+The line is not embedded. Search by meaning ranks exactly as it does with
+the setting off; the line helps a reader weigh a result, and it gives the
+keyword ranking more to match.
+
+### Keyword fusion
+
+The keyword ranking is BM25F over three fields of each concept that has an
+id: its title (weight 3), its context line (weight 2; empty unless
+**Context lines** is on), and its body (weight 1), with `k1` 1.2 and `b`
+0.75. A term in `n` of the bundle's `N` concepts weighs
+`ln(1 + (N − n + 0.5) / (n + 0.5))`.
+
+Terms are the runs of letters and digits of the text after Unicode NFKC and
+lower-casing. There is no stemming and no stop list: `Mondays` does not
+match `Monday`. An identifier whose parts are joined by `-`, `_`, `.`, `/`,
+or `:` is a term whole, by each part, and by each run of neighbouring
+parts, so `CON-P-92` is found by `CON-P-92`, by `P-92`, and by `92`. Text in
+scripts written without spaces is also matched by pairs of characters.
+
+The two rankings are fused by reciprocal rank fusion with `k` = 60: a
+concept's value is the sum of `1 / (60 + rank)` over the rankings that have
+it. The store is asked as before, in the ranking mode the search asked for;
+the keyword ranking is cut to the same number of results; the best of the
+fused list are returned. At equal values a result of the store comes first.
+The entity type and folder filters apply to both rankings, and validity is
+applied to the fused list as it is to the store's: a keyword match in a
+superseded concept is shown under the concept that replaced it.
+
+A concept only the keyword ranking found is marked as a keyword match. It
+has no cosine, so `min_cosine` leaves it out, and it never counts towards
+the duplicate threshold. Its passage is the paragraph of its body that
+shares the most terms with the query, or its summary or opening text when
+the match was in the title or the context line.
+
+Cost and limits:
+
+- The keyword index is built in memory the first time a search needs it
+  after the notes changed, and written nowhere. On a test bundle of 3,000
+  concepts of 150 words each it took about 0.13 seconds, and about 0.45
+  seconds with 600 words each; a query took under a millisecond.
+- The keyword ranking reads the notes as they are now, so it also finds
+  concepts that changed since the last ingest or were never ingested.
+- Rank fusion counts a concept's place in a list, not how strong the match
+  was. A question made of common words brings weak keyword matches onto the
+  page, and each one takes the place of a result the store ranked lower.
+  This is the usual way the change hurts a kind of question.
+- When an MCP search covers several bundles, their results are merged by
+  the fused value when every bundle has the setting on, and by cosine
+  otherwise, with keyword matches last.
+
+### Relationship expansion
+
+After ranking and after superseded versions are folded, each of the first
+five results of a page gets up to four related concepts: those one typed
+relationship away in either direction, in the same bundle, that hold at the
+date asked about (not expired, not superseded, not yet to begin). The most
+specific relationship types come first, as in a context line. Each is given
+with the relationship's type and direction and its text: its `summary`, or
+the first paragraph of its body, at most 300 characters. A related concept
+that is itself a result of the page is named with its result number, and
+its text is not repeated.
+
+Related concepts are attached to a result. They are not results: they do
+not change the order, the count, or the paging.
+
+Cost: an answer is longer by up to 6,000 characters. The MCP tool's size
+limit holds: when an answer would pass it, fewer results are returned and
+the rest are on the next page.
+
+### Reranking is not offered
+
+A reranker reads the query with each candidate passage and scores the pair,
+which needs a second model (a cross-encoder). mif-cli 0.13.0 has no rerank
+command, and the plugin loads no model and makes no network call of its
+own. Adding one would mean a model download and a new dependency, so there
+is no reranking setting. It becomes possible if mif-cli gains a rerank
+command that runs on the device.
 
 ## Retrieval settings in the vault configuration file
 
@@ -125,6 +264,9 @@ obsidian_mif:
     backgroundIngest: true
     writeEmbeddingReference: true
     embeddingModel: "all-MiniLM-L6-v2"
+    contextLines: false
+    keywordFusion: false
+    relationshipExpansion: false
 ```
 
 Every key is optional. The MIF configuration schema allows other top-level
@@ -145,6 +287,9 @@ ignore it.
 | `backgroundIngest` | `true` or `false` |
 | `writeEmbeddingReference` | `true` or `false` |
 | `embeddingModel` | Text, at most 200 characters; empty for no expectation |
+| `contextLines` | `true` or `false` |
+| `keywordFusion` | `true` or `false` |
+| `relationshipExpansion` | `true` or `false` |
 
 No other setting is read from the file. The MCP token and port, the mif-cli
 path, the bundle roots and excluded folders, and everything about how

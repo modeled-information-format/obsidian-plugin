@@ -2,7 +2,7 @@
 id: fe92e849-0025-4ec3-9c1a-4c868055b01d
 type: semantic
 created: 2026-12-11T23:43:54Z
-modified: 2026-12-11T23:43:54Z
+modified: 2026-12-12T00:10:00Z
 namespace: _semantic/reference
 title: Retrieval evaluation
 tags:
@@ -159,11 +159,13 @@ Options of a run:
 | Not-recorded threshold | the **Similar threshold** in force | The cosine at or above which a result looks like an answer |
 | Retrieval settings for this run only | none | A value for any [retrieval setting](settings.md#retrieval-settings-in-the-vault-configuration-file), used for this run and recorded in it. The vault's configuration file and this device's settings are not changed |
 
-Today two retrieval settings change a run's numbers: **Similar threshold**
-(the default not-recorded threshold) and **Expected embedding model** (a
-run is refused when the index or `mif-cli` has another model). A setting
-that changes what search returns changes a run the same way when it is given
-here.
+Five retrieval settings change a run's numbers: **Similar threshold** (the
+default not-recorded threshold), **Expected embedding model** (a run is
+refused when the index or `mif-cli` has another model), and the three
+[search additions](settings.md#search-additions): **Context lines in search
+results**, **Keyword fusion**, and **Relationship expansion**. Each addition
+can be turned on or off for one run, alone or together, whatever the vault
+file and this device say.
 
 ## Scoring
 
@@ -175,6 +177,7 @@ Only the first `k` results of a question count. "Results" below means those.
 | Hit@k | a question with `gold` | 1 when at least one gold concept is among the results, else 0 |
 | Reciprocal rank | a question with `gold` | `1 / rank` of the first gold concept among the results, counting from 1; 0 when none is there |
 | Exact match | a question with `exact` | 1 when the normalised value occurs in the normalised passage text of any result, else 0 |
+| Exact with attached text | a question with `exact` | 1 when the value occurs in the passage text of any result, or in text attached to a result (its context line, or the text of a related concept), else 0 |
 | Not recorded | a question marked `not_recorded` | 1 when no result has a cosine at or above the not-recorded threshold, else 0 |
 
 Per stratum, and over all questions:
@@ -186,6 +189,7 @@ Per stratum, and over all questions:
 | Hit@k | The mean of Hit@k over the same questions: the share of them with a gold concept among the results |
 | MRR | The mean of the reciprocal rank over the same questions |
 | Exact match | The mean of exact match over the group's questions that have `exact` |
+| Exact with attached text | The mean of exact with attached text over the same questions |
 | Not recorded | The mean of not recorded over the group's questions marked `not_recorded` |
 
 A mean over no question is shown as a dash and saved as `null`; it is never
@@ -207,7 +211,38 @@ version's text is not searched for the value: an exact value that only
 history states is a miss. The passage does not have to belong to a gold
 concept.
 
+### Attached text
+
+Two search additions attach text to a result that is not the result's own
+passage: a context line, composed from the concept's fields and the titles
+of the concepts it is related to, and the text of related concepts. A value
+found there was not stated by the passage search matched, and a related
+concept's text was not stated by the result at all.
+
+So attached text never counts towards **Exact match**. It is looked at
+apart, in the same way (the same normalisation, the first `k` results
+only), and reported in a column of its own, **Exact with attached text**:
+the share of questions whose value was in a passage or in attached text.
+With no addition on, nothing is attached and the two columns are equal. The
+difference between them is what the attached text added. A question's row
+says whether the value was in a context line or in a related concept, and
+under which result.
+
+A keyword match's passage is a paragraph of the concept's own body, or its
+own summary or opening text, so it counts towards **Exact match** like any
+passage.
+
 ### Not recorded in detail
+
+The not-recorded number says one thing: whether anything search returned
+scored at or above the threshold. Similarity alone may not separate a
+question the vault cannot answer from one it can: an unanswerable question
+can have a close match, and an answerable one a distant match. No search
+addition changes that, and a keyword match, having no cosine, never counts
+here. Choose the threshold from this vault's own runs: look at the top
+cosine of the questions you marked `not_recorded` beside the top cosine of
+those with gold, in the report's **Questions** table.
+
 
 A result's cosine is the cosine similarity of its best passage. When older
 versions were folded into a result, the highest cosine among those shown
@@ -254,8 +289,9 @@ over.
 
 **Questions** is one row per question: recall with how many gold concepts
 were found and which were missed, the rank of the first gold concept,
-whether the exact value was found and in which concept, right or wrong for a
-not-recorded question, the highest cosine among the results, and how many
+whether the exact value was found and in which concept, whether it was in
+attached text (a context line or a related concept) and under which result,
+right or wrong for a not-recorded question, the highest cosine among the results, and how many
 results came back. Concept ids are shortened to their first eight
 characters.
 
@@ -280,9 +316,9 @@ registry, no configuration, and no store.
 | `version` | `1` |
 | `kind` | `mif-retrieval-evaluation` |
 | `header` | What the report's header shows: `ranAt`, `bundle`, `questionFile`, `questionsSha256`, `k`, `kFrom`, `mode`, `asOf`, `notRecordedThreshold`, `notRecordedThresholdFrom`, `index` (the store, `active`, and the registry's record of it: model, model version, dimensions, versions, counts, digest), `binaryModel`, `pluginVersion`, `cliVersion`, `retrieval` (each setting's `value` and `source`), `overrides` |
-| `overall` | The numbers over all questions: `questions`, `answerable` (questions with gold), `recall`, `hitRate`, `mrr`, `exactQuestions`, `exactRate`, `notRecordedQuestions`, `notRecordedRate` |
+| `overall` | The numbers over all questions: `questions`, `answerable` (questions with gold), `recall`, `hitRate`, `mrr`, `exactQuestions`, `exactRate`, `exactAttachedRate`, `notRecordedQuestions`, `notRecordedRate` |
 | `strata` | The same numbers for each stratum, by name |
-| `questions` | One entry per question: `id`, `stratum`, `question`, `notRecorded`, `ranked` (the ids of the results, best first), `gold`, `found`, and where they apply `recall`, `hit`, `firstGoldRank`, `reciprocalRank`, `exact` (`wanted`, `found`, and the `value` and concept it was found `in`), `topCosine`, `topCosineId`, `notRecordedCorrect` |
+| `questions` | One entry per question: `id`, `stratum`, `question`, `notRecorded`, `ranked` (the ids of the results, best first), `gold`, `found`, and where they apply `recall`, `hit`, `firstGoldRank`, `reciprocalRank`, `exact` (`wanted`, `found`, the `value` and concept it was found `in`, and `attached` when a value was in attached text: the `value`, the result it was under (`in`), and `kind`, `context` or `related`), `topCosine`, `topCosineId`, `notRecordedCorrect` |
 
 ## Comparing two runs
 
@@ -299,7 +335,9 @@ reports:
 - **Questions that got better** and **Questions that got worse**: every
   question in both runs whose result changed. A gold concept that came into
   or dropped out of the results; recall that moved while the question stayed
-  a hit; an exact value found or lost; a not-recorded question that turned
+  a hit; an exact value found or lost; an exact value that came into or
+  dropped out of attached text while no passage held it; a not-recorded
+  question that turned
   right or wrong. A change that helps one stratum and hurts another shows
   in both lists.
 - The ids of questions only one of the runs has.

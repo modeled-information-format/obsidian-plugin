@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-12T00:10:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -136,6 +136,34 @@ Search judges each match at one instant: now, or `as_of`.
   how many of those matched.
 - `min_cosine` is applied to what matched, before folding: an old version
   below it brings nothing in.
+- Three [search additions](settings.md#search-additions), each a setting
+  that is off by default, add fields to a result. With all three off a
+  result has none of them and the answer is what it was without them.
+  - **Context lines**: `context` is one line that says what the concept is
+    (type, entity type, title, namespace, tags, key fields, validity, and
+    typed relationships as `type → title` or `type ← title`). The text
+    answer gives it on a line that starts `Context:`, before the passage.
+    `passage` is unchanged. Results of `similar_to` carry it too.
+  - **Keyword fusion**: the order is the fusion of the store's ranking with
+    a keyword ranking of the bundle's notes. `keyword_rank` is a result's
+    place in the keyword ranking, when it has one. A result only the
+    keyword ranking found has `matched: "keyword"`, no `cosine`, and as
+    `passage` the paragraph of the note that shares the most words with
+    the query. `min_cosine` leaves such results out. Folding and validity
+    apply to them as to any match.
+  - **Relationship expansion**: each of the first five results of the page
+    has `related`, up to four concepts one typed relationship away that
+    hold at the date asked about. Each entry has `concept` (id, path,
+    title), `type`, `direction` (`outgoing` when the result declares the
+    relationship, `incoming` when the other concept does), the validity
+    dates and trust the concept states, and `text`, the start of its
+    summary or body, at most 300 characters. A related concept that is
+    itself a result of the page has `also_result`, its number in the whole
+    list, in place of `text`. Related concepts are context for the result
+    they are under. They are not results: `count`, `total_count`, and
+    paging do not include them.
+  When a search covers several bundles, results are merged by the fused
+  value when every bundle has keyword fusion on, and by cosine otherwise.
 - The server asks the store for three times what the page needs, and once
   more for four times that when folding and leaving out left the page short
   and the store had more; never for more than 500 matches. `examined` is
