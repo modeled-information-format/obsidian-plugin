@@ -37,6 +37,7 @@ import { McpService, VaultMcpHost, type McpModule } from "./mcpHost";
 import { EMBEDDED_MCP, ensureMcpFile, type UnpackNode } from "./mcpUnpack";
 import { reviewBanners, ReviewNotice } from "./reviewNotice";
 import { confirmReject, PromoteModal, REVIEW_VIEW, ReviewView } from "./reviewView";
+import { watchDiagrams } from "./diagramView";
 import { ONTOLOGY_ATLAS_VIEW, ONTOLOGY_DIAGRAMS_VIEW, ONTOLOGY_HEALTH_VIEW, ONTOLOGY_LENS_VIEW, ONTOLOGY_VIEWS, OntologyTabView, OntologyViewsControls } from "./ontologyViewsHost";
 
 export default class MifPlugin extends Plugin {
@@ -158,6 +159,8 @@ export default class MifPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("window-open", (_win, win) => watchHeading(win.document)));
     // Pop-out windows that were open before the plugin loaded.
     this.app.workspace.onLayoutReady(() => this.app.workspace.iterateAllLeaves((leaf) => watchHeading(leaf.view.containerEl.ownerDocument)));
+    // Every drawn Mermaid diagram gets a button that opens it large.
+    watchDiagrams(this);
     const undoFoldStore = keepNativeFold(this.app, (path) => this.frontmatterFold.nativeFor(path));
     debug("fold-store", { kept: !!undoFoldStore });
     // Unloading gives every note back the fold Obsidian had for it.

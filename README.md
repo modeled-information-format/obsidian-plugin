@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-13T14:45:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -102,6 +102,11 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
   show the ontology chain as the bundle uses it, from the action box's
   **Ontology** tab, as a modal or in a tab
   ([how-to](docs/how-to/ontologies-and-entities.md#see-how-the-bundle-uses-its-ontology)).
+- **Expanded diagrams:** every drawn Mermaid diagram has an **Expand
+  diagram** button that opens it in a dialog close to the size of the
+  window, to zoom (scroll, `+`, `-`), move (drag, arrow keys), fit (`0`),
+  and see at actual size (`1`). A double-click on a diagram in the reading
+  view opens it too. No note is changed.
 - **Nested properties in Obsidian's own tools:** the Properties panel shows
   `temporal`, `provenance`, `entity`, and the other nested MIF properties as
   fields instead of JSON; **Find concepts by property** and a generated base
