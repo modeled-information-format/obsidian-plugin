@@ -424,3 +424,25 @@ body.mif-nested-hide .metadata-property[data-property-key="relationships"]:has([
 .mif-eval-note { color: var(--text-muted); }
 .mif-eval-problems { border-left: 3px solid var(--text-error); padding-left: var(--size-4-3); margin-bottom: var(--size-4-3); }
 .mif-eval-overrides { margin: var(--size-4-3) 0; }
+
+/* The expanded diagram view: a button on every drawn diagram, and the dialog it opens. */
+.mif-diagram-host { position: relative; }
+.mif-diagram-open { position: absolute; top: var(--size-4-1); left: var(--size-4-1); z-index: 1; opacity: 0.6;
+  background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s);
+  transition: opacity 120ms ease; }
+.mif-diagram-host:hover > .mif-diagram-open, .mif-diagram-open:focus-visible { opacity: 1; }
+.modal.mif-diagram { width: 94vw; max-width: 94vw; height: 90vh; max-height: 90vh; }
+.modal.mif-diagram .modal-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: var(--size-4-2); }
+.mif-diagram-bar { display: flex; align-items: center; gap: var(--size-4-2); flex: none; }
+.mif-diagram-scale { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.mif-diagram-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; cursor: grab; touch-action: none;
+  border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); }
+.mif-diagram-stage.is-dragging { cursor: grabbing; }
+.mif-diagram-stage:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.mif-diagram-drawing { position: absolute; top: 0; left: 0; margin: 0; padding: 0; overflow: visible; user-select: none;
+  width: var(--mif-diagram-w); height: var(--mif-diagram-h); transform-origin: 0 0;
+  transform: translate(var(--mif-diagram-x, 0px), var(--mif-diagram-y, 0px)) scale(var(--mif-diagram-k, 1)); }
+.mif-diagram-drawing > svg { display: block; width: 100%; height: 100%; max-width: none; }
+.mif-diagram-keys { flex: none; margin: 0; color: var(--text-muted); font-size: var(--font-ui-smaller);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .mif-diagram-open { transition: none; } }
