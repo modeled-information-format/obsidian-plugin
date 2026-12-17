@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-12T00:40:00Z
+modified: 2026-12-17T16:38:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -261,9 +261,11 @@ warnings; report any.
 
 ## Git
 
-- Work on a branch, then merge it into `main` locally. Do not push, tag,
-  release, or open pull requests or issues unless the owner asks.
-- Sign every commit and merge commit (GPG, with `commit.gpgsign` on in the
+- Work on a branch. `main` is protected: a change reaches it only through a
+  squash-merged pull request that is up to date, with every required check
+  passing and every conversation resolved. Do not push, tag, release, merge, or
+  open pull requests or issues unless the owner asks.
+- Sign every commit (GPG, with `commit.gpgsign` on in the
   owner's git configuration). Never pass `--no-gpg-sign` or `-c commit.gpgsign=false`; if signing
   fails, stop and report it.
 - Check `git status` and the staged file list before every commit. Commit
