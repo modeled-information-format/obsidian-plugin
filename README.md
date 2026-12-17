@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-13T14:45:00Z
+modified: 2026-12-17T16:38:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -178,6 +178,10 @@ MIF_REPO=/path/to/MIF npm run mif-align -- origin/main               # test agai
 MIF_REPO=/path/to/MIF MIF_REF=origin/main npm run sync-schemas        # vendor its schemas
 npm run golden                                                        # if the reference scripts changed
 ```
+
+## License
+
+[MIT](LICENSE).
 
 ## Relationships
 
