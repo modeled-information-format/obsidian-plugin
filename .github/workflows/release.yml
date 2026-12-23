@@ -234,7 +234,6 @@ jobs:
       contents: read
       actions: read
       packages: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-sast-codeql.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -249,7 +248,6 @@ jobs:
       contents: read
       security-events: write
       pull-requests: write
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-sca-osv.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -265,7 +263,6 @@ jobs:
       security-events: write
       actions: read
       packages: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-trivy.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -279,7 +276,6 @@ jobs:
       id-token: write
       attestations: write
       contents: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -297,7 +293,6 @@ jobs:
       id-token: write
       attestations: write
       contents: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -315,7 +310,6 @@ jobs:
       id-token: write
       attestations: write
       contents: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-attest-scan.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:
@@ -333,7 +327,6 @@ jobs:
       id-token: write
       attestations: write
       contents: read
-    # modeled-information-format/.github main @ 70389a7
     uses: >-
       modeled-information-format/.github/.github/workflows/reusable-vex.yml@70389a7199d4d587b3d350e831334889bbcbd9de
     with:

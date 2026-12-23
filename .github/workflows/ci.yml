@@ -21,14 +21,12 @@ permissions:
   contents: read
 
 jobs:
-  # modeled-information-format/.github main @ 70389a7
   pin-check:
     permissions:
       contents: read
     uses: >-
       modeled-information-format/.github/.github/workflows/pin-check.yml@70389a7199d4d587b3d350e831334889bbcbd9de
 
-  # modeled-information-format/.github main @ 70389a7
   validate-workflows:
     permissions:
       contents: read
