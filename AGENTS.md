@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-17T16:38:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -39,7 +39,7 @@ tree.
 
 - `src/engine/` is the MIF engine: pure TypeScript with no Obsidian import,
   so it runs under Vitest and can be swapped for a mif-rs WebAssembly build
-  behind the same surface (see `docs/adr/0001-engine-implementation.md`).
+  behind the same surface (see `docs/adr/ADR-001-engine-implementation.md`).
   Anything that needs the app, the vault, or the DOM lives in `src/*.ts`.
 - `src/manager.ts` owns the vault model: bundles, per-file analysis, the
   relationship index, and every write to a note. All writes go through
@@ -216,10 +216,14 @@ warnings; report any.
   listed in `KNOWN_GAPS` in `tests/wasm-parity.test.ts` with the spec gap
   that explains it.
 - CI (`ci.yml`) runs `pin-check`, `validate-workflows` (actionlint), the
-  `plugin` job (every command above), and `parity`. The code-scanning gates
-  in `quality-gates.yml` are skipped while the repository is private, because
-  code scanning needs GitHub Advanced Security there; `docs/reference/gates.md`
-  describes every workflow.
+  `plugin` job (every command above), and `parity`. `deploy.yml` builds the
+  documentation site in `site/` and checks its links on every pull request
+  (`cd site && npm ci && npm run build && npm run check-links`), and deploys
+  it from `main`. `style-gate.yml` runs the organization's style check. The code-scanning gates
+  in `quality-gates.yml` carry the guard `!github.event.repository.private`,
+  because code scanning needs GitHub Advanced Security on a private
+  repository. The repository is public, so they run.
+  `docs/reference/gates.md` describes every workflow.
 - Scripts that read other repositories take their paths from the
   environment: `MIF_REPO` (`mif-align`, `sync-schemas`, `golden`), plus
   `ONTOLOGIES_REPO` and `MNEMONIC_REPO` for `golden`, and `MIF_CLI` for
@@ -231,10 +235,13 @@ warnings; report any.
   settings key exists in the source but not in `docs/reference/`, or the
   other way round. Adding any of these means documenting it in the same
   change.
-- Docs follow Diátaxis: tutorial, how-to, reference, explanation.
+- Docs follow Diátaxis, in `docs/tutorials/`, `docs/how-to/`,
+  `docs/reference/`, and `docs/explanation/`. Decision records are
+  `docs/adr/ADR-NNN-kebab-title.md`. The site in `site/` serves these pages
+  through links under `site/src/content/docs/`; it holds no copy of them.
 - Every doc, including `README.md`, `SECURITY.md`, and this file, is a MIF
   record typed by the `mif-docs` ontology (`entity_type` how-to-guide,
-  tutorial, reference-document, explanation, or decision-record). Write a
+  tutorial, reference-document, explanation, decision-record, or changelog). Write a
   new doc with the matching mif-docs genre skill; keep its `id` when you
   edit it, update `modified`, and keep the `## Relationships` section in step
   with its frontmatter. How-tos and the tutorial stop at Level 2; reference,

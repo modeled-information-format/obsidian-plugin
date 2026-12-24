@@ -2,7 +2,7 @@
 id: ebcf822a-e84d-5071-9044-535129a1b97e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
+modified: 2026-12-24T12:15:00Z
 namespace: _semantic/reference
 title: Security Policy
 tags:
@@ -99,11 +99,11 @@ Releases are built by `.github/workflows/release.yml` and published only after
 every attestation verifies (fail-closed). With [GitHub CLI](https://cli.github.com/)
 ≥ 2.49 (`gh auth login`):
 
-**The plugin files** (`main.js`, `manifest.json`, `styles.css`): SLSA build
+**The plugin files** (`main.js`, `mcp.cjs`, `manifest.json`, `styles.css`): SLSA build
 provenance and a CycloneDX SBOM, signed by this repository's workflow.
 
 ```bash
-for f in main.js manifest.json styles.css; do
+for f in main.js mcp.cjs manifest.json styles.css; do
   gh attestation verify "$f" --repo modeled-information-format/obsidian-plugin \
     --predicate-type https://slsa.dev/provenance/v1
   gh attestation verify "$f" --repo modeled-information-format/obsidian-plugin \
@@ -143,7 +143,7 @@ release.
 - CI runs lint (Obsidian's review rules), typecheck, the test suite (golden
   parity with MIF's reference scripts), the build, a mobile load check, and a
   parity oracle against mif-rs compiled to WASM.
-- `quality-gates.yml` runs CodeQL (workflows and TypeScript), OSV (both npm
+- `quality-gates.yml` runs CodeQL (workflows and TypeScript), OSV (the three npm
   lockfiles), Trivy, and Scorecard on every push and weekly.
 - Tools are installed from lockfiles (`npm ci`) or pinned versions
   (`cargo install --locked --version`), never piped to a shell. The pipeline

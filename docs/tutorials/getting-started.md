@@ -2,7 +2,7 @@
 id: 90491a3b-3bce-5632-bcd4-4f5ccb5636ae
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
+modified: 2026-12-24T12:15:00Z
 namespace: _procedural/learning
 title: Getting started with MIF in Obsidian
 tags:
@@ -77,14 +77,20 @@ bar changes to `MIF L2`.
 3. Choose type `derived-from`, click **Choose…**, and pick *Dark mode
    preference*. Click **Save**.
 
-The plugin writes the relationship to frontmatter and mirrors it in the body:
+The plugin writes the relationship to the frontmatter of *Editor theme
+decision*:
+
+```yaml
+relationships:
+- type: derived-from
+  target: /semantic/dark-mode-preference.md
+```
+
+It mirrors it in the body, as a line under a `Relationships` heading that it
+adds at the end of the note:
 
 ```markdown
-## Relationships
-
-- relates-to [Fix what the diagnostics report](../how-to/fix-problems.md)
-- relates-to [Work with relationships](../how-to/relationships.md)
-- relates-to [How the plugin reads MIF](../explanation/how-the-plugin-reads-mif.md)
+- derived-from [Dark mode preference](/semantic/dark-mode-preference.md)
 ```
 
 Open **MIF: Open related panel**: *Dark mode preference* is listed under
@@ -112,3 +118,9 @@ back without losing anything. Markdown stays the source of truth.
 - [Fix what the diagnostics report](../how-to/fix-problems.md)
 - [Work with relationships](../how-to/relationships.md)
 - [How the plugin reads MIF](../explanation/how-the-plugin-reads-mif.md)
+
+## Relationships
+
+- relates-to [Fix what the diagnostics report](../how-to/fix-problems.md)
+- relates-to [Work with relationships](../how-to/relationships.md)
+- relates-to [How the plugin reads MIF](../explanation/how-the-plugin-reads-mif.md)

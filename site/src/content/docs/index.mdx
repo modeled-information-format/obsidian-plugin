@@ -1,0 +1,97 @@
+---
+title: MIF for Obsidian
+description: "MIF for Obsidian is an Obsidian plugin for authoring, validating, and syncing Modeled Information Format (MIF) notes: diagnostics with quick fixes, typed relationships, ontologies, freshness, citations, and JSON-LD export."
+template: splash
+hero:
+  tagline: Write Modeled Information Format (MIF) concepts as notes in an Obsidian vault. The plugin validates them as you write, keeps their typed relationships in step, and exports JSON-LD.
+  image:
+    html: |
+      <svg class="mif-hero" viewBox="0 0 560 480" width="560" height="480" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="MIF for Obsidian: author, validate, and sync MIF notes. A chevron-M mark of two halves, machine-cyan and human-amber, meeting at one node, above what the plugin works with: diagnostics, relationships, ontologies, freshness, citations, JSON-LD.">
+        <title>MIF for Obsidian: author, validate, and sync MIF notes</title>
+        <desc>The chevron-M mark, the MIF for Obsidian wordmark, the line "Markdown is canonical. JSON-LD is derived.", and what the plugin works with.</desc>
+        <rect class="field" width="560" height="480" rx="20"/>
+        <rect class="frame" x="12" y="12" width="536" height="456" rx="14" stroke-width="1.5"/>
+
+        <g transform="translate(238 50) scale(1.55)" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+          <path class="machine" d="M6 42 L6 6 L24 29"/>
+          <path class="human" d="M24 29 L42 6 L42 42"/>
+          <path class="node" d="M24 25.6 L27.4 29 L24 32.4 L20.6 29 Z" stroke="none"/>
+        </g>
+
+        <text class="primary" x="280" y="212" text-anchor="middle" font-size="38" font-weight="700" letter-spacing="0.02em">MIF for Obsidian</text>
+        <text class="secondary" x="280" y="246" text-anchor="middle" font-size="15" letter-spacing="0.03em">Author, validate, and sync MIF notes</text>
+        <text class="promise primary" x="280" y="292" text-anchor="middle" font-size="20" letter-spacing="-0.01em">Markdown is canonical. JSON-LD is derived.</text>
+
+        <text x="280" y="356" text-anchor="middle" font-size="15" letter-spacing="0.01em">
+          <tspan class="machine-text">diagnostics</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">relationships</tspan><tspan class="muted">  ·  </tspan><tspan class="machine-text">ontologies</tspan>
+        </text>
+        <text x="280" y="382" text-anchor="middle" font-size="15" letter-spacing="0.01em">
+          <tspan class="human-text">freshness</tspan><tspan class="muted">  ·  </tspan><tspan class="machine-text">citations</tspan><tspan class="muted">  ·  </tspan><tspan class="human-text">JSON-LD</tspan>
+        </text>
+
+        <text class="muted" x="280" y="438" text-anchor="middle" font-size="12" letter-spacing="0.01em">modeled-information-format.github.io/obsidian-plugin</text>
+      </svg>
+  actions:
+    - text: Get started
+      link: /obsidian-plugin/tutorials/getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Documentation overview
+      link: /obsidian-plugin/overview/
+      icon: open-book
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/modeled-information-format/obsidian-plugin
+      icon: external
+      variant: minimal
+    - text: MIF home
+      link: https://modeled-information-format.github.io/
+      icon: external
+      variant: minimal
+    - text: Specification
+      link: https://mif-spec.dev/
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+MIF for Obsidian is a plugin for [Obsidian](https://obsidian.md/). It reads
+the notes of a vault as [Modeled Information Format (MIF)](https://mif-spec.dev/)
+concepts: Markdown files whose frontmatter states an identity, a type, typed
+relationships, validity, provenance, and citations. A folder of such notes is a
+MIF bundle. By default the whole vault is one bundle.
+
+The plugin implements MIF 1.5.0 at Level 3. It reports what a note needs for
+the next level and offers quick fixes. It writes a relationship to
+frontmatter and mirrors it in the note's body. It loads the ontologies a
+concept declares, shows how fresh a concept is, and projects each concept to
+JSON-LD and back without loss. Markdown stays canonical; JSON-LD is derived
+from it.
+
+The plugin works offline, on desktop and on mobile. Two optional features run
+on desktop only. A Model Context Protocol (MCP) server gives an agent on the
+same computer the vault as memory; it is off until you turn it on for a vault.
+A bridge to `mif-cli` adds search by meaning; it is off until `mif-cli` is
+found on `PATH`, in a usual install folder, or at the path you set.
+
+Each version is a
+[GitHub release](https://github.com/modeled-information-format/obsidian-plugin/releases).
+The plugin is not in Obsidian's community plugin directory: the first tutorial
+installs it by copying a release's files into the vault.
+
+These pages follow [Diátaxis](https://diataxis.fr/): tutorials, how-to guides,
+reference, and explanation, with the decision records beside them.
+
+<CardGrid>
+  <LinkCard title="New here? Getting started" href="/obsidian-plugin/tutorials/getting-started/" description="Learning-oriented. Install the plugin, create two concepts, relate them, and bring one to Level 3." />
+  <LinkCard title="A first session with an agent" href="/obsidian-plugin/tutorials/agent-memory/" description="Learning-oriented. Connect Claude Code to a vault over MCP, ask it a question, have it capture one fact, and review what it wrote." />
+  <LinkCard title="Fix what the diagnostics report" href="/obsidian-plugin/how-to/fix-problems/" description="Task-oriented. Check one note or a whole bundle, and apply the quick fixes." />
+  <LinkCard title="Work with relationships" href="/obsidian-plugin/how-to/relationships/" description="Task-oriented. Add, change, and remove typed relationships between concepts." />
+  <LinkCard title="Commands" href="/obsidian-plugin/reference/commands/" description="Information-oriented. Every command the plugin adds to Obsidian." />
+  <LinkCard title="Settings" href="/obsidian-plugin/reference/settings/" description="Information-oriented. Every setting in Settings → MIF, with its key and its default." />
+  <LinkCard title="Diagnostic codes" href="/obsidian-plugin/reference/diagnostics/" description="Information-oriented. Every diagnostic the plugin reports, with its severity, meaning, and quick fixes." />
+  <LinkCard title="How the plugin reads MIF" href="/obsidian-plugin/explanation/how-the-plugin-reads-mif/" description="Understanding-oriented. Why Markdown stays canonical, how levels are decided, and where the plugin interprets an open specification." />
+  <LinkCard title="Decisions" href="/obsidian-plugin/adr/adr-001-engine-implementation/" description="The records behind the engine and the MCP server." />
+  <LinkCard title="MIF ecosystem docs" href="https://modeled-information-format.github.io/docs/" description="The documentation of the wider MIF ecosystem, at the organization's site. The normative specification is at mif-spec.dev." />
+</CardGrid>

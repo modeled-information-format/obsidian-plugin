@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-17T16:38:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -23,7 +23,7 @@ relationships:
 - type: relates-to
   target: docs/README.md
 - type: relates-to
-  target: docs/tutorial/getting-started.md
+  target: docs/tutorials/getting-started.md
 - type: relates-to
   target: SECURITY.md
 citations:
@@ -44,21 +44,43 @@ entity:
 ---
 <!-- diataxis_type: how-to -->
 
+<p align="center">
+  <img src=".github/social-preview.png" width="860"
+       alt="MIF for Obsidian: author, validate, and sync MIF notes. The chevron-M mark and
+            wordmark on a dark field, the line 'Markdown is canonical. JSON-LD is derived.',
+            and what the plugin works with (diagnostics, relationships, ontologies,
+            freshness, citations, JSON-LD) as machine-cyan and human-amber chips.">
+</p>
+
 # MIF for Obsidian
 
+[![CI](https://github.com/modeled-information-format/obsidian-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/modeled-information-format/obsidian-plugin/actions/workflows/ci.yml)
+[![Quality gates](https://github.com/modeled-information-format/obsidian-plugin/actions/workflows/quality-gates.yml/badge.svg)](https://github.com/modeled-information-format/obsidian-plugin/actions/workflows/quality-gates.yml)
+[![Docs](https://github.com/modeled-information-format/obsidian-plugin/actions/workflows/deploy.yml/badge.svg)](https://modeled-information-format.github.io/obsidian-plugin/)
+[![Release](https://img.shields.io/github/v/release/modeled-information-format/obsidian-plugin)](https://github.com/modeled-information-format/obsidian-plugin/releases/latest)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/modeled-information-format/obsidian-plugin/blob/main/LICENSE)
+
 An Obsidian plugin for authoring, validating, and syncing
-[MIF](https://mif-spec.dev) bundles. Status: pre-release (unpublished).
+[Modeled Information Format (MIF)](https://mif-spec.dev) bundles.
+
+Status: before 1.0. Each version is a
+[GitHub release](https://github.com/modeled-information-format/obsidian-plugin/releases).
+The plugin is not in Obsidian's community plugin directory: install it by
+copying a release's files into the vault, as the
+[getting-started tutorial](docs/tutorials/getting-started.md) shows.
+
+**Documentation:** <https://modeled-information-format.github.io/obsidian-plugin/>
 
 ## Conformance
 
-The plugin implements **MIF 1.4.0 at Level 3 (Full)** (spec §13.3): it reads,
+The plugin implements **MIF 1.5.0 at Level 3 (Full)** (spec §13.3): it reads,
 validates, and edits every Level 1–3 feature — identity, namespaces, entity
 references, typed relationships with their body mirror, bi-temporal
 metadata and decay, W3C-PROV-aligned provenance, embedding references,
 citations, compression, and extensions — and projects concepts to JSON-LD
 losslessly. Evidence: golden tests against MIF's reference scripts
 (`mif_convert.py`, `okf_validate.py`, `migrate_0_1_to_1_0.py`), schema
-validation against the vendored 1.4.0 schemas, and a parity oracle against
+validation against the vendored 1.5.0 schemas, and a parity oracle against
 mif-rs.
 
 ## Network use
@@ -130,8 +152,10 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
 
 ## Documentation
 
-User and maintainer documentation is in [docs/](docs/README.md): a
-[getting-started tutorial](docs/tutorial/getting-started.md), how-to guides,
+User and maintainer documentation is in [docs/](docs/README.md), and the
+[documentation site](https://modeled-information-format.github.io/obsidian-plugin/)
+publishes those pages as they are: a
+[getting-started tutorial](docs/tutorials/getting-started.md), how-to guides,
 reference (commands, settings, diagnostic codes, API, the files the plugin
 writes), and explanation.
 Security and release verification: [SECURITY.md](SECURITY.md).
@@ -148,7 +172,8 @@ Security and release verification: [SECURITY.md](SECURITY.md).
 | `test-vault/` | Copy of `MIF/examples`; `npm run install-vault` stages the fixtures for manual testing |
 | `spikes/mif-wasm/` | mif-rs compiled to WebAssembly: the parity oracle |
 | `tools/lint/` | ESLint with Obsidian's review rules (isolated: it needs TypeScript 5's API) |
-| `.github/workflows/` | CI, quality gates, and the attested release pipeline (from mif-repo-template) |
+| `site/` | The documentation site: Astro and Starlight over the pages in `docs/`, which it links and does not copy |
+| `.github/workflows/` | CI, quality gates, the style check, the documentation site's deploy, and the attested release pipeline (from mif-repo-template) |
 
 ## Develop
 
@@ -186,5 +211,5 @@ npm run golden                                                        # if the r
 ## Relationships
 
 - relates-to [Documentation](docs/README.md)
-- relates-to [Getting started with MIF in Obsidian](docs/tutorial/getting-started.md)
+- relates-to [Getting started with MIF in Obsidian](docs/tutorials/getting-started.md)
 - relates-to [Security Policy](SECURITY.md)

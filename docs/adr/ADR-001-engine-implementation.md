@@ -2,9 +2,9 @@
 id: dec34fb4-0bc5-42bf-be4e-208045dc26d2
 type: semantic
 created: 2026-10-07T18:38:46Z
-modified: 2026-10-07T23:48:04Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/decisions
-title: "ADR-0001: MIF engine implementation for the Obsidian plugin"
+title: "ADR-001: MIF engine implementation for the Obsidian plugin"
 summary: The plugin implements MIF parsing, projection, round-trip, and validation in TypeScript, held to the reference converter by tests and cross-checked against mif-rs, rather than embedding mif-rs as WebAssembly.
 tags:
 - adr
@@ -26,11 +26,11 @@ ontology:
   version: 1.0.0
   uri: https://mif-spec.dev/ontologies/mif-docs
 entity:
-  name: "ADR-0001: MIF engine implementation for the Obsidian plugin"
+  name: "ADR-001: MIF engine implementation for the Obsidian plugin"
   entity_type: decision-record
 ---
 
-# ADR-0001: MIF engine implementation
+# ADR-001: MIF engine implementation
 
 ## Status
 
@@ -110,3 +110,11 @@ not a recorded spec gap.
 - Propose YAML 1.2 upstream.
 - Update mif-rs's embedded schema and format checks so the CLI and MCP server validate like MIF's CI.
 - Generate schema validators at build time instead of at runtime.
+
+## Audit
+
+### 2026-12-24
+
+The file was renamed from `0001-engine-implementation.md` to `ADR-001-engine-implementation.md`, and the record's number is
+written with three digits (ADR-001, formerly ADR-0001), as the organization's
+[style guide](https://github.com/modeled-information-format/.github/blob/main/STYLE-GUIDE.md) requires. The number and the decision did not change.

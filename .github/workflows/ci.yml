@@ -79,7 +79,7 @@ jobs:
         run: npm run check:docs
 
   # ---------------------------------------------------------------------------
-  # Parity oracle (ADR-0001, D5): mif-rs compiled to WASM from a pinned ref,
+  # Parity oracle (ADR-001, D5): mif-rs compiled to WASM from a pinned ref,
   # compared with the plugin's engine over every fixture. Differences must be
   # listed in tests/wasm-parity.test.ts with the spec gap that explains them.
   # ---------------------------------------------------------------------------

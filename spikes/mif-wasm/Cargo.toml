@@ -1,6 +1,6 @@
 # mif-rs compiled to WASM: the plugin's parity oracle (tests/wasm-parity.test.ts).
 # mif-rs crates come from its public repository at a pinned commit; bump the
-# rev deliberately, with the oracle. See docs/adr/0001-engine-implementation.md.
+# rev deliberately, with the oracle. See docs/adr/ADR-001-engine-implementation.md.
 [package]
 name = "mif-wasm"
 version = "0.0.0"

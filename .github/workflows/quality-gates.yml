@@ -12,7 +12,7 @@ name: quality-gates
 # repo-level signal and stays here, not re-attested per release.
 #
 # CodeQL scans the workflows (`actions`) and the plugin source
-# (`javascript-typescript`); OSV scans both npm lockfiles.
+# (`javascript-typescript`); OSV scans the three npm lockfiles.
 
 "on":
   push:
@@ -60,6 +60,7 @@ jobs:
       scan-args: |-
         --lockfile=package-lock.json
         --lockfile=tools/lint/package-lock.json
+        --lockfile=site/package-lock.json
 
   posture:
     if: ${{ !github.event.repository.private && (github.event_name == 'push' || github.event_name == 'schedule') }}
