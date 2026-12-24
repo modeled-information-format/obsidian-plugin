@@ -2,7 +2,7 @@
 id: 9d2e4a71-6c3b-4f85-a1d0-7e8b9c0d1f23
 type: semantic
 created: 2026-11-27T06:40:00Z
-modified: 2026-12-11T23:27:26Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/architecture
 title: A vault as an agent's memory
 tags:
@@ -19,10 +19,10 @@ provenance:
   sourceType: agent_inferred
   trustLevel: moderate_confidence
   agent: claude-code
-  sourceRef: Written by an AI agent from the design decisions recorded in ADR-0002 and from the results of the project's evaluations
+  sourceRef: Written by an AI agent from the design decisions recorded in ADR-002 and from the results of the project's evaluations
 relationships:
 - type: relates-to
-  target: ../adr/0002-mcp-server.md
+  target: ../adr/ADR-002-mcp-server.md
 - type: relates-to
   target: ../reference/mcp.md
 - type: relates-to
@@ -167,6 +167,6 @@ connect.
 
 ## Relationships
 
-- relates-to [ADR-0002: An MCP server in the plugin](../adr/0002-mcp-server.md)
+- relates-to [ADR-002: An MCP server in the plugin](../adr/ADR-002-mcp-server.md)
 - relates-to [MCP server](../reference/mcp.md)
 - relates-to [How the plugin reads MIF](how-the-plugin-reads-mif.md)

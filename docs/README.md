@@ -2,7 +2,7 @@
 id: 7293619c-c184-5265-af9f-043fd575672f
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:50:00Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/reference
 title: Documentation
 tags:
@@ -21,9 +21,9 @@ provenance:
   sourceRef: Written by an AI agent from the plugin source; command, setting, and diagnostic names are checked against the source by scripts/check-docs.mjs
 relationships:
 - type: relates-to
-  target: tutorial/getting-started.md
+  target: tutorials/getting-started.md
 - type: relates-to
-  target: tutorial/agent-memory.md
+  target: tutorials/agent-memory.md
 - type: relates-to
   target: how-to/fix-problems.md
 - type: relates-to
@@ -73,9 +73,9 @@ relationships:
 - type: relates-to
   target: explanation/attested-pipeline.md
 - type: relates-to
-  target: adr/0001-engine-implementation.md
+  target: adr/ADR-001-engine-implementation.md
 - type: relates-to
-  target: adr/0002-mcp-server.md
+  target: adr/ADR-002-mcp-server.md
 citations:
 - "@type": Citation
   citationType: specification
@@ -106,11 +106,11 @@ diataxis_type: reference
 These pages are the canonical documentation; the project site publishes
 them as they are.
 
-## Tutorial
+## Tutorials
 
-- [Getting started](tutorial/getting-started.md) — first concept,
+- [Getting started](tutorials/getting-started.md) — first concept,
   relationships, Level 3, JSON-LD
-- [Your first session with an agent and your vault](tutorial/agent-memory.md) —
+- [Your first session with an agent and your vault](tutorials/agent-memory.md) —
   connect Claude Code, ask, capture, review
 
 ## How-to guides
@@ -148,13 +148,13 @@ them as they are.
 
 ## Decisions
 
-- [ADR-0001: engine implementation](adr/0001-engine-implementation.md)
-- [ADR-0002: an MCP server in the plugin](adr/0002-mcp-server.md)
+- [ADR-001: engine implementation](adr/ADR-001-engine-implementation.md)
+- [ADR-002: an MCP server in the plugin](adr/ADR-002-mcp-server.md)
 
 ## Relationships
 
-- relates-to [Getting started with MIF in Obsidian](tutorial/getting-started.md)
-- relates-to [Your first session with an agent and your vault](tutorial/agent-memory.md)
+- relates-to [Getting started with MIF in Obsidian](tutorials/getting-started.md)
+- relates-to [Your first session with an agent and your vault](tutorials/agent-memory.md)
 - relates-to [Fix what the diagnostics report](how-to/fix-problems.md)
 - relates-to [Work with relationships](how-to/relationships.md)
 - relates-to [Use ontologies, namespaces, and entities](how-to/ontologies-and-entities.md)
@@ -179,5 +179,5 @@ them as they are.
 - relates-to [How the plugin reads MIF](explanation/how-the-plugin-reads-mif.md)
 - relates-to [A vault as an agent's memory](explanation/vault-as-agent-memory.md)
 - relates-to [The attested pipeline model](explanation/attested-pipeline.md)
-- relates-to [ADR-0001: MIF engine implementation for the Obsidian plugin](adr/0001-engine-implementation.md)
-- relates-to [ADR-0002: An MCP server in the plugin](adr/0002-mcp-server.md)
+- relates-to [ADR-001: MIF engine implementation for the Obsidian plugin](adr/ADR-001-engine-implementation.md)
+- relates-to [ADR-002: An MCP server in the plugin](adr/ADR-002-mcp-server.md)

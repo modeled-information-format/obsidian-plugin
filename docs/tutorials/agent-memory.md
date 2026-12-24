@@ -2,7 +2,7 @@
 id: 3b6f0c52-8a1d-4e7b-9c24-5d1e7f6a2b90
 type: procedural
 created: 2026-11-27T06:40:00Z
-modified: 2026-11-27T06:40:00Z
+modified: 2026-12-24T11:45:00Z
 namespace: _procedural/learning
 title: Your first session with an agent and your vault
 tags:
@@ -56,7 +56,7 @@ concept you create there, titled "Dark mode preference".
 2. Turn the switch on.
 
 The line under the switch now ends with "Running at
-http://127.0.0.1:27182/mcp."
+`http://127.0.0.1:27182/mcp`."
 
 3. In **Vault purpose**, type `My preferences and the decisions behind them`.
 

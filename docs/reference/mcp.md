@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-12T00:40:00Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -28,7 +28,7 @@ relationships:
 - type: relates-to
   target: files.md
 - type: relates-to
-  target: ../adr/0002-mcp-server.md
+  target: ../adr/ADR-002-mcp-server.md
 citations:
 - "@type": Citation
   citationType: specification
@@ -566,4 +566,4 @@ on the request, with progress notifications.
 - relates-to [Give an AI agent your vault as memory over MCP](../how-to/mcp-server.md)
 - relates-to [Settings](settings.md)
 - relates-to [Files the plugin writes](files.md)
-- relates-to [ADR-0002: An MCP server in the plugin](../adr/0002-mcp-server.md)
+- relates-to [ADR-002: An MCP server in the plugin](../adr/ADR-002-mcp-server.md)

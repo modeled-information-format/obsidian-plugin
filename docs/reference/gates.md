@@ -2,7 +2,7 @@
 id: 4d5ee6fc-c46f-59d5-8abd-a81495163371
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-09T11:29:16Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/reference
 title: Quality gates and workflows
 tags:
@@ -78,13 +78,37 @@ repository, pinned by commit SHA, and reports SARIF to GitHub code scanning.
 | Job | Reusable workflow | Gate |
 |---|---|---|
 | `sast` | `reusable-sast-codeql.yml` | CodeQL, languages `actions` and `javascript-typescript` |
-| `sca` | `reusable-sca-osv.yml` | OSV-Scanner over `package-lock.json` and `tools/lint/package-lock.json`; fails at severity `high` |
+| `sca` | `reusable-sca-osv.yml` | OSV-Scanner over `package-lock.json`, `tools/lint/package-lock.json`, and `site/package-lock.json`; fails at severity `high` |
 | `posture` | `reusable-scorecard.yml` | OpenSSF Scorecard; push and schedule only |
 | `trivy` | `reusable-trivy.yml` | Trivy IaC and license scan |
 
 Code scanning needs GitHub Advanced Security on a private repository, so every
 gate job is skipped while the repository is private
 (`if: !github.event.repository.private`) and runs once it is public.
+
+---
+
+## `style-gate.yml`: the organization's style check
+
+Trigger: pull request.
+
+| Job | What it does |
+|---|---|
+| `style-gate` | Calls `reusable-style-gate.yml` in the organization's `.github` repository, pinned by commit SHA. It checks the copy of `mif-brand.css` against its lock file, hard-coded hex colors in site source, banned words, where decision records are and how they are named, the docs folder names, and the required root files |
+
+The rules are in the organization's
+[style guide](https://github.com/modeled-information-format/.github/blob/main/STYLE-GUIDE.md).
+
+---
+
+## `deploy.yml`: the documentation site
+
+Trigger: push and pull request to `main`; `workflow_dispatch`.
+
+| Job | What it does |
+|---|---|
+| `build` | Installs the dependencies of `site/` with Node 24, builds the site from the pages in `docs/`, and checks every internal link of the built pages (`npm run check-links`). On a push to `main` it also uploads the built site as the Pages artifact |
+| `deploy` | Publishes the artifact to GitHub Pages at `/obsidian-plugin`; on `main` only, never on a pull request |
 
 ---
 

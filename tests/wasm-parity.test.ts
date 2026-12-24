@@ -1,4 +1,4 @@
-// Parity oracle (ADR-0001, D5): the plugin's TypeScript engine against mif-rs
+// Parity oracle (ADR-001, D5): the plugin's TypeScript engine against mif-rs
 // compiled to WASM (spikes/mif-wasm). Skipped unless the WASM package has
 // been built:
 //   (cd spikes/mif-wasm && wasm-pack build --release --target nodejs --out-dir pkg-node)

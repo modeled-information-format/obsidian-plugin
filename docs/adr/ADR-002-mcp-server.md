@@ -2,9 +2,9 @@
 id: f6eda7b2-191a-4a22-9f67-4210addbcda6
 type: semantic
 created: 2026-11-27T06:45:00Z
-modified: 2026-11-27T06:45:00Z
+modified: 2026-12-24T11:45:00Z
 namespace: _semantic/decisions
-title: "ADR-0002: An MCP server in the plugin"
+title: "ADR-002: An MCP server in the plugin"
 summary: The plugin serves a vault to MCP clients on the same computer as a weighed, pull-only memory - read tools always, write tools behind a switch, agent writing attributed and reviewed - built on the MCP TypeScript SDK v2 for protocol revision 2026-07-28 and evaluated through a real client.
 tags:
 - adr
@@ -22,7 +22,7 @@ provenance:
   sourceRef: Written by an AI agent from the decision log kept while the server was designed and built, 2026-11-26 to 2026-11-27; decisions marked (owner) were made by the project owner
 relationships:
 - type: relates-to
-  target: 0001-engine-implementation.md
+  target: ADR-001-engine-implementation.md
 - type: relates-to
   target: ../reference/mcp.md
 - type: relates-to
@@ -46,11 +46,11 @@ ontology:
   version: 1.0.0
   uri: https://mif-spec.dev/ontologies/mif-docs
 entity:
-  name: "ADR-0002: An MCP server in the plugin"
+  name: "ADR-002: An MCP server in the plugin"
   entity_type: decision-record
 ---
 
-# ADR-0002: An MCP server in the plugin
+# ADR-002: An MCP server in the plugin
 
 ## Status
 
@@ -236,8 +236,16 @@ Each was raised while the work was done and closed by the owner on
   calls, so the gap report is never a task for it: no action. The server
   serves a task to any client that asks for one.
 
+## Audit
+
+### 2026-12-24
+
+The file was renamed from `0002-mcp-server.md` to `ADR-002-mcp-server.md`, and the record's number is
+written with three digits (ADR-002, formerly ADR-0002), as the organization's
+[style guide](https://github.com/modeled-information-format/.github/blob/main/STYLE-GUIDE.md) requires. The link to ADR-001 follows that record's new file name. The number and the decision did not change.
+
 ## Relationships
 
-- relates-to [ADR-0001: MIF engine implementation for the Obsidian plugin](0001-engine-implementation.md)
+- relates-to [ADR-001: MIF engine implementation for the Obsidian plugin](ADR-001-engine-implementation.md)
 - relates-to [MCP server](../reference/mcp.md)
 - relates-to [A vault as an agent's memory](../explanation/vault-as-agent-memory.md)

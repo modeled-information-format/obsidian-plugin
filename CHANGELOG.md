@@ -1,0 +1,176 @@
+---
+id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
+type: episodic
+created: 2026-12-24T11:45:00Z
+modified: 2026-12-24T11:45:00Z
+namespace: _episodic/changelog
+title: Changelog
+tags:
+- changelog
+- mif-obsidian-plugin
+temporal:
+  "@type": TemporalMetadata
+  validFrom: 2026-12-24T11:45:00Z
+  recordedAt: 2026-12-24T11:45:00Z
+provenance:
+  "@type": Provenance
+  sourceType: agent_inferred
+  trustLevel: moderate_confidence
+  agent: claude-code
+  sourceRef: Written by an AI agent from the notes and dates of the repository's GitHub releases
+relationships:
+- type: relates-to
+  target: README.md
+ontology:
+  "@type": OntologyReference
+  id: mif-docs
+  version: 1.0.0
+  uri: https://mif-spec.dev/ontologies/mif-docs
+entity:
+  name: Changelog
+  entity_type: changelog
+---
+# Changelog
+
+All notable changes to MIF for Obsidian are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A version is the
+one in `manifest.json`, and its tag is the bare version, with no `v`, as
+Obsidian requires.
+
+Entries up to 0.9.0 were written on 2026-12-24 from the notes of each
+[GitHub release](https://github.com/modeled-information-format/obsidian-plugin/releases),
+which list every pull request. Dates are the release's publication date, UTC.
+
+## [Unreleased]
+
+### Added
+
+- A documentation site, built from `docs/` with Astro and Starlight under
+  `site/`, and a workflow that deploys it to GitHub Pages.
+- `CONTRIBUTING.md`, this changelog, `.editorconfig`, `.markdownlint.json`,
+  and the organization's `style-gate` check on pull requests.
+
+### Changed
+
+- The decision records are named `docs/adr/ADR-NNN-kebab-title.md`, and
+  `docs/tutorial/` is `docs/tutorials/`, as the organization's style guide
+  requires. No setting, command, or file the plugin writes changed.
+
+## [0.9.0] - 2026-12-13
+
+### Added
+
+- Open a Mermaid diagram in an expanded view.
+
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- An ontology reference may say `latest` (MIF 1.5.0).
+
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- Access tracking outside notes, retrieval settings held by the bundle, a
+  model-aware index, validity-aware search, and the retrieval evaluation.
+
+## [0.6.1] - 2026-12-07
+
+### Fixed
+
+- The claims check skips reference labels, and reports lines that rest on
+  tagged outside sources as unverifiable.
+
+## [0.6.0] - 2026-12-07
+
+### Added
+
+- MCP: check claims against sources, list dependent lines, and split the
+  typed-link measure.
+
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- Fold a concept's Properties block, in Reading view or always.
+
+## [0.4.1] - 2026-12-06
+
+### Added
+
+- A clear button on every search and filter box.
+
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- The ontology views read entity files' properties and relationships.
+- Nested frontmatter works in Obsidian's own tools.
+
+## [0.3.2] - 2026-12-03
+
+### Added
+
+- An ontology view states when it was built and how long that took.
+
+## [0.3.1] - 2026-12-03
+
+### Fixed
+
+- **Refresh** in the ontology views reads the `.mif` files again.
+
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- The ontology health, atlas, Lens, and diagram views.
+
+## [0.2.0] - 2026-11-30
+
+### Added
+
+- The `mif-vault-memory` skill and its evaluation runner.
+- The action box, an actionable gap report with undo, and a rebuilt graph.
+- Ingest progress you can see, and agent review that cannot be missed.
+- A bulk add past a limit asks for the number to be typed.
+
+### Changed
+
+- A new relationship target is written the way the bundle writes its own.
+
+## [0.1.0] - 2026-11-27
+
+The first release. It has the content of 0.1.0-rc.1, published the same day:
+
+### Added
+
+- An `EmbeddingReference` is written into a concept after a stored ingest.
+- Passage search, store coverage, and relationship gaps. That release
+  required `mif-cli` 0.13.0.
+- The MCP server: a vault served to agents on the same computer as weighed,
+  pull-only memory.
+
+### Fixed
+
+- Ingest does not race edits, and background ingest has its own setting.
+- Key quoting is kept when the `embedding` block is rewritten.
+
+[Unreleased]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.9.0...HEAD
+[0.9.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.8.0...0.9.0
+[0.8.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.7.0...0.8.0
+[0.7.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.6.1...0.7.0
+[0.6.1]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.6.0...0.6.1
+[0.6.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.5.0...0.6.0
+[0.5.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.4.1...0.5.0
+[0.4.1]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.4.0...0.4.1
+[0.4.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.3.2...0.4.0
+[0.3.2]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.3.1...0.3.2
+[0.3.1]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.3.0...0.3.1
+[0.3.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.2.0...0.3.0
+[0.2.0]: https://github.com/modeled-information-format/obsidian-plugin/compare/0.1.0...0.2.0
+[0.1.0]: https://github.com/modeled-information-format/obsidian-plugin/releases/tag/0.1.0
+
+## Relationships
+
+- relates-to [MIF for Obsidian](README.md)
