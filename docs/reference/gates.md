@@ -2,7 +2,7 @@
 id: 4d5ee6fc-c46f-59d5-8abd-a81495163371
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _semantic/reference
 title: Quality gates and workflows
 tags:
@@ -82,9 +82,9 @@ repository, pinned by commit SHA, and reports SARIF to GitHub code scanning.
 | `posture` | `reusable-scorecard.yml` | OpenSSF Scorecard; push and schedule only |
 | `trivy` | `reusable-trivy.yml` | Trivy IaC and license scan |
 
-Code scanning needs GitHub Advanced Security on a private repository, so every
-gate job is skipped while the repository is private
-(`if: !github.event.repository.private`) and runs once it is public.
+Every gate job carries the guard `if: !github.event.repository.private`,
+because code scanning needs GitHub Advanced Security on a private repository.
+The repository is public, so the guard is true and the gates run.
 
 ---
 
@@ -122,24 +122,25 @@ scans but signs and publishes nothing.
 |---|---|---|
 | `meta` | | Version; refuses a tag that disagrees with `manifest.json` or `versions.json` |
 | `test` | | `lint`, `typecheck`, and `test` |
-| `build` | `meta`, `test` | `main.js`, `manifest.json`, `styles.css`, each with SLSA build provenance |
+| `build` | `meta`, `test` | `main.js`, `mcp.cjs`, `manifest.json`, `styles.css`, each with SLSA build provenance |
 | `source` | `meta` | A source snapshot tarball with SLSA build provenance; the subject of the gate verdicts |
-| `sbom` | `meta`, `build` | A CycloneDX SBOM, attested on each of the three plugin files |
-| `gate-sast`, `gate-sca`, `gate-trivy` | `meta` | CodeQL, OSV-Scanner, and Trivy scans, as in `quality-gates.yml` |
+| `sbom` | `meta`, `build` | A CycloneDX SBOM, attested on each of the four plugin files |
+| `gate-sast`, `gate-sca`, `gate-trivy` | `meta` | CodeQL and Trivy scans as in `quality-gates.yml`, and OSV-Scanner over `package-lock.json` only, where `quality-gates.yml` also scans `tools/lint/package-lock.json` and `site/package-lock.json` |
 | `attest-sast`, `attest-sca`, `attest-iac-license` | `meta`, `source`, the gate | A verdict attestation on the source snapshot, signed by the organization's `reusable-attest-scan.yml`; tags only |
 | `vex` | `meta`, `source` | An OpenVEX disposition on the source snapshot, signed by `reusable-vex.yml`; tags only |
-| `verify` | all of the above | Fails closed unless every attestation below verifies; tags only |
-| `release` | `meta`, `verify` | The GitHub Release with the three plugin files; tags only |
+| `verify` | all of the above | Expects six artifacts (the four plugin files, the SBOM, and the source snapshot) and fails closed unless every attestation below verifies; tags only |
+| `release` | `meta`, `verify` | The GitHub Release with the four plugin files, the SBOM, the source snapshot, and a checksums file; tags only |
 
-The release gates also report to code scanning, so a tagged release cannot
-pass while the repository is private without Advanced Security.
+The release gates also report to code scanning. They have no guard on the
+repository's visibility, so a tagged release would fail in a private
+repository without Advanced Security. The repository is public.
 
 ### Attestations
 
 | Subject | Predicate | Signer |
 |---|---|---|
-| `main.js`, `manifest.json`, `styles.css` | `https://slsa.dev/provenance/v1` | This repository's `release.yml` |
-| `main.js`, `manifest.json`, `styles.css` | `https://cyclonedx.org/bom` | This repository's `release.yml` |
+| `main.js`, `mcp.cjs`, `manifest.json`, `styles.css` | `https://slsa.dev/provenance/v1` | This repository's `release.yml` |
+| `main.js`, `mcp.cjs`, `manifest.json`, `styles.css` | `https://cyclonedx.org/bom` | This repository's `release.yml` |
 | Source snapshot | `https://slsa.dev/provenance/v1` | This repository's `release.yml` |
 | Source snapshot | `https://modeled-information-format.github.io/attestations/sast/v1` | `reusable-attest-scan.yml` |
 | Source snapshot | `https://modeled-information-format.github.io/attestations/sca/v1` | `reusable-attest-scan.yml` |

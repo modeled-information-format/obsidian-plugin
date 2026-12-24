@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -220,9 +220,10 @@ warnings; report any.
   documentation site in `site/` and checks its links on every pull request
   (`cd site && npm ci && npm run build && npm run check-links`), and deploys
   it from `main`. `style-gate.yml` runs the organization's style check. The code-scanning gates
-  in `quality-gates.yml` are skipped while the repository is private, because
-  code scanning needs GitHub Advanced Security there; `docs/reference/gates.md`
-  describes every workflow.
+  in `quality-gates.yml` carry the guard `!github.event.repository.private`,
+  because code scanning needs GitHub Advanced Security on a private
+  repository. The repository is public, so they run.
+  `docs/reference/gates.md` describes every workflow.
 - Scripts that read other repositories take their paths from the
   environment: `MIF_REPO` (`mif-align`, `sync-schemas`, `golden`), plus
   `ONTOLOGIES_REPO` and `MNEMONIC_REPO` for `golden`, and `MIF_CLI` for
@@ -240,7 +241,7 @@ warnings; report any.
   through links under `site/src/content/docs/`; it holds no copy of them.
 - Every doc, including `README.md`, `SECURITY.md`, and this file, is a MIF
   record typed by the `mif-docs` ontology (`entity_type` how-to-guide,
-  tutorial, reference-document, explanation, or decision-record). Write a
+  tutorial, reference-document, explanation, decision-record, or changelog). Write a
   new doc with the matching mif-docs genre skill; keep its `id` when you
   edit it, update `modified`, and keep the `## Relationships` section in step
   with its frontmatter. How-tos and the tutorial stop at Level 2; reference,

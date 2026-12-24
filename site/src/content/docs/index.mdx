@@ -62,7 +62,7 @@ concepts: Markdown files whose frontmatter states an identity, a type, typed
 relationships, validity, provenance, and citations. A folder of such notes is a
 MIF bundle. By default the whole vault is one bundle.
 
-The plugin implements MIF 1.4.0 at Level 3. It reports what a note needs for
+The plugin implements MIF 1.5.0 at Level 3. It reports what a note needs for
 the next level and offers quick fixes. It writes a relationship to
 frontmatter and mirrors it in the note's body. It loads the ontologies a
 concept declares, shows how fresh a concept is, and projects each concept to
@@ -70,9 +70,15 @@ JSON-LD and back without loss. Markdown stays canonical; JSON-LD is derived
 from it.
 
 The plugin works offline, on desktop and on mobile. Two optional features run
-on desktop only and are off until you turn them on: a Model Context Protocol
-(MCP) server that gives an agent on the same computer the vault as memory, and
-a bridge to `mif-cli` for search by meaning.
+on desktop only. A Model Context Protocol (MCP) server gives an agent on the
+same computer the vault as memory; it is off until you turn it on for a vault.
+A bridge to `mif-cli` adds search by meaning; it is off until `mif-cli` is
+found on `PATH`, in a usual install folder, or at the path you set.
+
+Each version is a
+[GitHub release](https://github.com/modeled-information-format/obsidian-plugin/releases).
+The plugin is not in Obsidian's community plugin directory: the first tutorial
+installs it by copying a release's files into the vault.
 
 These pages follow [Diátaxis](https://diataxis.fr/): tutorials, how-to guides,
 reference, and explanation, with the decision records beside them.

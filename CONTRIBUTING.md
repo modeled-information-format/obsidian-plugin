@@ -2,7 +2,7 @@
 id: ef0273e2-fcfe-49a3-95f1-107b7ec6d5b9
 type: procedural
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _procedural/learning
 title: Contributing
 tags:
@@ -48,7 +48,8 @@ not in an issue.
 - Node 22 or later.
 - Python 3 with PyYAML, only to regenerate the golden test files.
 - Rust and `wasm-pack`, only for the parity oracle against mif-rs.
-- Node 24, only for the documentation site in `site/`.
+- Node 22.12 or later, only for the documentation site in `site/`. Its
+  workflow builds it with Node 24.
 
 ## Make a change
 

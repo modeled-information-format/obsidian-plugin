@@ -4,7 +4,7 @@ name: Release
 # Attested delivery for the MIF Obsidian plugin (instantiated from
 # mif-repo-template; structure follows mif-rs's release.yml):
 #
-#   build main.js / manifest.json / styles.css → SLSA provenance on each
+#   build main.js / mcp.cjs / manifest.json / styles.css → SLSA provenance on each
 #   → CycloneDX SBOM bound to them → SAST + SCA + IaC/license verdicts and
 #   the OpenVEX disposition signed over a published source snapshot
 #   → fail-closed verify of every attestation → tag-gated GitHub Release.
@@ -13,7 +13,8 @@ name: Release
 # manifest.json, with main.js, manifest.json, and styles.css attached as
 # separate assets — so tags are bare versions ("1.2.3", no "v"), the meta job
 # refuses a tag that disagrees with manifest.json / versions.json, and each
-# of the three files carries its own provenance and SBOM attestation.
+# of those three files, and mcp.cjs beside them, carries its own provenance
+# and SBOM attestation.
 #
 # Dry-run: workflow_dispatch builds, tests, and runs the gate scans; signing,
 # attestation, verify, and release are tag-gated, so a dry run mints nothing.
@@ -413,7 +414,9 @@ jobs:
           sha256sum -- * > "obsidian-plugin-${VERSION}-checksums.txt"
           cat "obsidian-plugin-${VERSION}-checksums.txt"
       # Release assets keep Obsidian's required names (main.js, manifest.json,
-      # styles.css); created with the GitHub CLI so no third-party action is needed.
+      # styles.css), with mcp.cjs, the SBOM, the source snapshot, and the
+      # checksums beside them; created with the GitHub CLI so no third-party
+      # action is needed.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

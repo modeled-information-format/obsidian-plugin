@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-24T12:15:00Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -61,21 +61,26 @@ entity:
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/modeled-information-format/obsidian-plugin/blob/main/LICENSE)
 
 An Obsidian plugin for authoring, validating, and syncing
-[Modeled Information Format (MIF)](https://mif-spec.dev) bundles. Status:
-pre-release (unpublished).
+[Modeled Information Format (MIF)](https://mif-spec.dev) bundles.
+
+Status: before 1.0. Each version is a
+[GitHub release](https://github.com/modeled-information-format/obsidian-plugin/releases).
+The plugin is not in Obsidian's community plugin directory: install it by
+copying a release's files into the vault, as the
+[getting-started tutorial](docs/tutorials/getting-started.md) shows.
 
 **Documentation:** <https://modeled-information-format.github.io/obsidian-plugin/>
 
 ## Conformance
 
-The plugin implements **MIF 1.4.0 at Level 3 (Full)** (spec §13.3): it reads,
+The plugin implements **MIF 1.5.0 at Level 3 (Full)** (spec §13.3): it reads,
 validates, and edits every Level 1–3 feature — identity, namespaces, entity
 references, typed relationships with their body mirror, bi-temporal
 metadata and decay, W3C-PROV-aligned provenance, embedding references,
 citations, compression, and extensions — and projects concepts to JSON-LD
 losslessly. Evidence: golden tests against MIF's reference scripts
 (`mif_convert.py`, `okf_validate.py`, `migrate_0_1_to_1_0.py`), schema
-validation against the vendored 1.4.0 schemas, and a parity oracle against
+validation against the vendored 1.5.0 schemas, and a parity oracle against
 mif-rs.
 
 ## Network use
