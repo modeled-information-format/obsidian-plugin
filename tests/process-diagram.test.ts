@@ -222,6 +222,23 @@ describe("records that do not fit together", () => {
     expect(shown).toContain("run-by &#126;&#126;&#36;5&#126;&#126; &#37;&#37;a&#37;&#37; &#61;&#61;b&#61;&#61;");
   });
 
+  it("does not hold a shared element's relationships in another process against this one", () => {
+    const [ride, hold] = ["test-ride.md", "brakes-hold.md"].map((f) => /id: (\S+)/.exec(text.get(f)!)![1]!);
+    const show = "e0a7a9a6-3f0b-4b61-9d35-6f8f0a5b7c11";
+    const element = (id: string) => `- type: holds-part\n  target: urn:mif:${id}\n`;
+    const record = (id: string, name: string, type: string, links: string) => `---\nid: ${id}\ntype: procedural\ncreated: 2026-01-01T00:00:00Z\ntitle: ${name}\nentity:\n  name: ${name}\n  entity_type: ${type}\nrelationships:\n${links}---\n\n# ${name}\n`;
+    const texts = new Map(text)
+      .set("sell.md", record("0b8a4e55-51a0-4f0e-8c0b-0f2f6b1f7a22", "Sell a bicycle", "workflow", element(show) + element(ride!)))
+      .set("show.md", record(show, "Show the bicycle", "work-step", `- type: goes-to\n  target: urn:mif:${ride}\n`));
+    expect(repair(texts).problems).toEqual([]);
+    const sale = processModel(index(texts), names, "sell.md")!;
+    expect(sale.problems).toEqual([]);
+    expect(sale.outward.map((l) => [l.type, l.name])).toEqual([["goes-to", "Do the brakes hold?"]]);
+    // Without the first process, nothing explains where the flow goes.
+    texts.set("repair.md", texts.get("repair.md")!.replace(element(hold!), ""));
+    expect(processModel(index(texts), names, "sell.md")!.problems).toEqual(["'Test ride' has the relationship 'goes-to' to 'Do the brakes hold?', which is no element of this process."]);
+  });
+
   it("says that a process contains no element", () => {
     expect(processModel(index(changed("order-a-part.md", "holds-part", "run-by")), names, "order-a-part.md")!.problems).toEqual(["'Order a part' contains no element."]);
   });

@@ -311,6 +311,10 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
     return at !== undefined && index.files.has(at);
   };
 
+  // Two processes may share an element: a relationship between two elements of another process belongs there.
+  const holders = (at: string) => (index.incoming.get(at) ?? []).filter((e) => names.contains.includes(e.type) && e.from !== path).map((e) => e.from);
+  const elsewhere = (e: Edge) => e.resolved !== undefined && holders(e.from).some((p) => holders(e.resolved!).includes(p));
+
   // Its elements, in the order in which the process names them.
   const held: string[] = [];
   for (const e of outgoing(path)) {
@@ -399,7 +403,7 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
     // An entity can be told by its identifier alone, and an address is outside every bundle.
     const looked = (e.kind === "path" || e.kind === "concept-urn") && !c && !isFile(e);
     if (looked) problems.push(`'${source}' has the relationship '${e.type}' to ${e.target}, which is not in this bundle.`);
-    else if (from && (names.order.includes(e.type) || names.exceptionLinks.includes(e.type))) problems.push(`'${source}' has the relationship '${e.type}' to '${link.name}', which is no element of this process.`);
+    else if (from && !elsewhere(e) && (names.order.includes(e.type) || names.exceptionLinks.includes(e.type))) problems.push(`'${source}' has the relationship '${e.type}' to '${link.name}', which is no element of this process.`);
   }
   for (const e of outgoing(path)) if (!names.contains.includes(e.type)) leadsOut(e);
   for (const list of [model.subprocesses, model.framed, model.outward]) {
@@ -409,7 +413,7 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
 
   // Records that take part in the flow, and that the process does not contain.
   for (const at of order) {
-    const from = (index.incoming.get(at) ?? []).filter((e) => !inside.has(e.from) && [...names.order, ...names.exceptionLinks].includes(e.type));
+    const from = (index.incoming.get(at) ?? []).filter((e) => !inside.has(e.from) && [...names.order, ...names.exceptionLinks].includes(e.type) && !elsewhere(e));
     for (const e of from.sort((a, b) => byText(a.from, b.from) || byText(a.type, b.type))) {
       problems.push(`'${nameOf(index.concepts.get(e.from)!)}' has the relationship '${e.type}' to '${nameOf(index.concepts.get(at)!)}', and is no element of this process.`);
     }
