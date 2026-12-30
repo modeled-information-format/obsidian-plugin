@@ -1,0 +1,19 @@
+# Invented names. A bundle names the types of its own ontology here.
+obsidian_mif:
+  process_diagram:
+    processes: [workflow]
+    contains: [holds-part]
+    steps: [work-step]
+    decisions: [crossing]
+    events: [signal]
+    exceptions: [detour]
+    order: [goes-to]
+    exception_links: [leaves-from, returns-to]
+    described_by: [explained-in]
+    branches:
+      attribute: ways
+      label: name
+      condition: when
+      target: leads_to
+      default: otherwise
+    details: [crossing_kind, moment]

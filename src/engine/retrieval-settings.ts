@@ -13,8 +13,10 @@ import { loadYaml } from "./yaml11";
 export const VAULT_BLOCK = "obsidian_mif";
 /** The map inside it that holds the retrieval settings. */
 export const RETRIEVAL_BLOCK = "retrieval";
+/** The map inside it that names the parts of a process (process-diagram.ts reads it). */
+export const PROCESS_BLOCK = "process_diagram";
 /** What the plugin reads inside its own top-level key. */
-export const VAULT_BLOCK_KEYS: readonly string[] = [RETRIEVAL_BLOCK];
+export const VAULT_BLOCK_KEYS: readonly string[] = [RETRIEVAL_BLOCK, PROCESS_BLOCK];
 
 export interface RetrievalValues {
   /** Decay strength at or above which a concept is "fresh". */
