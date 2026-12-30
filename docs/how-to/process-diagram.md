@@ -142,7 +142,9 @@ A decision that lists no branches is not named, because a decision that joins
 branches has none.
 
 1. Select **Open in a tab**, if the diagram is not in a tab yet.
-2. Find each record by the name in the list, and correct it.
+2. Search the vault for each name in the list, and correct that record. The
+   name is the record's `entity.name`, or its `title` if it has none. The names
+   in this list are not links.
 3. Return to the diagram and select **Refresh**. A diagram does not change by
    itself.
 

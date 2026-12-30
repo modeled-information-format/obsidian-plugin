@@ -53,6 +53,8 @@ change what search, similarity, freshness, ingest, and access tracking
 return, and which ontologies a bundle loads, can also be set in a bundle's own `.mif/config.yaml`, which travels with the
 vault and wins: see
 [Retrieval settings in the vault configuration file](#retrieval-settings-in-the-vault-configuration-file).
+The names that the process diagram needs are only in that file; see
+[Names for the process diagram](#names-for-the-process-diagram).
 
 | Setting | Key | Default | What it does |
 |---|---|---|---|
@@ -416,7 +418,8 @@ the bundle's notes name a single model in their `embedding` blocks. See
 The [process diagram](../how-to/process-diagram.md) is drawn from records whose
 types your ontology names. The section `process_diagram` under `obsidian_mif`
 in `<bundle>/.mif/config.yaml` says which names those are. This device has no
-setting for it.
+setting for it. After an edit, run **MIF: Reload bundle configuration**, or
+select **Refresh** in the diagram.
 
 | Key | Holds | Needed |
 |---|---|---|
@@ -426,11 +429,13 @@ setting for it.
 | `steps`, `decisions`, `events`, `exceptions` | Entity types of each kind of element | No. An element of any other type is drawn in a form of its own, and named below the diagram |
 | `exception_links` | Relationship types between an exception and other elements | No |
 | `described_by` | Relationship types from a step to the process that describes it | No |
-| `details` | Entity attributes whose value stands below an element's name | No |
+| `details` | Entity attributes whose value stands below an element's name. A value that is a list or a map is not shown | No |
 | `branches` | Where a decision states its branches, as in the next table | No |
 
 Each key except `branches` holds a list of names. Name each entity type and each
-relationship type once only, in one list.
+relationship type once only, in one list. Write an entity type exactly as the
+records do. For a relationship type, `goesTo`, `goes_to`, and `goes-to` are the
+same.
 
 | Key in `branches` | Holds | Needed |
 |---|---|---|
@@ -448,7 +453,11 @@ relationship type once only, in one list.
 - **A name that no record has** does not stop the diagram. It is listed under
   **Names in the configuration that no record has** when it is in `processes`,
   `contains`, `order`, or `attribute` or `condition` of `branches`. Names of
-  elements are listed when no record has any of them.
+  elements are listed when no record has any of them. If no record has a type in
+  `processes`, there is no diagram, and the window shows the names instead.
+- **A wrong key in** `label` or `target` of `branches` shows under **What does
+  not fit together**, as branches with no label or no target. If every branch is
+  named there, correct the configuration and not the records.
 - **A name that finds nothing in** `exception_links`, `described_by`,
   `details`, or `default` is not listed, because a process can do without
   these.
