@@ -2,7 +2,7 @@
 id: ee631d51-96bf-5747-9235-6fb5ea59fd19
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:20:00Z
+modified: 2026-12-30T13:41:06Z
 namespace: _semantic/reference
 title: Diagnostic codes
 tags:
@@ -46,8 +46,8 @@ diataxis_type: reference
 
 # Diagnostic codes
 
-Severity: **error** — the concept fails the MIF schema (Level 0) or cannot be
-read; **warning** — a real problem that does not change the level;
+Severity: **error** — the concept fails the MIF schema (Level 0), cannot be
+read, or does not fit the ontology it names (which leaves its level as it is); **warning** — a real problem that does not change the level;
 **info** — advisory. `npm run check:docs` fails if this table and the source
 disagree.
 
@@ -78,36 +78,63 @@ disagree.
 | `mirror-malformed` | error | A damaged line in `## Relationships` | Regenerate the body |
 | `undeclared-type` | error | A namespaced relationship type the bundle's config does not declare | — |
 | `relationship-metadata` | error | Relationship `metadata` does not match the type's declared properties | — |
-| `broken-target` | warning | A `urn:mif:<uuid>` target that matches no concept in the bundle | — |
+| `broken-target` | warning | A `urn:mif:<uuid>` target that matches no concept in the bundle or a bundle it links to | — |
 | `broken-link` | warning | A markdown link in the body — including a `## Relationships` line, so a missing path target — to a `.md` file that does not exist | — |
 | `temporal-inconsistency` | warning | A `derived-from` / `supersedes` / `cites` target created after this concept | — |
 | `superseded` | warning | Another concept supersedes this one | — |
 | `conflict` | info | This concept conflicts with another | — |
 
+## The ontology a concept names
+
+These follow §4.3 of the specification, and have the codes and severities of
+MIF's shared cases. A concept that names no ontology has none of them. While
+an ontology of the `extends` chain is not loaded, what is unknown or
+undeclared is not reported, because the missing definition may declare it.
+
+| Code | Severity | Meaning | Fixes |
+|---|---|---|---|
+| `ontology-not-found` | error | The ontology is not loaded. For the bundle: an ontology in use extends one that is not loaded | Download it from mif-spec.dev |
+| `version-mismatch` | error | The version named differs from the loaded definition's. `version: latest` and no version never raise it | — |
+| `undeclared-namespace` | warning | No ontology of the chain declares the namespace. `semantic/x` and `_semantic/x` are the same; a path below a declared one is not declared by it | Use a declared namespace |
+| `unknown-type` | error | No ontology of the chain defines the entity type | — |
+| `wrong-base-type` | error | The entity type belongs to another base type | Set `type` |
+| `wrong-value` | error | The value of an attribute does not fit the JSON Schema that the entity type, or one of its traits, gives it | — |
+| `unchecked-value` | warning | The definition of an attribute could not be used, for example because its `$ref` leads nowhere, so its value was not checked | — |
+| `missing-attribute` | error | An attribute the entity type requires in `entity`, or a field a trait requires on the concept, is not there | — |
+| `undeclared-attribute` | warning | Neither the entity type nor a trait of it defines the attribute. `name`, `entity_type`, and `entity_id` are always allowed | — |
+| `undeclared-relationship` | error | The type is no core type, and neither the chain nor `.mif/config.yaml` declares it. It replaces `undeclared-type` where both would hold | — |
+| `forbidden-source` | error | The relationship's `from` does not allow this concept's entity type | — |
+| `forbidden-target` | error | The relationship's `to` does not allow the entity type of its target | — |
+| `missing-target` | warning | The target is not in the bundle or a bundle it links to. It replaces `broken-target` on a concept that names an ontology | — |
+
+The bundle report lists these for the bundle as a whole, because they belong
+to an ontology or to several files:
+
+| Code | Severity | Meaning | Fixes |
+|---|---|---|---|
+| `trait-conflict` | error | Traits of one entity type define a field differently, and nothing settles it (§10.8.6). Its value is not judged | — |
+| `relationship-conflict` | error | Unrelated ontologies of a chain state a field of a relationship differently (§10.8.7). The field counts as not stated | — |
+| `namespace-conflict` | error | Unrelated ontologies of a chain give a namespace a different `type_hint` (§10.8.7). The hint counts as not stated | — |
+| `repeated-entity` | warning | Several files describe the same entity, so no relationship to it is judged | — |
+| `no-records` | error | The bundle has no concept to check. A result of the check that a vault never shows | — |
+| `no-ontologies` | error | There is no ontology to check against. Not shown either: each concept that names one has `ontology-not-found` | — |
+
 ## Ontology, namespace, entities (advisory)
 
 | Code | Severity | Meaning | Fixes |
 |---|---|---|---|
-| `ontology-unknown` | warning | The declared ontology is not loaded | Download it from mif-spec.dev |
-| `ontology-chain` | warning | The ontology's `extends` chain cannot be resolved | — |
-| `ontology-version` | info | The declared version is a number that differs from the loaded definition's. `version: latest` means the loaded definition's version and never raises it | — |
+| `ontology-chain` | warning | The ontology extends itself, or one of its chain extends an ontology that is not loaded | Download the missing one |
 | `namespace-reserved` | info | An underscore namespace root that is not a known reserved one | — |
 | `namespace-type` | warning | `_semantic` / `_episodic` / `_procedural` root does not match `type` | Set the matching root |
 | `namespace-shared` | info | A `_shared/<agreement>` with no agreement file | — |
-| `namespace-undeclared` | info | The namespace is not declared by the concept's ontology chain | Use a declared namespace |
-| `namespace-type-hint` | warning | The ontology marks the namespace for another concept type | — |
-| `entity-type-unknown` | warning | The entity type is not defined by the ontology chain | — |
-| `entity-type-base` | warning | The entity type belongs to another base type | Set `type` |
-| `entity-fields` | warning | The entity lacks fields its type requires | — |
+| `namespace-type-hint` | warning | The nearest ontology that states a `type_hint` for the namespace marks it for another concept type | — |
 | `entity-type-no-ontology` | info | An entity type on a concept with no declared ontology | — |
-| `trait-unresolved` | warning, or info while catalog ontologies are not yet downloaded | A trait no loaded ontology defines; traits resolve from every loaded ontology, the declared chain first. With the **Ontologies to load** setting at *Only those the vault uses*, "loaded" is that narrower set: when a cached ontology that was left out defines the trait, the warning names it and says how to load it | — |
+| `trait-unresolved` | warning, or info while catalog ontologies are not yet downloaded | A trait that no ontology of the `extends` chain defines. Where another ontology on this device defines it, the warning names that ontology, which the chain has to extend | — |
 | `trait-cycle` | warning | Traits include each other in a cycle | — |
-| `trait-conflict` | warning | Two traits define the same field differently (§10.8.6) | — |
-| `trait-requires` | info | The entity type's traits expect fields on the concept | — |
 | `entity-urn` | info | An entity reference not in `urn:mif:entity:<type>:<slug>` form | — |
 | `entity-unresolved` | info | No `.mif/entities` file for a referenced entity (also citation authors) | Create the entity file |
-| `discovery-namespace` | info | The ontology's discovery rules suggest a namespace | Set it |
-| `discovery-entity` | info | The ontology's discovery rules suggest an entity type | Mark it |
+| `discovery-namespace` | info | The ontology's discovery patterns suggest a namespace. Only where the ontology itself, and not one it extends, has `discovery.enabled: true` | Set it |
+| `discovery-entity` | info | The same, for an entity type | Mark it |
 
 ## Temporal and freshness
 

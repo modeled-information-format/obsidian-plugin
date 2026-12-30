@@ -163,7 +163,6 @@ def ontology_goldens() -> dict:
     ns_corpus = ns.load_corpus(tmp)
     out = {
         "namespaces": {oid: info["namespaces"] for oid, info in ns_corpus.items()},
-        "namespaceChecks": {k: v for k, v in ns.check_corpus(ns_corpus).items()},
         "visibleTypes": {},
         "subtypeChecks": {},
     }

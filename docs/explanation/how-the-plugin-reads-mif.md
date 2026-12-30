@@ -2,7 +2,7 @@
 id: 655d8ae7-596f-508d-9419-4153042b4db3
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-07T04:41:00Z
+modified: 2026-12-30T13:41:06Z
 namespace: _semantic/architecture
 title: How the plugin reads MIF
 tags:
@@ -80,11 +80,36 @@ than fields, so the plugin follows the tools.
 
 ## Why some checks are advisory
 
-No MIF tool enforces ontologies, namespaces, traits, or entity files, and the
-spec leaves parts of them open. The plugin checks them, but as warnings and
-info that never change a level. The same goes for provenance confidence
+A level says how much of MIF a concept carries, and the MIF schema decides
+it. Nothing else the plugin checks changes a level. Provenance confidence
 ranges and freshness bands, which the spec describes without making them
-rules.
+rules, are warnings and info.
+
+## How a concept is held to its ontology
+
+A concept that names an ontology is checked against it as the spec says a
+tool must (§4.3): its attributes, the fields its traits give it, its
+namespace, and its relationships. The errors and warnings are those of MIF's
+shared cases, which the plugin runs in its own tests, so that it gives the
+same result as the other MIF tools.
+
+The ontologies that an ontology extends count as well (§10.8.7). Where
+several of them define the same name, an entity type or a trait read later
+replaces an earlier one as a whole. A field of a relationship, and the
+`type_hint` of a namespace, come from the nearest ontology that states them.
+Where two unrelated ontologies disagree, the plugin reports the conflict, and
+judges nothing by the field in question.
+
+Discovery follows the ontology in use: its own `enabled` and
+`confidence_threshold` hold for every pattern of the chain, and its pattern
+replaces an inherited one with the same text. The spec leaves it to a tool how
+to score a match. A pattern matches or it does not, so the plugin counts each
+match as certain, and no threshold leaves one out.
+
+The JSON Schemas that ontologies write are read by an interpreter, because
+the plugin creates no code while it runs. Only the schema of an attribute is
+checked. A keyword beside `properties`, such as `additionalProperties` or
+`if`, has no effect, as in MIF's own check.
 
 ## What a document states, and what is only alike
 

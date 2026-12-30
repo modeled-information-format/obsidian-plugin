@@ -162,7 +162,7 @@ export function metadataErrors(ns: string | undefined, props: PropertyDeclaratio
 }
 
 /** File line of relationships[index] (or of the relationships key). */
-function relationshipLine(c: BundleConcept, index?: number): number | undefined {
+export function relationshipLine(c: BundleConcept, index?: number): number | undefined {
   const lines = c.text.split("\n");
   const key = lines.findIndex((l, i) => i < c.bodyLine && /^relationships:/.test(l));
   if (key === -1 || index === undefined) return key === -1 ? undefined : key;
@@ -196,6 +196,8 @@ export interface BundleCheckOptions {
    * and always reported.
    */
   claims?: boolean;
+  /** Whether a bundle that this one links to has the concept with this id (§5.3.1). */
+  linked?: (id: string) => boolean;
 }
 
 export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions = {}): Map<string, Diagnostic[]> {
@@ -265,8 +267,8 @@ export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions =
           }
         }
       }
-      // urn:mif:<uuid> targets that match no concept (okf_validate skips urns)
-      if (edge.kind === "concept-urn" && !edge.resolved) {
+      // urn:mif:<uuid> targets that match no concept here, or in a bundle this one links to
+      if (edge.kind === "concept-urn" && !edge.resolved && !opts.linked?.(edge.target.trim().slice("urn:mif:".length).toLowerCase())) {
         add(c.path, {
           severity: "warning",
           code: "broken-target",

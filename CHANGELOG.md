@@ -2,7 +2,7 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-30T10:46:43Z
+modified: 2026-12-30T13:41:06Z
 namespace: _episodic/changelog
 title: Changelog
 tags:
@@ -49,6 +49,11 @@ which list every pull request. Dates are the release's publication date, UTC.
   records, with the condition on each branch, and names the records that do
   not fit together. The section `process_diagram` under `obsidian_mif` in
   `.mif/config.yaml` names the types of the bundle's ontology.
+- A concept is checked against the ontology it names as the MIF specification
+  requires (§4.3): the values of its attributes, trait fields included, undeclared
+  attributes, and the entity types at both ends of its relationships.
+- `linked_bundles` in `.mif/config.yaml`: a relationship can lead to a concept
+  of another bundle.
 - A documentation site, built from `docs/` with Astro and Starlight under
   `site/`, and a workflow that deploys it to GitHub Pages.
 - `CONTRIBUTING.md`, this changelog, `.editorconfig`, `.markdownlint.json`,
@@ -56,6 +61,17 @@ which list every pull request. Dates are the release's publication date, UTC.
 
 ### Changed
 
+- Diagnostics on ontologies have the codes and severities of MIF's shared
+  cases. `ontology-unknown` is now `ontology-not-found`, `ontology-version`
+  is `version-mismatch`, `namespace-undeclared` is `undeclared-namespace`,
+  `entity-type-unknown` is `unknown-type`, `entity-type-base` is
+  `wrong-base-type`, and `entity-fields` and `trait-requires` are
+  `missing-attribute`. Most are errors now. The level of a concept does not
+  depend on them.
+- The inheritance rules of §10.8.7 hold. A trait counts only if an ontology of
+  the `extends` chain defines it. An ontology may state another `type_hint`
+  than one it extends. Discovery needs `enabled: true` in the ontology in use,
+  and its pattern replaces an inherited one with the same text.
 - The decision records are named `docs/adr/ADR-NNN-kebab-title.md`, and
   `docs/tutorial/` is `docs/tutorials/`, as the organization's style guide
   requires. No setting, command, or file the plugin writes changed.

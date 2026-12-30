@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T10:46:43Z
+modified: 2026-12-30T13:41:06Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -269,12 +269,6 @@ What follows the loaded set, and so changes with the scope:
 - the entity types, namespaces, and relationship types that the checks, the
   new-concept dialog, the action box, the properties panel, the ontology
   views, and bases offer;
-- the traits an entity type can draw on. A trait resolves from every loaded
-  ontology, so under `vault` a trait defined only by a cached ontology that
-  nothing in the vault declares or extends no longer resolves. The
-  `trait-unresolved` warning then names that ontology and says how to load
-  it: copy it into `.mif/ontologies/`, have an ontology the vault uses extend
-  it, or set the scope to `all`;
 - what the MCP server offers: the ontologies listed and served as resources,
   the entity types of `mif_vault_list_entity_types`, subtype matching in
   filters, and the relationship types named in the descriptions of the graph

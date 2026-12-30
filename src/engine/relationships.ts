@@ -63,6 +63,8 @@ export interface Registry {
   inverses: Map<string, RelType>;
   /** True once the bundle has a .mif/config.yaml (custom types must be declared). */
   configPresent: boolean;
+  /** Every type the configuration declares, and its inverse, as a concept writes them (§8.1.1); null when the configuration cannot be used. */
+  declared: Set<string> | null;
   errors: string[];
 }
 
@@ -102,7 +104,11 @@ export function buildRegistry(config?: { relationship_types?: ConfigEntry[] } | 
   }
   const inverses = new Map<string, RelType>();
   for (const t of types.values()) if (t.inverse && t.inverse !== t.token) inverses.set(t.inverse, t);
-  return { types, inverses, configPresent: !!config, errors };
+  const declared = new Set<string>();
+  for (const entry of config?.relationship_types ?? []) {
+    for (const name of [entry?.name, entry?.inverse]) if (typeof name === "string" && name) declared.add(entry.namespace ? `${entry.namespace}:${kebab(name)}` : kebab(name));
+  }
+  return { types, inverses, configPresent: !!config, declared, errors };
 }
 
 /** Label for an edge seen from its target: the inverse name when known. */
@@ -412,6 +418,29 @@ export function normalizeBundlePath(path: string): string | null {
       if (!out.length) return null;
       out.pop();
     } else out.push(seg);
+  }
+  return out.join("/");
+}
+
+/**
+ * Where a path target of the concept at `from` leads, as a path from the
+ * bundle's root that may leave it, such as "../harbors/quay.md". Undefined
+ * for a target that is no path.
+ */
+export function relativePathFrom(raw: string, from: string): string | undefined {
+  const target = raw.split("#")[0]!.trim();
+  if (!target || /^[a-z][a-z0-9+.-]+:/i.test(target)) return undefined;
+  let decoded = target;
+  try {
+    decoded = decodeURI(target.replace(/^<|>$/g, ""));
+  } catch {
+    // keep as written
+  }
+  const out: string[] = [];
+  for (const seg of [...(decoded.startsWith("/") ? [] : from.split("/").slice(0, -1)), ...decoded.split("/")]) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === ".." && out.length && out[out.length - 1] !== "..") out.pop();
+    else out.push(seg);
   }
   return out.join("/");
 }
