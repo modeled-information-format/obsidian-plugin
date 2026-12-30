@@ -16,8 +16,14 @@ name: Release
 # of those three files, and mcp.cjs beside them, carries its own provenance
 # and SBOM attestation.
 #
-# Dry-run: workflow_dispatch builds, tests, and runs the gate scans; signing,
-# attestation, verify, and release are tag-gated, so a dry run mints nothing.
+# Dry-run: workflow_dispatch builds, tests, and runs the gate scans. Signing,
+# attestation, verify, and release need the push of a tag, so a dry run mints and
+# publishes nothing, on any ref: not on a version tag either. To repeat a release
+# that failed, re-run the run that the tag started (gh run rerun <run-id> --failed):
+# it keeps its push event. GitHub allows that for 30 days and runs the same commit;
+# after that, or for a fault in the tagged code, release a new version.
+# GitHub takes this file from the ref that a run is started on, so a tag made
+# before this rule still has the older conditions.
 
 "on":
   push:
@@ -119,7 +125,7 @@ jobs:
           cp main.js mcp.cjs manifest.json styles.css dist/
           sha256sum dist/*
       - name: Attest build provenance
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373
@@ -165,7 +171,7 @@ jobs:
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "digest=sha256:${DIGEST}" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373
@@ -210,7 +216,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Attest SBOM (binds each plugin file to the SBOM)
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         # v4.1.0
         uses: >-
           actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e
@@ -271,7 +277,7 @@ jobs:
 
   attest-sast:
     name: Attest — SAST
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-sast]
     permissions:
       id-token: write
@@ -288,7 +294,7 @@ jobs:
 
   attest-sca:
     name: Attest — SCA
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-sca]
     permissions:
       id-token: write
@@ -305,7 +311,7 @@ jobs:
 
   attest-iac-license:
     name: Attest — IaC/license
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source, gate-trivy]
     permissions:
       id-token: write
@@ -322,7 +328,7 @@ jobs:
 
   vex:
     name: Gate — VEX (OpenVEX)
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, source]
     permissions:
       id-token: write
@@ -337,7 +343,7 @@ jobs:
 
   verify:
     name: Verify Attestations (fail-closed)
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, build, sbom, source, attest-sast, attest-sca, attest-iac-license, vex]
     runs-on: ubuntu-latest
     permissions:
@@ -392,7 +398,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [meta, verify]
     runs-on: ubuntu-latest
     permissions:
