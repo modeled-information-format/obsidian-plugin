@@ -216,7 +216,19 @@ export function unusedNames(index: BundleIndex, names: ProcessNames): string[] {
   const noElement = !kinds.some((key) => names[key].some((name) => types.has(name)));
   const missing = (keys: ReadonlyArray<keyof typeof LISTS>, held: Set<string | undefined>, what: string) =>
     keys.flatMap((key) => names[LISTS[key]].filter((name) => !held.has(name)).map((name) => `${PROCESS_BLOCK}/${key} names the ${what} '${name}', and no record of this bundle has it.`));
-  return [...missing(noElement ? ["processes", ...kinds] : ["processes"], types, "entity type"), ...missing(["contains", "order"], links, "relationship type")];
+  return [...missing(noElement ? ["processes", ...kinds] : ["processes"], types, "entity type"), ...missing(["contains", "order"], links, "relationship type"), ...unusedBranchKeys(index, names)];
+}
+
+/** The keys under "branches" without which every condition would be missing from the drawing in silence. */
+function unusedBranchKeys(index: BundleIndex, names: ProcessNames): string[] {
+  const { branches } = names;
+  const decisions = [...index.concepts.values()].filter((c) => names.decisions.includes(typeOf(c) ?? ""));
+  if (!branches || !decisions.length) return [];
+  const lists = decisions.map((c) => entityOf(c)[branches.attribute]).filter((v) => v !== undefined);
+  if (!lists.length) return [`${PROCESS_BLOCK}/branches/attribute names '${branches.attribute}', and no decision of this bundle has it.`];
+  const { condition } = branches;
+  if (condition === undefined || lists.flat().some((b) => isRecord(b) && Object.hasOwn(b, condition))) return [];
+  return [`${PROCESS_BLOCK}/branches/condition names '${condition}', and no branch in this bundle has it.`];
 }
 
 /** The process records of a bundle, by path. */
@@ -327,7 +339,7 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
       if (found.length === 1) to.set(found[0]!, [...(to.get(found[0]!) ?? []), branch.text]);
       else {
         lost.set(at, [...(lost.get(at) ?? []), branch]);
-        problems.push(`The branch '${branch.text}' of '${nameOf(index.concepts.get(at)!)}' leads to '${branch.target}', which ${found.length ? "is the entity_id of more than one element" : "is no element of this process"}.`);
+        problems.push(`The branch '${branch.text}' of '${nameOf(index.concepts.get(at)!)}' leads to '${branch.target}', which is the entity_id of ${found.length ? "more than one element" : "no element of this process"}.`);
       }
     }
     taken.set(at, to);

@@ -141,7 +141,7 @@ describe("records that do not fit together", () => {
 
   it("names a branch to something that is no element, or has no label", () => {
     expect(problems(changed("frame-sound.md", "leads_to: refused", "leads_to: nowhere"))).toEqual([
-      "The branch 'Cracked: otherwise' of 'Is the frame sound?' leads to 'nowhere', which is no element of this process.",
+      "The branch 'Cracked: otherwise' of 'Is the frame sound?' leads to 'nowhere', which is the entity_id of no element of this process.",
       "'Is the frame sound?' leads to 'Repair refused', and no branch does.",
     ]);
     expect(problems(changed("frame-sound.md", "- name: Cracked\n    leads_to", "- leads_to"))[0]).toBe("Branch 2 of 'Is the frame sound?' has no label.");
@@ -163,7 +163,7 @@ describe("records that do not fit together", () => {
   it("names a record that takes part in the flow and is not contained", () => {
     const line = new RegExp(`- type: holds-part\\n {2}target: urn:mif:${/id: (\S+)/.exec(text.get("lights.md")!)![1]!}\\n`).exec(text.get("repair.md")!)![0];
     expect(problems(changed("repair.md", line, ""))).toEqual([
-      "The branch 'Lights' of 'Repair both' leads to 'lights', which is no element of this process.",
+      "The branch 'Lights' of 'Repair both' leads to 'lights', which is the entity_id of no element of this process.",
       "'Repair both' has the relationship 'goes-to' to 'Fix the lights <front|rear>; #1 first', which is no element of this process.",
       "'Fix the lights <front|rear>; #1 first' has the relationship 'goes-to' to 'Both repaired', and is no element of this process.",
     ]);
@@ -275,6 +275,16 @@ describe("the names of a bundle", () => {
     // A process may well have no exception, no event and no step that another process describes.
     expect(unusedNames(i, { ...names, events: ["none"], exceptions: ["none"], exceptionLinks: ["none"], describedBy: ["none"] })).toEqual([]);
     expect(unusedNames(i, { ...names, steps: ["work-stpe"], decisions: [], events: [], exceptions: [] })).toEqual(["process_diagram/steps names the entity type 'work-stpe', and no record of this bundle has it."]);
+  });
+
+  it("are told when a branch key finds nothing, because the conditions would be missing", () => {
+    const i = index(text);
+    const branches = names.branches!;
+    expect(unusedNames(i, { ...names, branches: { ...branches, attribute: "wayz" } })).toEqual(["process_diagram/branches/attribute names 'wayz', and no decision of this bundle has it."]);
+    expect(unusedNames(i, { ...names, branches: { ...branches, condition: "wehn" } })).toEqual(["process_diagram/branches/condition names 'wehn', and no branch in this bundle has it."]);
+    // No branch need be a default, and no decision need be there.
+    expect(unusedNames(i, { ...names, branches: { ...branches, default: "none" } })).toEqual([]);
+    expect(unusedNames(i, { ...names, decisions: [] })).toEqual([]);
   });
 
   it("find the process of a record", () => {
