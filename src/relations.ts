@@ -3,7 +3,7 @@
 
 import { FuzzySuggestModal, ItemView, Modal, Notice, Setting, TFile, type App, type WorkspaceLeaf } from "obsidian";
 
-import { incomingLabel, linkTarget, relativeTarget, titleOf, type BundleConcept, type Edge, type RelType } from "./engine";
+import { incomingLabel, linkTarget, relativeTarget, titleOf, type BundleConcept, type Edge, type LinkedTarget, type RelType } from "./engine";
 import { problemText, type Hit, type MifCli } from "./cliBridge";
 import type { Problem } from "./engine";
 import type { MifManager } from "./manager";
@@ -136,7 +136,7 @@ export class RelatedView extends ItemView {
 
     const outgoing = index.outgoing.get(bundlePath) ?? [];
     this.section(el, "Outgoing", outgoing, (e) => e.type, (row, e) => {
-      this.target(row, e, index.concepts.get(e.resolved ?? ""), () => open(e.resolved));
+      this.target(row, e, index.concepts.get(e.resolved ?? ""), () => open(e.resolved), () => this.host.manager.linkedTargetOf(info.root, e.target, bundlePath));
       const actions = row.createSpan({ cls: "mif-row-actions" });
       actions.createEl("a", { text: "Edit", href: "#" }).onclick = (ev) => {
         ev.preventDefault();
@@ -179,7 +179,7 @@ export class RelatedView extends ItemView {
     }
   }
 
-  private target(row: HTMLElement, e: Edge, c: BundleConcept | undefined, open: () => void) {
+  private target(row: HTMLElement, e: Edge, c: BundleConcept | undefined, open: () => void, linkedTo: () => LinkedTarget | undefined) {
     if (e.resolved) {
       const a = row.createEl("a", { text: label(c, e.target), href: "#" });
       a.onclick = (ev) => {
@@ -187,8 +187,10 @@ export class RelatedView extends ItemView {
         open();
       };
     } else {
-      const broken = e.kind === "path" || e.kind === "concept-urn";
-      row.createSpan({ cls: broken ? "mif-error-text" : "mif-muted", text: e.target });
+      const there = linkedTo();
+      const title = there?.frontmatter?.title;
+      const broken = !there && (e.kind === "path" || e.kind === "concept-urn");
+      row.createSpan({ cls: broken ? "mif-error-text" : "mif-muted", text: there ? `${typeof title === "string" && title ? title : there.path} (${there.bundle})` : e.target });
       if (broken) row.createSpan({ cls: "mif-error-text", text: " (missing)" });
     }
     if (e.strength !== undefined) row.createSpan({ cls: "mif-muted", text: ` · ${e.strength}` });

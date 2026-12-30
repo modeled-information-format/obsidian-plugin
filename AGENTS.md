@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-24T12:15:00Z
+modified: 2026-12-30T13:41:06Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -71,6 +71,17 @@ tree.
   `settings()`. A new retrieval setting is a key in `MifSettings`, an entry in
   `RETRIEVAL_KEYS`, and a row in the settings tab that shows when the file
   holds it.
+- What an ontology allows is decided once, in `src/engine/ontology-rules.ts`
+  (`rulesOf(corpus)`), as MIF's `scripts/_ontology_check.py` decides it:
+  the `extends` chain, traits, namespaces, relationships, and attribute
+  values. `src/engine/ontology-check.ts` finds what relationships lead to.
+  `tests/fixtures/ontology-check/` is a copy of MIF's `test/ontology-check/`
+  (its commit is in `SOURCE.json` there); `tests/ontology-check.test.ts` runs
+  every case by default and in strict mode. Copy it again to follow MIF, and
+  never edit a case here. The codes are MIF's.
+- The JSON Schemas of attributes are known only at run time and are
+  interpreted by `@cfworker/json-schema` (`src/engine/attribute-schema.ts`).
+  Do not compile them: Ajv would need `new Function`.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.
@@ -172,15 +183,16 @@ consistent, and document any new interpretation in the user docs:
   is taken to begin at `recordedAt`, or failing that `created`; one that
   replaces nothing and states no `validFrom` has no beginning. Search and
   `mif_vault_list_changes` rest on both (`src/engine/validity.ts`).
-- An entity type's traits resolve from every loaded ontology, the declared
-  chain's definitions first (`loadedTraits`). "Loaded" is the bundle's
-  corpus, which the `ontologyScope` setting decides (`selectOntologies`):
-  with `all`, every cached ontology and the bundle's own files; with
-  `vault`, the bundle's files, the ontologies its concepts declare, the
-  default ontology, and what those extend. An ontology a concept declares is
-  never left out. An undefined trait is info while catalog ontologies remain
-  undownloaded, and a warning after; under `vault` the warning names a
-  left-out cached ontology that defines the trait.
+- The `ontologyScope` setting decides which ontologies a bundle works with
+  (`selectOntologies`): with `all`, every cached ontology and the bundle's
+  own files; with `vault`, the bundle's files, the ontologies its concepts
+  declare, the default ontology, and what those extend. An ontology a concept
+  declares is never left out.
+- A discovery pattern matches or it does not, so a match has confidence 1
+  (`discover`). Of two unrelated ontologies with the same pattern, both give
+  their suggestion.
+- An empty `from` or `to` allows any entity type; so does `*`, which mif-base
+  2.0.0 wrote.
 - A warning from this plugin is not evidence of a defect in the spec, the
   ontologies, or mif-rs. Before saying so, check the specification's text and
   whether those projects' own validators check the same thing, and quote the

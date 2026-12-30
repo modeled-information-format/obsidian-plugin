@@ -115,6 +115,13 @@ itself sends nothing; `mif-cli ingest` downloads its embedding model
 (`sentence-transformers/all-MiniLM-L6-v2`) from Hugging Face the first time
 and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a record of what the plugin ingested in `.mif/ingest-ledger.json` and of the embedding model that built the index in `.mif/index.json`. A search with a `mif-cli` that embeds with another model is refused, and a second index can be built beside the first before switching. Search lists what holds now: a match in a superseded concept is shown under the concept that replaced it, with its validity dates, and expired concepts are left out unless asked for. A retrieval evaluation runs your own questions through that search and reports recall and exact match per kind of question, on your machine, with no model as judge ([how-to](docs/how-to/measure-retrieval.md)).
 
+## Files outside the vault
+
+The plugin reads notes outside the vault only on desktop, and only in the
+folders that you list in **Settings → MIF → Linked folders outside the vault**
+(none by default), when a bundle links to another one there. It never writes
+to them.
+
 ## Using MIF data elsewhere
 
 - **JSON-LD export:** commands export a note, a folder, or every bundle to

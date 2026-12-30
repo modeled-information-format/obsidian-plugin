@@ -1,22 +1,13 @@
-// Advisory checks of a concept against its ontology, namespace model, and
-// the bundle's entities. Advisory only: these never change the conformance
-// level, because no MIF tool enforces them.
+// A concept against the ontology it names (§4.3, by ./ontology-rules), and
+// advice on its namespace, its entities, and what discovery suggests. None of
+// it changes the conformance level, which is a matter of the MIF schema.
 
 import { citationAuthors } from "./citations";
 import type { Diagnostic, Fix } from "./analyze";
 import type { Frontmatter } from "./convert";
 import { ENTITY_URN, referencedEntities, type EntityRecord } from "./entities";
-import {
-  loadedTraits,
-  composeTraits,
-  discover,
-  resolveChain,
-  visibleNamespaces,
-  visibleTypes,
-  type Corpus,
-  type DiscoveryHit,
-  type OntologyDef,
-} from "./ontology";
+import { discover, type Corpus, type DiscoveryHit, type OntologyDef } from "./ontology";
+import { problemSeverity, rulesOf, withUnderscore, type OntologyProblem } from "./ontology-rules";
 
 /** Prefixes the spec reserves (§10.2). */
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
@@ -51,6 +42,8 @@ export interface SemanticContext {
    * resolved, and the diagnostic says which one has it.
    */
   leftOut?: Corpus;
+  /** Strict checks: what no ontology declares is an error. */
+  strict?: boolean;
 }
 
 export interface SemanticReport {
@@ -65,27 +58,13 @@ export interface SemanticReport {
 const info = (code: string, message: string, path: Array<string | number>, fixes: Fix[] = []): Diagnostic => ({ severity: "info", code, message, path, fixes });
 const warn = (code: string, message: string, path: Array<string | number>, fixes: Fix[] = []): Diagnostic => ({ severity: "warning", code, message, path, fixes });
 
-/** Toggle a leading underscore on the first segment (`_semantic/x` ↔ `semantic/x`). */
-const toggleRoot = (ns: string) => (ns.startsWith("_") ? ns.slice(1) : `_${ns}`);
-
-/** The declared namespace node covering `ns` (itself or nearest ancestor), with either root spelling. */
-function coveringNamespace(ns: string, declared: Map<string, { type_hint?: string | null }>): { path: string; hint?: string | null } | undefined {
-  for (const candidate of [ns, toggleRoot(ns)]) {
-    const parts = candidate.split("/");
-    let hint: string | null | undefined;
-    let found: string | undefined;
-    for (let i = parts.length; i > 0; i--) {
-      const p = parts.slice(0, i).join("/");
-      const node = declared.get(p);
-      if (node) {
-        found ??= p;
-        if (node.type_hint) {
-          hint = node.type_hint;
-          break;
-        }
-      }
-    }
-    if (found) return { path: found, hint };
+/** The `type_hint` that holds for a namespace: that of its path, or else of the nearest path above it that has one. */
+function namespaceHint(ns: string, declared: ReadonlyMap<string, { type_hint?: string | null }>): { path: string; hint: string } | undefined {
+  const parts = withUnderscore(ns).split("/");
+  for (let i = parts.length; i > 0; i--) {
+    const path = parts.slice(0, i).join("/");
+    const hint = declared.get(path)?.type_hint;
+    if (hint) return { path, hint };
   }
   return undefined;
 }
@@ -99,22 +78,32 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
   const ref = fm.ontology && typeof fm.ontology === "object" ? (fm.ontology as Record<string, unknown>) : undefined;
   const declaredId = typeof ref?.id === "string" ? ref.id : undefined;
   const ontologyId = declaredId ?? (ctx.defaultOntology && ctx.corpus.has(ctx.defaultOntology) ? ctx.defaultOntology : undefined);
+  const rules = rulesOf(ctx.corpus);
   let chain: OntologyDef[] | undefined;
-  if (declaredId && !ctx.corpus.has(declaredId)) {
-    const fixes: Fix[] = ctx.downloadable.has(declaredId) ? [{ label: `Download ${declaredId} from mif-spec.dev`, transform: "download-ontology", data: { id: declaredId } }]  : [];
-    out.push(warn("ontology-unknown", `Ontology '${declaredId}' is not loaded${ctx.downloadable.has(declaredId) ? "" : " and not in the mif-spec.dev catalog"}.`, ["ontology", "id"], fixes));
-  } else if (ontologyId) {
-    try {
-      chain = resolveChain(ontologyId, ctx.corpus);
-    } catch (err) {
-      out.push(warn("ontology-chain", `Ontology '${ontologyId}': ${(err as Error).message}.`, ["ontology"]));
-    }
-    const def = ctx.corpus.get(ontologyId);
-    // `latest` (MIF 1.5.0, §4.3) is the loaded definition's own version: never a mismatch.
-    if (declaredId && def && typeof ref?.version === "string" && ref.version !== LATEST_ONTOLOGY_VERSION && ref.version !== def.version) {
-      out.push(info("ontology-version", `Declares ${declaredId} ${ref.version}; the loaded definition is ${def.version}.`, ["ontology", "version"]));
+  const download = (id: string): Fix[] => (ctx.downloadable.has(id) ? [{ label: `Download ${id} from mif-spec.dev`, transform: "download-ontology", data: { id } }] : []);
+  if (ontologyId && ctx.corpus.has(ontologyId)) {
+    chain = rules.chain(ontologyId);
+    if (rules.cyclic(ontologyId)) out.push(warn("ontology-chain", `Ontology '${ontologyId}' extends itself, directly or through another ontology.`, ["ontology"]));
+    const missing = rules.missing(ontologyId);
+    if (missing.length) {
+      out.push(warn("ontology-chain", `Ontology '${ontologyId}' extends ${missing.map((m) => `'${m}'`).join(", ")}, not loaded here. What it does not declare is not reported, because the missing definition may declare it.`, ["ontology"], missing.flatMap(download)));
     }
   }
+
+  // --- the ontology it names (§4.3) ------------------------------------------------------
+  const fixesFor = (p: OntologyProblem): Fix[] => {
+    if (p.code === "ontology-not-found") return download(declaredId!);
+    if (p.code === "wrong-base-type") {
+      const base = rules.types(declaredId!).get((fm.entity as { entity_type: string }).entity_type)!.base;
+      return [{ label: `Set type to ${base}`, updates: { type: base } }];
+    }
+    if (p.code === "undeclared-namespace") {
+      const near = [...rules.namespaces(declaredId!).keys()].filter((n) => n.split("/").length === 2 && (!type || n.replace(/^_/, "").startsWith(type))).slice(0, 4);
+      return near.map((n) => ({ label: `Use ${n}`, updates: { namespace: n } }));
+    }
+    return [];
+  };
+  for (const p of rules.conceptProblems(fm, body)) out.push({ severity: problemSeverity(p.code, ctx.strict ?? false), code: p.code, message: p.message, path: p.path, fixes: fixesFor(p) });
 
   // --- namespace (§10) -------------------------------------------------------------------
   if (ns) {
@@ -133,19 +122,9 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
         out.push(info("namespace-shared", `'_shared/${agreement}' has no .mif/shared-agreements/${agreement}.yaml (§10.4).`, ["namespace"]));
       }
     }
-    // Only against an ontology the concept declares, and not for visibility
-    // scopes (_public/_shared/_local/_system), which are not taxonomy.
-    const visibility = (VISIBILITY_PREFIXES as readonly string[]).includes(root);
-    if (chain && ontologyId && declaredId && !visibility) {
-      const declared = visibleNamespaces(ontologyId, ctx.corpus);
-      const cover = coveringNamespace(ns, declared);
-      if (!cover && declared.size) {
-        const near = [...declared.keys()].filter((p) => p.split("/").length === 2 && (!type || p.replace(/^_/, "").startsWith(type))).slice(0, 4);
-        out.push(info("namespace-undeclared", `Namespace '${ns}' is not declared by ${ontologyId} or the ontologies it extends.`, ["namespace"],
-          near.map((p) => ({ label: `Use ${p}`, updates: { namespace: p } }))));
-      } else if (cover?.hint && type && cover.hint !== type) {
-        out.push(warn("namespace-type-hint", `${ontologyId} marks '${cover.path}' as ${cover.hint}, but this concept is ${type}.`, ["namespace"]));
-      }
+    if (declaredId && ctx.corpus.has(declaredId) && type) {
+      const held = namespaceHint(ns, rules.namespaces(declaredId));
+      if (held && held.hint !== type) out.push(warn("namespace-type-hint", `${declaredId} marks '${held.path}' as ${held.hint}, but this concept is ${type}.`, ["namespace"]));
     }
   }
 
@@ -154,40 +133,18 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
   const entityType = typeof entity?.entity_type === "string" ? entity.entity_type : undefined;
   // Entity types are checked only against an ontology the concept declares;
   // the default ontology drives namespace hints, not typing.
-  if (entityType && chain && declaredId) {
-    const types = visibleTypes(declaredId, ctx.corpus);
-    const def = types.get(entityType);
-    if (!def) {
-      out.push(warn("entity-type-unknown", `Entity type '${entityType}' is not defined by ${ontologyId} or the ontologies it extends.`, ["entity", "entity_type"]));
-    } else {
-      if (type && def.base !== type) {
-        out.push(warn("entity-type-base", `'${entityType}' is a ${def.base} type, but this concept is ${type}.`, ["type"], [{ label: `Set type to ${def.base}`, updates: { type: def.base } }]));
-      }
-      // mif-rh's check: the `entity` object against the type's schema.required.
-      const missing = (def.schema?.required ?? []).filter((f) => !(f in entity!));
-      if (missing.length) out.push(warn("entity-fields", `'${entityType}' requires ${missing.join(", ")} in \`entity\`.`, ["entity"]));
-      const composed = composeTraits(def, loadedTraits(chain, ctx.corpus));
-      for (const t of composed.unresolved) {
-        // Loading only the ontologies the vault uses can leave out the one that defines the trait: name it.
-        const holder = ctx.leftOut ? [...ctx.leftOut.keys()].sort().find((id) => Object.prototype.hasOwnProperty.call(ctx.leftOut!.get(id)!.traits, t)) : undefined;
-        if (holder) {
-          out.push(warn("trait-unresolved", `'${entityType}' uses trait '${t}', which no ontology loaded for this bundle defines. This bundle loads only the ontologies its vault uses (ontology scope "vault"), and the cached ontology '${holder}' that defines the trait is not one of them: copy it into .mif/ontologies, have an ontology the vault uses extend it, or set the scope to "all".`, ["entity", "entity_type"]));
-          continue;
-        }
-        const scoped = ctx.leftOut ? ' for this bundle (ontology scope "vault": only the ontologies the vault uses are loaded)' : "";
-        // While catalog ontologies remain undownloaded, the trait may be defined by one of them.
-        const undownloaded = ctx.leftOut ? [...ctx.downloadable].some((id) => !ctx.leftOut!.has(id)) : ctx.downloadable.size > 0;
-        out.push(undownloaded
-          ? info("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines${scoped}; it may be in one not downloaded yet (MIF: Download all ontologies from the spec catalog).`, ["entity", "entity_type"])
-          : warn("trait-unresolved", `'${entityType}' uses trait '${t}', which no loaded ontology defines${scoped}.`, ["entity", "entity_type"]));
-      }
-      for (const c of composed.cycles) out.push(warn("trait-cycle", `Trait cycle: ${c}.`, ["entity", "entity_type"]));
-      for (const c of composed.conflicts) {
-        out.push(warn("trait-conflict", `'${entityType}' gets '${c.field}' from ${c.definitions.map((d) => d.origin).join(" and ")} with different definitions; the ontology must override it in the entity schema (§10.8.6).`, ["entity", "entity_type"]));
-      }
-      const absent = composed.requires.filter((f) => !(f in fm));
-      if (absent.length) out.push(info("trait-requires", `Traits of '${entityType}' expect ${absent.join(", ")} on this concept.`, []));
+  const composed = entityType && declaredId ? rules.composed(declaredId, entityType) : undefined;
+  if (composed) {
+    // With an ontology of the chain missing, nobody can tell what it would define: `ontology-chain` says so.
+    for (const t of rules.missing(declaredId!).length ? [] : composed.unresolved) {
+      const holders = [...ctx.corpus.values(), ...(ctx.leftOut?.values() ?? [])].filter((d) => Object.prototype.hasOwnProperty.call(d.traits, t)).map((d) => `'${d.id}'`).sort();
+      const message = `'${entityType}' uses trait '${t}', which no ontology of the chain of '${declaredId}' defines`;
+      const undownloaded = [...ctx.downloadable].some((id) => !ctx.leftOut?.has(id));
+      if (holders.length) out.push(warn("trait-unresolved", `${message}. Defined by ${holders.join(", ")}: the chain has to extend an ontology to use its traits (§10.8.7).`, ["entity", "entity_type"]));
+      else if (undownloaded) out.push(info("trait-unresolved", `${message}; it may be in one not downloaded yet (MIF: Download all ontologies from the spec catalog).`, ["entity", "entity_type"]));
+      else out.push(warn("trait-unresolved", `${message}.`, ["entity", "entity_type"]));
     }
+    for (const c of composed.cycles) out.push(warn("trait-cycle", `Trait cycle: ${c}.`, ["entity", "entity_type"]));
   } else if (entityType && !declaredId) {
     out.push(info("entity-type-no-ontology", `Entity type '${entityType}' cannot be checked: the concept declares no ontology.`, ["entity"]));
   }

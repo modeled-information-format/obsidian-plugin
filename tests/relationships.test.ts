@@ -161,7 +161,7 @@ describe("registry", () => {
     const once = buildRegistry({ relationship_types: [{ name: "BreedsWith", namespace: "farm", inverse: "BredBy" }] });
     expect(once.types.get("farm:breeds-with")?.inverse).toBe("farm:bred-by");
     expect(incomingLabel("farm:breeds-with", once)).toBe("farm:bred-by");
-    expect(r.configPresent).toBe(true);
+    expect(r.typesDeclared).toBe(true);
   });
 });
 

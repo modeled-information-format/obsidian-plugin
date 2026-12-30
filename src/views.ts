@@ -346,6 +346,7 @@ export class ReportView extends ItemView {
       for (const issue of this.host.manager.bundleInfo(root)?.configIssues ?? []) {
         this.summaryEl.createEl("p", { cls: "mif-error-text", text: issue });
       }
+      for (const issue of this.host.manager.ontologyIssues(root)) this.summaryEl.createEl("p", { cls: `mif-${issue.severity}-text`, text: issue.text });
     }
     for (const root of this.host.manager.bundleRoots()) {
       // Each setting in force for the bundle, and whether its configuration file, this device, or the default gives it.

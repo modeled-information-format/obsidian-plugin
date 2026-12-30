@@ -6,7 +6,7 @@ import { FuzzySuggestModal, ItemView, Modal, Notice, Setting, TFile, type App, t
 
 import {
   scalarText,
-  loadedTraits,
+  chainTraits,
   composeTraits,
   entityReference,
   CORE_ENTITY_TYPES,
@@ -115,7 +115,7 @@ export class OntologyView extends ItemView {
       } else {
         el.createEl("p", { text: `${entityType} — ${def.base}, from ${def.ontology}` });
         if (def.description) el.createEl("p", { cls: "mif-muted", text: def.description });
-        const composed = composeTraits(def, loadedTraits(report.chain, info.corpus));
+        const composed = composeTraits(def, chainTraits(report.chain));
         if (composed.fields.size) {
           const table = el.createEl("table", { cls: "mif-fields" });
           const head = table.createEl("tr");

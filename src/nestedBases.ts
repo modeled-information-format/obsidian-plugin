@@ -6,7 +6,7 @@
 import { Modal, Notice, TFile, normalizePath, type App } from "obsidian";
 
 import {
-  composeTraits, conceptsBase, describeConditions, distinctValues, loadedTraits, matchConditions, nestedFields, OPERATOR_LABELS, operatorsFor, resolveChain,
+  chainTraits, composeTraits, conceptsBase, describeConditions, distinctValues, matchConditions, nestedFields, OPERATOR_LABELS, operatorsFor, resolveChain,
   searchBase, TOP_FIELDS, type BaseScope, type Condition, type EntityAttributes, type NestedField, type Operator,
 } from "./engine";
 import type { MifManager } from "./manager";
@@ -30,7 +30,7 @@ function entityAttributes(manager: MifManager): EntityAttributes[] {
       for (const type of def.entityTypes) {
         const fields = { ...(type.schema?.properties ?? {}) };
         try {
-          for (const [name, field] of composeTraits({ ...type, ontology: def.id }, loadedTraits(resolveChain(def.id, corpus), corpus)).fields) fields[name] ??= field.schema;
+          for (const [name, field] of composeTraits({ ...type, ontology: def.id }, chainTraits(resolveChain(def.id, corpus))).fields) fields[name] ??= field.schema;
         } catch {
           // An ontology whose chain does not resolve still gives its types' own attributes.
         }

@@ -3,14 +3,15 @@
 //
 // Ported behaviour and its references (pinned by goldens in tests/golden):
 //   resolveChain        mif-rs mif_ontology::resolve_chain (ontology-chains.json)
-//   flattenNamespaces,  ontologies repo scripts/validate-namespaces.py
-//   checkNamespaces     (_flatten_namespaces, ancestor_namespaces, check_corpus)
+//   flattenNamespaces   ontologies repo scripts/validate-namespaces.py
 //   visibleTypes,       MIF scripts/validate-ontologies.py
 //   checkSubtypeOf      (visible_types, check_subtype_of)
-// composeTraits implements §10.8.6, which no reference tool implements yet.
+// What an extends chain makes of several definitions of one name (§10.8.7) is
+// in ./ontology-rules, and follows MIF scripts/_ontology_check.py.
 
 import { scalarText } from "./convert";
 import { loadYaml } from "./yaml11";
+import { schemaProblem } from "./attribute-schema";
 import { ONTOLOGY_SCHEMA_ID, validateAgainst } from "./validate";
 
 export interface NamespaceInfo {
@@ -62,6 +63,8 @@ export interface RelationshipDecl {
 }
 
 export interface OntologyDef {
+  /** What is wrong with its file. */
+  problems?: string[];
   id: string;
   version: string;
   description?: string;
@@ -71,6 +74,8 @@ export interface OntologyDef {
   traits: Record<string, TraitDef>;
   /** Relationship types by name, as written; absent on definitions built by hand. */
   relationships?: Record<string, RelationshipDecl>;
+  /** The same as written: what an ontology states matters in an `extends` chain, and a default is no statement (§10.8.7). */
+  statedRelationships?: Record<string, Record<string, unknown>>;
   discovery: { enabled: boolean; threshold: number; patterns: DiscoveryPattern[] };
   /** Where it was loaded from, for messages. */
   source: string;
@@ -141,6 +146,22 @@ function discovery(raw: unknown): OntologyDef["discovery"] {
   };
 }
 
+/** _ontology_check._content_errors: what makes a definition unusable for a check although its form is right. */
+function contentErrors(data: Record<string, unknown>): string[] {
+  const types = entityTypes(data.entity_types);
+  const names = types.map((t) => t.name);
+  const errors = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))].sort().map((n) => `the entity type '${n}' is there twice`);
+  const schemas: Array<[string, unknown]> = types.map((t) => [`entity_types.${t.name}`, t.schema ?? {}]);
+  for (const [name, t] of Object.entries(isObj(data.traits) ? data.traits : {})) {
+    for (const [field, schema] of Object.entries(isObj(t) && isObj(t.fields) ? t.fields : {})) schemas.push([`traits.${name}.${field}`, schema]);
+  }
+  for (const [place, schema] of schemas) {
+    const problem = schemaProblem(schema);
+    if (problem) errors.push(`${place} is not a valid JSON Schema: ${problem}`);
+  }
+  return errors;
+}
+
 /** Parse and schema-check an ontology definition (YAML). */
 export function parseOntology(text: string, source: string): { def?: OntologyDef; errors: string[] } {
   let data: unknown;
@@ -154,9 +175,12 @@ export function parseOntology(text: string, source: string): { def?: OntologyDef
     return { errors: errors.length ? errors : [`${source}: missing ontology.id`] };
   }
   const o = data.ontology;
+  // Only for a file whose form is right: the rest would repeat what is wrong with it.
+  if (!errors.length) errors.push(...contentErrors(data).map((e) => `${source}: ${e}`));
   return {
     errors,
     def: {
+      ...(errors.length ? { problems: errors } : {}),
       id: o.id as string,
       version: scalarText(o.version ?? ""),
       description: typeof o.description === "string" ? o.description : undefined,
@@ -165,6 +189,7 @@ export function parseOntology(text: string, source: string): { def?: OntologyDef
       entityTypes: entityTypes(data.entity_types),
       traits: isObj(data.traits) ? (data.traits as Record<string, TraitDef>) : {},
       relationships: relationshipDecls(data.relationships),
+      statedRelationships: isObj(data.relationships) ? Object.fromEntries(Object.entries(data.relationships).map(([name, v]) => [name, isObj(v) ? v : {}])) : {},
       discovery: discovery(data.discovery),
       source,
     },
@@ -218,51 +243,6 @@ export function flattenNamespaces(tree: unknown, prefix = ""): Map<string, Names
     if (isObj(entry.children)) for (const [k, v] of flattenNamespaces(entry.children, path)) flat.set(k, v);
   }
   return flat;
-}
-
-/** validate-namespaces.ancestor_namespaces (excludes the ontology's own tree). */
-export function ancestorNamespaces(id: string, corpus: Corpus, seen = new Set<string>()): Map<string, NamespaceInfo> {
-  const merged = new Map<string, NamespaceInfo>();
-  const def = corpus.get(id);
-  if (!def || seen.has(id)) return merged;
-  seen.add(id);
-  for (const parent of def.extends) {
-    const p = corpus.get(parent);
-    if (!p) continue;
-    for (const [k, v] of ancestorNamespaces(parent, corpus, seen)) merged.set(k, v);
-    for (const [k, v] of flattenNamespaces(p.namespaceTree)) merged.set(k, v);
-  }
-  return merged;
-}
-
-/** Every namespace visible from an ontology: ancestors', then its own (own wins). */
-export function visibleNamespaces(id: string, corpus: Corpus): Map<string, NamespaceInfo> {
-  const merged = ancestorNamespaces(id, corpus);
-  const def = corpus.get(id);
-  if (def) for (const [k, v] of flattenNamespaces(def.namespaceTree)) merged.set(k, v);
-  return merged;
-}
-
-/** validate-namespaces.check_corpus, keyed by ontology id. */
-export function checkNamespaces(corpus: Corpus): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const [id, def] of corpus) {
-    const errors: string[] = [];
-    const ancestors = ancestorNamespaces(id, corpus);
-    const own = flattenNamespaces(def.namespaceTree);
-    for (const [path, info] of own) {
-      const anc = ancestors.get(path);
-      if (anc && (anc.type_hint ?? null) !== (info.type_hint ?? null)) {
-        errors.push(`namespace '${path}': type_hint '${info.type_hint}' here conflicts with type_hint '${anc.type_hint}' declared by an ontology this one extends`);
-      }
-      const r = info.replaces;
-      if (typeof r === "string" && r && !ancestors.has(r) && !own.has(r)) {
-        errors.push(`namespace '${path}': replaces '${r}', which is not declared by this ontology or any it extends`);
-      }
-    }
-    if (errors.length) out.set(id, errors);
-  }
-  return out;
 }
 
 // --- entity types ---------------------------------------------------------------------
@@ -342,6 +322,7 @@ export interface TraitConflict {
 
 export interface ComposedType {
   type: EntityTypeDef & { ontology: string };
+  /** The first definition of a field in conflict, for showing it; `conflicts` says that it does not hold. */
   fields: Map<string, ResolvedField>;
   /** MIF document fields the traits require (union over the trait closure). */
   requires: string[];
@@ -351,35 +332,37 @@ export interface ComposedType {
   cycles: string[];
 }
 
-/** Traits visible along a chain; a nearer (later) ontology's definition shadows an earlier one. */
+/** The traits of a chain; a trait read later replaces an earlier one of the same name, as a whole (§10.8.7). */
 export function chainTraits(chain: OntologyDef[]): Map<string, TraitDef & { ontology: string }> {
   const traits = new Map<string, TraitDef & { ontology: string }>();
   for (const def of chain) for (const [name, t] of Object.entries(def.traits)) if (isObj(t)) traits.set(name, { ...t, ontology: def.id });
   return traits;
 }
 
-/**
- * Traits an entity type can draw on: those of every loaded ontology, with the
- * declared chain's own definitions taking precedence. MIF does not say that a
- * trait must come through the declared ontology's `extends` chain (§10.8.3
- * names traits; §10.8.5 loads ontologies from several sources), so a trait
- * defined by any loaded ontology, such as shared-traits, counts as resolved.
- */
-export function loadedTraits(chain: OntologyDef[], corpus: Corpus): Map<string, TraitDef & { ontology: string }> {
-  const traits = new Map<string, TraitDef & { ontology: string }>();
-  for (const id of [...corpus.keys()].sort()) {
-    const def = corpus.get(id)!;
-    for (const [name, t] of Object.entries(def.traits)) if (isObj(t) && !traits.has(name)) traits.set(name, { ...t, ontology: def.id });
-  }
-  for (const [name, t] of chainTraits(chain)) traits.set(name, t);
-  return traits;
+/** Whether two values are equal as in JSON Schema: the order of keys has no meaning, and 1 is neither `true` nor "1". */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b) || a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  if (!isObj(a) || !isObj(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** A field's definitions, by the trait that states each, with the traits whose definition it overrides. */
+type FieldDefinitions = Map<string, { schema: PropertySchema; overrides: Set<string> }>;
+
+function mergeDefinitions(into: Map<string, FieldDefinitions>, more: Map<string, FieldDefinitions>): void {
+  for (const [field, definitions] of more) {
+    const held = into.get(field) ?? new Map<string, { schema: PropertySchema; overrides: Set<string> }>();
+    into.set(field, held);
+    for (const [trait, d] of definitions) held.set(trait, { schema: d.schema, overrides: new Set([...d.overrides, ...(held.get(trait)?.overrides ?? [])]) });
+  }
+}
 
 /**
  * Compose an entity type's fields from its traits per §10.8.6:
- *   - a trait's own field overrides the same field inherited via `extends`;
+ *   - a trait's own field overrides the same field inherited via `extends`,
+ *     also where another path reaches the overridden definition;
  *   - a field reached through a shared ancestor (diamond) is not a conflict;
  *   - the same field from independent traits is a conflict, unless the
  *     definitions are identical or the entity's schema defines the field;
@@ -387,56 +370,49 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  */
 export function composeTraits(type: EntityTypeDef & { ontology: string }, traits: Map<string, TraitDef & { ontology: string }>): ComposedType {
   const unresolved = new Set<string>();
-  const cycles: string[] = [];
-  const memo = new Map<string, { fields: Map<string, ResolvedField>; requires: Set<string> }>();
+  const cycles = new Set<string>();
+  const requires = new Set<string>();
 
-  const resolveTrait = (name: string, stack: string[]): { fields: Map<string, ResolvedField>; requires: Set<string> } => {
-    const cached = memo.get(name);
-    if (cached) return cached;
-    const empty = { fields: new Map<string, ResolvedField>(), requires: new Set<string>() };
+  const fieldsOf = (name: string, stack: string[]): Map<string, FieldDefinitions> => {
+    const out = new Map<string, FieldDefinitions>();
     if (stack.includes(name)) {
-      cycles.push([...stack.slice(stack.indexOf(name)), name].join(" -> "));
-      return empty;
+      cycles.add([...stack.slice(stack.indexOf(name)), name].join(" -> "));
+      return out;
     }
     const t = traits.get(name);
     if (!t) {
       unresolved.add(name);
-      return empty;
+      return out;
     }
-    const fields = new Map<string, ResolvedField>();
-    const requires = new Set<string>(strings(t.requires));
-    for (const parent of strings(t.extends)) {
-      const p = resolveTrait(parent, [...stack, name]);
-      for (const [k, v] of p.fields) if (!fields.has(k)) fields.set(k, v);
-      for (const r of p.requires) requires.add(r);
+    for (const r of strings(t.requires)) requires.add(r);
+    for (const parent of strings(t.extends)) mergeDefinitions(out, fieldsOf(parent, [...stack, name]));
+    for (const [field, schema] of Object.entries(isObj(t.fields) ? t.fields : {})) {
+      const below = out.get(field) ?? new Map<string, { schema: PropertySchema; overrides: Set<string> }>();
+      const overrides = new Set([...below].flatMap(([trait, d]) => [trait, ...d.overrides]));
+      out.set(field, new Map([[name, { schema, overrides }]]));
     }
-    for (const [k, schema] of Object.entries(isObj(t.fields) ? t.fields : {})) fields.set(k, { schema, origin: name });
-    const result = { fields, requires };
-    memo.set(name, result);
-    return result;
+    return out;
   };
 
+  const found = new Map<string, FieldDefinitions>();
+  for (const name of strings(type.traits)) mergeDefinitions(found, fieldsOf(name, []));
+  const own = isObj(type.schema?.properties) ? type.schema.properties : {};
   const fields = new Map<string, ResolvedField>();
-  const candidates = new Map<string, ResolvedField[]>();
-  const requires = new Set<string>();
-  for (const name of strings(type.traits)) {
-    const r = resolveTrait(name, []);
-    for (const req of r.requires) requires.add(req);
-    for (const [k, v] of r.fields) candidates.set(k, [...(candidates.get(k) ?? []), v]);
-  }
-  const entityProps = isObj(type.schema?.properties) ? type.schema.properties : {};
   const conflicts: TraitConflict[] = [];
-  for (const [field, defs] of candidates) {
-    if (field in entityProps) continue; // entity wins (below)
-    const distinct = defs.filter((d, i) => defs.findIndex((e) => e.origin === d.origin) === i);
-    const differing = distinct.filter((d) => !same(d.schema, distinct[0]!.schema));
-    if (distinct.length > 1 && differing.length > 0) {
-      conflicts.push({ field, definitions: distinct.map((d) => ({ origin: d.origin, schema: d.schema })) });
+  for (const [field, definitions] of found) {
+    if (Object.prototype.hasOwnProperty.call(own, field)) continue; // the entity type wins (below)
+    const overridden = new Set([...definitions.values()].flatMap((d) => [...d.overrides]));
+    const left = [...definitions].filter(([trait]) => !overridden.has(trait)).map(([origin, d]) => ({ origin, schema: d.schema }));
+    const first = left[0];
+    // Nothing is left only where traits extend each other, which `cycles` says: any value is allowed.
+    if (!first) fields.set(field, { schema: {}, origin: [...definitions.keys()][0]! });
+    else {
+      fields.set(field, first);
+      if (left.some((d) => !sameValue(d.schema, first.schema))) conflicts.push({ field, definitions: left });
     }
-    fields.set(field, distinct[0]!);
   }
-  for (const [field, schema] of Object.entries(entityProps)) fields.set(field, { schema, origin: "entity" });
-  return { type, fields, requires: [...requires], conflicts, unresolved: [...unresolved], cycles };
+  for (const [field, schema] of Object.entries(own)) fields.set(field, { schema, origin: "entity" });
+  return { type, fields, requires: [...requires], conflicts, unresolved: [...unresolved], cycles: [...cycles] };
 }
 
 // --- discovery ----------------------------------------------------------------------------
@@ -448,7 +424,12 @@ export interface DiscoveryHit {
   context?: string;
   /** The matched text, or the path for file patterns. */
   match: string;
+  /** How sure the match is, from 0 to 1. */
+  confidence: number;
 }
+
+/** A pattern matches or it does not, and nothing in between is measured: a match is certain. */
+const PATTERN_CONFIDENCE = 1;
 
 /** Glob → RegExp (`**` any depth, `*` within a segment, `?` one character). */
 export function globToRegExp(glob: string): RegExp {
@@ -479,25 +460,51 @@ function regex(pattern: string): RegExp | null {
   return compiled.get(pattern)!;
 }
 
-/** Discovery hits for a note's text and path across a chain. */
+/**
+ * Discovery hits for a note's text and path (§10.8.4, §10.8.7). `chain` ends
+ * with the ontology the note uses. Its own `enabled` and
+ * `confidence_threshold` hold for the patterns of the whole chain, and those
+ * of an ontology it extends do not count. A pattern with the text of an
+ * inherited one, for the same purpose, replaces it. Of two unrelated
+ * ontologies with the same pattern, both give their suggestion: the
+ * specification does not choose.
+ */
 export function discover(chain: OntologyDef[], text: string, path: string, opts: { filePatterns?: boolean } = {}): DiscoveryHit[] {
+  const used = chain[chain.length - 1];
+  if (!used?.discovery.enabled) return [];
+  const byId = new Map(chain.map((d) => [d.id, d]));
+  const extended = (def: OntologyDef, seen = new Set<string>()): Set<string> => {
+    for (const parent of def.extends) {
+      if (seen.has(parent)) continue;
+      seen.add(parent);
+      const p = byId.get(parent);
+      if (p) extended(p, seen);
+    }
+    return seen;
+  };
+  const above = new Map(chain.map((d) => [d.id, extended(d)]));
+  const contentKey = (p: DiscoveryPattern) => (p.content ? `content ${p.content}` : undefined);
+  const fileKey = (p: DiscoveryPattern) => (p.file ? `file ${p.file.kind} ${p.file.pattern}` : undefined);
+  const holders = new Map<string, string[]>();
+  for (const def of chain) for (const p of def.discovery.patterns) for (const k of [contentKey(p), fileKey(p)]) if (k) holders.set(k, [...(holders.get(k) ?? []), def.id]);
+  const replaced = (key: string, id: string) => holders.get(key)!.some((by) => by !== id && above.get(by)!.has(id));
+
   const hits: DiscoveryHit[] = [];
   for (const def of chain) {
     for (const p of def.discovery.patterns) {
       let match: string | undefined;
       if (p.content) {
-        const re = regex(p.content);
-        match = re?.exec(text)?.[0];
-      } else if (p.file && opts.filePatterns) {
+        if (!replaced(contentKey(p)!, def.id)) match = regex(p.content)?.exec(text)?.[0];
+      } else if (p.file && opts.filePatterns && !replaced(fileKey(p)!, def.id)) {
         // Off by default: file patterns target source files being edited, and
         // mif-rh (the only reference) ignores them.
         const re = p.file.kind === "glob" ? globToRegExp(p.file.pattern) : regex(p.file.pattern);
         match = re?.test(path) ? path : undefined;
       }
-      if (match !== undefined) hits.push({ ontology: def.id, entity: p.entity, namespaces: p.namespaces, context: p.context, match });
+      if (match !== undefined) hits.push({ ontology: def.id, entity: p.entity, namespaces: p.namespaces, context: p.context, match, confidence: PATTERN_CONFIDENCE });
     }
   }
-  return hits;
+  return hits.filter((h) => h.confidence >= used.discovery.threshold);
 }
 
 // --- which ontologies a bundle loads -----------------------------------------------------

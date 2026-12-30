@@ -1,23 +1,21 @@
 // Ontology engine against the reference implementations: mif-rs for
 // `extends` chains (tests/golden/ontology-chains.json, from
 // scripts/gen_rust_goldens.mjs) and the Python validators for namespaces,
-// visible types, and subtype_of (tests/golden/ontologies.json). Trait
-// composition has no reference implementation; its tests are the §10.8.6
-// examples.
+// visible types, and subtype_of (tests/golden/ontologies.json). The tests of
+// trait composition are the §10.8.6 examples; MIF's shared cases, in
+// ontology-check.test.ts, cover it with the rest of the extends chain.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  checkNamespaces,
   checkSubtypeOf,
   chainTraits,
   composeTraits,
   discover,
   flattenNamespaces,
   globToRegExp,
-  loadedTraits,
   parseOntology,
   resolveChain,
   visibleTypes,
@@ -76,17 +74,6 @@ describe("namespaces match ontologies/scripts/validate-namespaces.py", () => {
       expect(Object.fromEntries(flattenNamespaces(corpus.get(id)!.namespaceTree))).toEqual(expected);
     });
   }
-  it("check_corpus finds the same problems (none upstream)", () => {
-    expect(Object.fromEntries(checkNamespaces(corpus))).toEqual(py.namespaceChecks);
-  });
-  it("reports a type_hint conflict and a dangling replaces", () => {
-    const base = "ontology:\n  id: base\n  version: '1.0.0'\nnamespaces:\n  _semantic:\n    type_hint: semantic\n";
-    const child = "ontology:\n  id: child\n  version: '1.0.0'\n  extends: [base]\nnamespaces:\n  _semantic:\n    type_hint: episodic\n  x:\n    replaces: nowhere\n";
-    const errs = checkNamespaces(corpusOf([base, child])).get("child")!;
-    expect(errs).toHaveLength(2);
-    expect(errs[0]).toContain("conflicts with type_hint 'semantic'");
-    expect(errs[1]).toContain("replaces 'nowhere'");
-  });
 });
 
 describe("entity types match MIF scripts/validate-ontologies.py", () => {
@@ -176,13 +163,9 @@ entity_types:
     expect(compose("looping").cycles).toEqual(["loop_a -> loop_b -> loop_a"]);
   });
 
-  it("finds mif-docs traits outside its extends chain, in shared-traits", () => {
+  it("uses the traits of the chain only", () => {
     const type = visibleTypes("mif-docs", corpus).get("decision-record")!;
-    const chainOnly = composeTraits(type, chainTraits(resolveChain("mif-docs", corpus)));
-    expect(chainOnly.unresolved.sort()).toEqual(["documented", "versioned"]);
-    const loaded = composeTraits(type, loadedTraits(resolveChain("mif-docs", corpus), corpus));
-    expect(loaded.unresolved).toEqual([]);
-    expect(loaded.fields.has("documentation_url")).toBe(true);
+    expect(composeTraits(type, chainTraits(resolveChain("mif-docs", corpus))).unresolved.sort()).toEqual(["documented", "versioned"]);
   });
 });
 
@@ -205,6 +188,64 @@ describe("discovery", () => {
     const path = "_fixtures/memories/agriculture/soil-profile-example.md";
     expect(discover(chain, "", path).length).toBe(0);
     expect(discover(chain, "", path, { filePatterns: true }).length).toBeGreaterThanOrEqual(0);
+  });
+
+  describe("across an extends chain (§10.8.7)", () => {
+    const ontology = (id: string, over: { extends?: string[]; enabled?: boolean; threshold?: number; patterns?: string[] }) =>
+      [
+        "ontology:", `  id: ${id}`, "  version: '1.0.0'", ...(over.extends ? [`  extends: [${over.extends.join(", ")}]`] : []), "discovery:",
+        ...(over.enabled === undefined ? [] : [`  enabled: ${over.enabled}`]), ...(over.threshold === undefined ? [] : [`  confidence_threshold: ${over.threshold}`]),
+        "  patterns:", ...(over.patterns ?? []).map((p) => `    - { ${p} }`), "",
+      ].join("\n");
+    const harbor = 'content_pattern: "harbor", suggest_entity';
+    const entities = (texts: string[], opts?: { filePatterns?: boolean }) => {
+      const local = corpusOf(texts);
+      return discover(resolveChain("used", local), "The harbor and the buoy", "boats/x.md", opts).map((h) => `${h.ontology} ${h.entity}`);
+    };
+
+    it("needs `enabled` of the ontology in use, which is false when left out, and not of one it extends", () => {
+      const base = ontology("base", { enabled: true, patterns: [`${harbor}: port`] });
+      expect(entities([base, ontology("used", { extends: ["base"], enabled: true })])).toEqual(["base port"]);
+      expect(entities([base, ontology("used", { extends: ["base"], enabled: false })])).toEqual([]);
+      expect(entities([base, ontology("used", { extends: ["base"] })])).toEqual([]);
+      expect(entities([ontology("base", { enabled: false, patterns: [`${harbor}: port`] }), ontology("used", { extends: ["base"], enabled: true })])).toEqual(["base port"]);
+    });
+
+    it("counts a match as certain, so that no threshold up to 1 leaves it out", () => {
+      const local = corpusOf([ontology("used", { enabled: true, threshold: 1, patterns: [`${harbor}: port`] })]);
+      expect(discover(resolveChain("used", local), "harbor", "x.md")).toMatchObject([{ entity: "port", confidence: 1 }]);
+    });
+
+    it("compares the confidence with the threshold of the ontology in use, for the inherited patterns too", () => {
+      const base = ontology("base", { enabled: true, threshold: 0.1, patterns: [`${harbor}: port`] });
+      const local = corpusOf([base, ontology("used", { extends: ["base"], enabled: true })]);
+      const above = (threshold: number) => {
+        const used = local.get("used")!;
+        const chain = [local.get("base")!, { ...used, discovery: { ...used.discovery, threshold } }];
+        return discover(chain, "harbor", "x.md").length;
+      };
+      // The schema allows no threshold above 1; one shows whose value is used.
+      expect([above(1), above(1.1)]).toEqual([1, 0]);
+    });
+
+    it("takes the nearest of two patterns with the same text, with all that it suggests, and adds the others", () => {
+      const base = ontology("base", { patterns: [`${harbor}: port, suggest_namespace: _semantic/ports`, 'content_pattern: "buoy", suggest_entity: mark'] });
+      const middle = ontology("middle", { extends: ["base"], patterns: [`${harbor}: haven`] });
+      expect(entities([base, middle, ontology("used", { extends: ["middle"], enabled: true })])).toEqual(["base mark", "middle haven"]);
+      expect(entities([base, middle, ontology("used", { extends: ["base", "middle"], enabled: true, patterns: [`${harbor}: basin`] })])).toEqual(["base mark", "used basin"]);
+    });
+
+    it("gives the suggestions of both where two unrelated ontologies have the pattern", () => {
+      const a = ontology("a", { patterns: [`${harbor}: port`] });
+      const b = ontology("b", { patterns: [`${harbor}: haven`] });
+      expect(entities([a, b, ontology("used", { extends: ["a", "b"], enabled: true })])).toEqual(["a port", "b haven"]);
+    });
+
+    it("does not let a pattern for paths replace one for content", () => {
+      const base = ontology("base", { patterns: [`${harbor}: port`] });
+      const used = ontology("used", { extends: ["base"], enabled: true, patterns: ['file_pattern: "harbor", suggest_entity: chart'] });
+      expect(entities([base, used], { filePatterns: true })).toEqual(["base port"]);
+    });
   });
 
   it("translates globs", () => {

@@ -303,6 +303,20 @@ export class MifSettingTab extends PluginSettingTab {
           },
         },
         {
+          name: "Linked folders outside the vault",
+          desc: "Desktop only. One absolute path per line. A bundle's .mif/config.yaml can name a linked bundle anywhere on this computer; the plugin reads one outside the vault only if it is in a folder that you list here. Linked bundles inside the vault need no entry.",
+          render: (setting) => {
+            setting.addTextArea((t) => {
+              t.setValue(s.linkedFolders.join("\n")).onChange(async (value) => {
+                s.linkedFolders = value.split("\n").map((p) => p.trim()).filter(Boolean);
+                await this.plugin.saveSettings();
+              });
+              t.inputEl.rows = 2;
+              t.inputEl.addEventListener("blur", () => void this.plugin.manager.reloadBundleFiles());
+            });
+          },
+        },
+        {
           name: "Check figures and dates against linked concepts",
           desc: "Report, as information, a line that links a concept and states a figure or date that concept does not state. Off by default: where links are cross-references and not sources, most of what it reports is not a fault. An MCP client can run the same check on request either way.",
           render: (setting) => {

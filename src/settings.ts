@@ -38,6 +38,8 @@ export interface MifSettings {
   reportIgnoreExpired: boolean;
   /** Report, as info diagnostics, lines that state a figure or date the concept they link does not state. */
   claimDiagnostics: boolean;
+  /** Absolute paths of the folders outside the vault that linked bundles may be read from. */
+  linkedFolders: string[];
   /** Vault folder for JSON-LD exports: <folder>/<bundle>/<path>.jsonld (spec §3.2: dist/jsonld). */
   exportFolder: string;
   /** Desktop only: absolute path to mif-rs's `mif-cli`; empty turns the bridge off. */
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: MifSettings = {
   explorerBadges: true,
   reportIgnoreExpired: false,
   claimDiagnostics: false,
+  linkedFolders: [],
   exportFolder: "dist/jsonld",
   mifCliPath: "",
   backgroundIngest: false,
@@ -162,6 +165,7 @@ export function loadSettings(data: unknown): MifSettings {
   settings.ontologyNoteFolders = Array.isArray(settings.ontologyNoteFolders) ? settings.ontologyNoteFolders.filter((p) => typeof p === "string").map(clean).filter(Boolean) : [];
   settings.pinnedActions = Array.isArray(settings.pinnedActions) ? [...new Set(settings.pinnedActions.filter((p) => typeof p === "string"))] : [];
   if (!["fields", "hide", "off"].includes(settings.nestedProperties)) settings.nestedProperties = DEFAULT_SETTINGS.nestedProperties;
+  settings.linkedFolders = Array.isArray(settings.linkedFolders) ? settings.linkedFolders.filter((p) => typeof p === "string" && p.trim()).map((p) => p.trim()) : [];
   settings.basesFolder = typeof settings.basesFolder === "string" ? clean(settings.basesFolder) : DEFAULT_SETTINGS.basesFolder;
   if (!ONTOLOGY_SCOPES.includes(settings.ontologyScope)) settings.ontologyScope = DEFAULT_SETTINGS.ontologyScope;
   settings.embeddingModel = typeof settings.embeddingModel === "string" ? settings.embeddingModel.trim() : DEFAULT_SETTINGS.embeddingModel;

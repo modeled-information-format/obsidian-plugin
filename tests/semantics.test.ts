@@ -30,31 +30,31 @@ const run = (fm: Record<string, unknown>, c = ctx(), body = "") => {
 
 describe("MIF example memories", () => {
   it("accept _semantic/land against an ontology that declares semantic/land", () => {
-    expect(codes("agriculture/soil-profile-example.md")).toEqual(["ontology-version"]);
+    expect(codes("agriculture/soil-profile-example.md")).toEqual(["version-mismatch"]);
   });
   it("report a pinned ontology version that differs from the loaded definition", () => {
     const loaded = corpus.get("regenerative-agriculture")!.version;
     const r = run({ ontology: { id: "regenerative-agriculture", version: "9.9.9" } });
     expect(loaded).not.toBe("9.9.9");
-    expect(r.diagnostics.filter((d) => d.code === "ontology-version").map((d) => d.message)).toEqual([`Declares regenerative-agriculture 9.9.9; the loaded definition is ${loaded}.`]);
+    expect(r.diagnostics.filter((d) => d.code === "version-mismatch").map((d) => d.message)).toEqual([`Names version 9.9.9 of 'regenerative-agriculture'; the loaded definition is ${loaded}.`]);
   });
   it("report no version mismatch for the loaded version, for latest, or for no version", () => {
     const loaded = corpus.get("regenerative-agriculture")!.version;
     for (const ontology of [{ id: "regenerative-agriculture", version: loaded }, { id: "regenerative-agriculture", version: "latest" }, { id: "regenerative-agriculture" }]) {
-      expect(run({ ontology }).diagnostics.map((d) => d.code)).not.toContain("ontology-version");
+      expect(run({ ontology }).diagnostics.map((d) => d.code)).not.toContain("version-mismatch");
     }
   });
   it("treat only the exact word latest as following the definition", () => {
-    expect(run({ ontology: { id: "regenerative-agriculture", version: "Latest" } }).diagnostics.map((d) => d.code)).toContain("ontology-version");
+    expect(run({ ontology: { id: "regenerative-agriculture", version: "Latest" } }).diagnostics.map((d) => d.code)).toContain("version-mismatch");
   });
   it("give a new concept a reference that follows a loaded definition, and no version for one that is not loaded", () => {
     expect(newOntologyReference("regenerative-agriculture", true)).toEqual({ id: "regenerative-agriculture", version: "latest" });
     expect(newOntologyReference("nowhere", false)).toEqual({ id: "nowhere" });
     const r = run({ ontology: newOntologyReference("regenerative-agriculture", true) });
-    expect(r.diagnostics.map((d) => d.code)).not.toContain("ontology-version");
+    expect(r.diagnostics.map((d) => d.code)).not.toContain("version-mismatch");
   });
   it("flag the publishing ontology that exists nowhere", () => {
-    expect(codes("publishing/state-adoption-example.md")).toEqual(["ontology-unknown"]);
+    expect(codes("publishing/state-adoption-example.md")).toEqual(["ontology-not-found"]);
   });
   it("offer a download when the catalog has the ontology", () => {
     const { frontmatter, body } = memory("publishing/state-adoption-example.md");
@@ -91,7 +91,7 @@ describe("namespace checks", () => {
   });
   it("flag a namespace the declared ontology does not cover, and a type_hint mismatch", () => {
     const a = run({ namespace: "nowhere/at-all", ontology: { id: "mif-base" } }).diagnostics.map((d) => d.code);
-    expect(a).toContain("namespace-undeclared");
+    expect(a).toContain("undeclared-namespace");
     const b = run({ type: "episodic", namespace: "_semantic/decisions", ontology: { id: "mif-base" } }).diagnostics.map((d) => d.code);
     expect(b).toEqual(expect.arrayContaining(["namespace-type", "namespace-type-hint"]));
   });
@@ -101,8 +101,10 @@ describe("entity type checks", () => {
   const adr = { ontology: { id: "mif-docs" }, entity: { name: "ADR-1", entity_type: "decision-record" } };
   const unresolved = (c: SemanticContext) => run(adr, c).diagnostics.filter((d) => d.code === "trait-unresolved");
   const withoutSharedTraits = new Map([...corpus].filter(([id]) => id === "mif-base" || id === "mif-docs"));
-  it("resolve a mif-docs record's traits from any loaded ontology (shared-traits)", () => {
-    expect(unresolved(ctx())).toEqual([]);
+  it("say which loaded ontology outside the chain defines a trait", () => {
+    const d = unresolved(ctx());
+    expect(d.map((x) => x.severity)).toEqual(["warning", "warning"]);
+    expect(d[0]!.message).toMatch(/^'decision-record' uses trait 'versioned', which no ontology of the chain of 'mif-docs' defines\. Defined by .*'shared-traits'.*: the chain has to extend an ontology to use its traits \(§10\.8\.7\)\.$/);
   });
   it("note traits no loaded ontology defines as info while catalog ontologies remain to download", () => {
     const d = unresolved(ctx({ corpus: withoutSharedTraits, downloadable: new Set(["shared-traits"]) }));
@@ -114,7 +116,7 @@ describe("entity type checks", () => {
     expect(unresolved(ctx({ corpus: withoutSharedTraits })).map((x) => x.severity)).toEqual(["warning", "warning"]);
   });
   it("report an unknown entity type and a base mismatch", () => {
-    expect(run({ ontology: { id: "mif-base" }, entity: { name: "x", entity_type: "nope" } }).diagnostics.map((d) => d.code)).toContain("entity-type-unknown");
+    expect(run({ ontology: { id: "mif-base" }, entity: { name: "x", entity_type: "nope" } }).diagnostics.map((d) => d.code)).toContain("unknown-type");
   });
 });
 
@@ -149,8 +151,8 @@ describe("entities", () => {
 
 describe("suggestions shown in the Ontology panel", () => {
   const hits = [
-    { ontology: "o", namespaces: ["semantic/land"], entity: "soil-profile", match: "Soil" },
-    { ontology: "o", namespaces: ["_semantic/farm"], entity: "land-parcel", match: "Field" },
+    { ontology: "o", namespaces: ["semantic/land"], entity: "soil-profile", match: "Soil", confidence: 1 },
+    { ontology: "o", namespaces: ["_semantic/farm"], entity: "land-parcel", match: "Field", confidence: 1 },
   ];
   it("lists everything for a concept missing namespace or type", () => {
     expect(usefulSuggestions(hits, undefined, undefined)).toMatchObject({ collapsed: false, hits: { length: 2 } });
@@ -158,6 +160,6 @@ describe("suggestions shown in the Ontology panel", () => {
   it("drops suggestions equal to current values and collapses a complete concept", () => {
     const r = usefulSuggestions(hits, "semantic/land", "soil-profile");
     expect(r.collapsed).toBe(true);
-    expect(r.hits).toEqual([{ ontology: "o", namespaces: ["_semantic/farm"], entity: "land-parcel", match: "Field" }]);
+    expect(r.hits).toEqual([{ ontology: "o", namespaces: ["_semantic/farm"], entity: "land-parcel", match: "Field", confidence: 1 }]);
   });
 });

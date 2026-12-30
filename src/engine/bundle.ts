@@ -15,6 +15,7 @@ import {
   resolveTarget,
   type PropertyDeclaration,
   type Registry,
+  type RelType,
   type TargetKind,
 } from "./relationships";
 import { citationMismatches, ClaimChecker } from "./claims";
@@ -162,7 +163,7 @@ export function metadataErrors(ns: string | undefined, props: PropertyDeclaratio
 }
 
 /** File line of relationships[index] (or of the relationships key). */
-function relationshipLine(c: BundleConcept, index?: number): number | undefined {
+export function relationshipLine(c: BundleConcept, index?: number): number | undefined {
   const lines = c.text.split("\n");
   const key = lines.findIndex((l, i) => i < c.bodyLine && /^relationships:/.test(l));
   if (key === -1 || index === undefined) return key === -1 ? undefined : key;
@@ -196,6 +197,14 @@ export interface BundleCheckOptions {
    * and always reported.
    */
   claims?: boolean;
+  /** Whether a bundle that this one links to has the concept with this id (§5.3.1). */
+  linked?: (id: string) => boolean;
+}
+
+/** The declaration of a type that is the inverse of another (§8.1.1), with that type's properties. The inverse of two types has none that hold. */
+function inverseType(registry: Registry, token: string): RelType | undefined {
+  const of = [...registry.types.values()].filter((t) => t.inverse === token && t.inverse !== t.token);
+  return of.length > 1 ? { ...of[0]!, properties: undefined } : of[0];
 }
 
 export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions = {}): Map<string, Diagnostic[]> {
@@ -238,9 +247,9 @@ export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions =
     }
 
     for (const edge of index.outgoing.get(c.path) ?? []) {
-      // (7) custom types must be declared once the bundle has a config
-      if (registry.configPresent && edge.type.includes(":")) {
-        const declared = registry.types.get(edge.type);
+      // (7) custom types must be declared once the bundle's config declares relationship_types
+      if (registry.typesDeclared && edge.type.includes(":")) {
+        const declared = registry.types.get(edge.type) ?? inverseType(registry, edge.type);
         if (!declared) {
           add(c.path, {
             severity: "error",
@@ -265,8 +274,8 @@ export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions =
           }
         }
       }
-      // urn:mif:<uuid> targets that match no concept (okf_validate skips urns)
-      if (edge.kind === "concept-urn" && !edge.resolved) {
+      // urn:mif:<uuid> targets that match no concept here, or in a bundle this one links to; a configuration that cannot be used may link to any
+      if (edge.kind === "concept-urn" && !edge.resolved && registry.declared !== null && !opts.linked?.(edge.target.trim().slice("urn:mif:".length).toLowerCase())) {
         add(c.path, {
           severity: "warning",
           code: "broken-target",

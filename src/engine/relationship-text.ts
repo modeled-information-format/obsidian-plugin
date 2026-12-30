@@ -5,6 +5,7 @@
 
 import { CORE_TYPES } from "./relationships";
 import type { Corpus, OntologyDef } from "./ontology";
+import { rulesOf, type OntologyRules } from "./ontology-rules";
 
 export interface RelationshipTypeInfo {
   /** The type as written in `relationships[].type`. */
@@ -55,13 +56,19 @@ export function relationshipTypeText(t: RelationshipTypeInfo): string {
  */
 export function relationshipTypesOf(corpora: Iterable<Corpus>, extra: readonly RelationshipTypeInfo[] = []): RelationshipTypeInfo[] {
   const out = new Map<string, RelationshipTypeInfo>();
-  const defs = new Map<string, OntologyDef>();
-  for (const corpus of corpora) for (const [id, def] of corpus) if (!defs.has(id)) defs.set(id, def);
+  const defs = new Map<string, { def: OntologyDef; rules: OntologyRules }>();
+  for (const corpus of corpora) for (const [id, def] of corpus) if (!defs.has(id)) defs.set(id, { def, rules: rulesOf(corpus) });
   for (const id of [...defs.keys()].sort()) {
-    for (const [type, decl] of Object.entries(defs.get(id)!.relationships ?? {})) {
+    const { def, rules } = defs.get(id)!;
+    // An end that this ontology leaves out can be stated by one that it extends (§10.8.7).
+    const ends = (type: string, field: "from" | "to") => {
+      const list = rules.ends(id, type, field);
+      return open(list) ? [] : list;
+    };
+    for (const [type, decl] of Object.entries(def.relationships ?? {})) {
       const seen = out.get(type);
       if (seen && (seen.description || !decl.description)) continue;
-      out.set(type, { type, ...(decl.description ? { description: decl.description } : {}), from: open(decl.from) ? [] : [...decl.from], to: open(decl.to) ? [] : [...decl.to], source: id });
+      out.set(type, { type, ...(decl.description ? { description: decl.description } : {}), from: ends(type, "from"), to: ends(type, "to"), source: id });
     }
   }
   for (const t of extra) if (!out.has(t.type)) out.set(t.type, t);

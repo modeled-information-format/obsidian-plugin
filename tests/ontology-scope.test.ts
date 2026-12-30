@@ -228,8 +228,8 @@ describe("a bundle's ontologies in the manager", () => {
     const before = v.store.corpusFor(info.localOntologies);
     expect([...info.corpus.keys()]).toEqual([...before.keys()]);
     for (const [id, d] of before) expect(info.corpus.get(id), id).toBe(d);
-    // The trait of an ontology nothing declares or extends resolves: every loaded ontology counts.
-    expect(v.codes("widgets/sprocket.md")).toEqual([]);
+    // A trait that no ontology of the chain defines does not resolve, whatever else is loaded.
+    expect(v.codes("widgets/sprocket.md")).toEqual(["warning trait-unresolved"]);
     expect(v.manager.ontologyStatus("")).toMatchObject({ scope: "all", source: "default", selection: { leftOut: [] } });
     expect(v.host.ontologies().map((o) => o.id)).toEqual(["base-things", "gadgets", "house-rules", "mif-base", "parts", "shared-traits", "widgets"]);
   });
@@ -256,31 +256,25 @@ describe("a bundle's ontologies in the manager", () => {
     expect(all.host.signatures().has("urn:mif:ontology:gadgets")).toBe(true);
   });
 
-  it("says which left-out ontology defines a trait that no longer resolves, as a warning", async () => {
-    const v = await setup({ settings: { ontologyScope: "vault" } });
-    const found = v.manager.get("widgets/sprocket.md")!.diagnostics.filter((d) => d.code === "trait-unresolved");
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ severity: "warning" });
-    expect(found[0]!.message).toBe(
-      "'widget' uses trait 'dated', which no ontology loaded for this bundle defines. This bundle loads only the ontologies its vault uses (ontology scope \"vault\"), and the cached ontology 'shared-traits' that defines the trait is not one of them: copy it into .mif/ontologies, have an ontology the vault uses extend it, or set the scope to \"all\".",
-    );
-    // A trait nothing cached defines: the scope is named, and no left-out ontology is.
-    const none = await setup({ settings: { ontologyScope: "vault" }, cached: ["mif-base", "base-things", "parts", "widgets", "gadgets"] });
-    expect(none.manager.get("widgets/sprocket.md")!.diagnostics.find((d) => d.code === "trait-unresolved")).toMatchObject({
-      severity: "warning",
-      message: "'widget' uses trait 'dated', which no loaded ontology defines for this bundle (ontology scope \"vault\": only the ontologies the vault uses are loaded).",
-    });
-    // With scope all the wording is as it was.
-    const all = await setup({ cached: ["mif-base", "base-things", "parts", "widgets", "gadgets"] });
-    expect(all.manager.get("widgets/sprocket.md")!.diagnostics.find((d) => d.code === "trait-unresolved")!.message).toBe("'widget' uses trait 'dated', which no loaded ontology defines.");
+  it("says which ontology defines a trait that the chain does not, loaded or left out", async () => {
+    const message = async (over: Parameters<typeof setup>[0]) => (await setup(over)).manager.get("widgets/sprocket.md")!.diagnostics.filter((d) => d.code === "trait-unresolved").map((d) => `${d.severity}: ${d.message}`);
+    const found = "warning: 'widget' uses trait 'dated', which no ontology of the chain of 'widgets' defines. Defined by 'shared-traits': the chain has to extend an ontology to use its traits (§10.8.7).";
+    expect(await message({ settings: { ontologyScope: "vault" } })).toEqual([found]);
+    expect(await message({})).toEqual([found]);
+    const none = ["warning: 'widget' uses trait 'dated', which no ontology of the chain of 'widgets' defines."];
+    const cached = ["mif-base", "base-things", "parts", "widgets", "gadgets"];
+    expect(await message({ settings: { ontologyScope: "vault" }, cached })).toEqual(none);
+    expect(await message({ cached })).toEqual(none);
   });
 
-  it("resolves the trait again once the bundle carries the ontology that defines it", async () => {
-    const v = await setup({ settings: { ontologyScope: "vault" }, dot: { ".mif/ontologies/shared-traits.ontology.yaml": CACHED["shared-traits"]! } });
+  it("loads the ontology that defines the trait once the bundle carries one that extends it", async () => {
+    const own = CACHED.widgets!.replace(/extends: \[(.*)\]/, "extends: [$1, shared-traits]");
+    expect(own).not.toBe(CACHED.widgets);
+    const v = await setup({ settings: { ontologyScope: "vault" }, dot: { ".mif/ontologies/widgets.ontology.yaml": own } });
     expect(v.loaded()).toEqual(["base-things", "mif-base", "parts", "shared-traits", "widgets"]);
     expect(v.codes("widgets/sprocket.md")).toEqual([]);
     expect(v.manager.ontologyStatus("")!.selection.leftOut).toEqual(["gadgets"]);
-    expect(v.manager.ontologyStatus("")!.selection.loaded.find((o) => o.id === "shared-traits")).toMatchObject({ from: "bundle", reasons: ["bundle-file"] });
+    expect(v.manager.ontologyStatus("")!.selection.loaded.find((o) => o.id === "shared-traits")).toMatchObject({ from: "cache", reasons: ["extended"] });
   });
 
   it("loads an ontology the moment a note declares it, and lets it go when no note does", async () => {
@@ -309,14 +303,14 @@ describe("a bundle's ontologies in the manager", () => {
         settings: { ontologyScope: scope },
         notes: Object.fromEntries(["widgets", "gadgets", "parts", "base-things", "shared-traits", "mif-base"].map((id, i) => [`n${i}.md`, concept(i + 1, `Note ${i}`, { ontology: id })])),
       });
-      for (let i = 0; i < 6; i++) expect(v.codes(`n${i}.md`), `${scope} n${i}`).not.toContain("warning ontology-unknown");
+      for (let i = 0; i < 6; i++) expect(v.codes(`n${i}.md`), `${scope} n${i}`).not.toContain("error ontology-not-found");
       expect(v.loaded()).toEqual(["base-things", "gadgets", "mif-base", "parts", "shared-traits", "widgets"]);
     }
   });
 
   it("still reports an ontology that is declared and nowhere, and names it in the status", async () => {
     const v = await setup({ settings: { ontologyScope: "vault" }, notes: { "a.md": concept(1, "A", { ontology: "never-heard-of" }) } });
-    expect(v.codes("a.md")).toEqual(["warning ontology-unknown"]);
+    expect(v.codes("a.md")).toEqual(["error ontology-not-found"]);
     expect(v.manager.ontologyStatus("")!.selection.missing).toEqual(["never-heard-of"]);
   });
 

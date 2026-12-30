@@ -38,6 +38,7 @@ export {
   malformedMirrorLines,
   mirrorDrift,
   linkTarget,
+  pathOutside,
   relativeTarget,
   removeRelationship,
   resolveTarget,
@@ -56,7 +57,6 @@ export { buildIndex, bundleDiagnostics, titleForTarget, titleOf, toBundleConcept
 export { legacySigns, migrateConcept, migratedPath, type LegacySigns } from "./migrate";
 export {
   chainTraits,
-  loadedTraits,
   composeTraits,
   discover,
   loadedOntologyText,
@@ -64,7 +64,6 @@ export {
   parseOntology,
   resolveChain,
   selectOntologies,
-  visibleNamespaces,
   visibleTypes,
   type ComposedType,
   type Corpus,
@@ -77,6 +76,11 @@ export {
   type OntologySelectionInput,
   type RelationshipDecl,
 } from "./ontology";
+export { ontologyIdOf, OntologyRules, problemSeverity, rulesOf, visibleNamespaces, type OntologyCode, type OntologyProblem } from "./ontology-rules";
+export {
+  bundleProblemText, checkBundleOntologies, describedEntity, entityClaim, isConceptFile, linkedBundle, linkedBundleEntries, linkedTarget,
+  type BundleOntologyReport, type BundleProblem, type EntityClaim, type LinkedBundle, type LinkedBundleEntry, type LinkedTarget,
+} from "./ontology-check";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
 export { LATEST_ONTOLOGY_VERSION, newOntologyReference, semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";
 export { applyEdit, checkInput, FORM_KEYS, SECTIONS, topLevelModel, type Checked, type FieldKind, type FieldModel } from "./form";

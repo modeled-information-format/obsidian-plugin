@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-30T14:12:37Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -27,8 +27,8 @@ diataxis_type: how-to
 
 # Use ontologies, namespaces, and entities
 
-Ontology, namespace, and entity checks are advisory: they never change a
-concept's level.
+A concept that names an ontology is checked against it. The checks never
+change a concept's level.
 
 ## Load ontologies
 
@@ -54,13 +54,7 @@ action box, and an MCP client is told about all of them.
 2. Open the bundle report (**MIF: Open bundle report**) and read the
    **Ontologies** line of each bundle: every ontology loaded, its version,
    whether it is a bundle file or from the cache, and why it is loaded.
-3. Look for a new `trait-unresolved` warning. A trait is resolved from every
-   loaded ontology, so a trait that came from a cached ontology nothing in
-   the vault declares or extends is no longer found. The warning names the
-   ontology that has it. Copy that ontology's file into `.mif/ontologies/`,
-   or have one of the vault's ontologies extend it, and run **MIF: Reload
-   bundle configuration**.
-4. To make every device load the same set, put the choice in the bundle's
+3. To make every device load the same set, put the choice in the bundle's
    `.mif/config.yaml` and reload:
 
    ```yaml
@@ -78,11 +72,52 @@ ontologies** on, one that is neither is downloaded as before.
 Set `ontology.id` in a concept (Properties panel → **Ontology**). The **MIF
 ontology** panel (**MIF: Open ontology panel**) then shows the `extends`
 chain, the namespaces it declares, entity types, and suggestions from the
-ontology's discovery rules. Diagnostics flag a namespace or entity type the
-chain does not declare.
+ontology's discovery patterns, if that ontology has `discovery.enabled: true`.
+
+The diagnostics then hold the concept to the chain:
+
+- **Attributes:** the value of each attribute in `entity` must fit the JSON
+  Schema that the entity type or one of its traits gives it. An attribute
+  that is required must be there, and one that nothing defines is a warning.
+- **Relationships:** the type must be declared, and its `from` and `to` must
+  allow the entity types at both ends.
+- **The rest:** the ontology, its version, the namespace, and the entity type.
+
+[Diagnostic codes](../reference/diagnostics.md#the-ontology-a-concept-names)
+lists each of them. Conflicts between ontologies, and an entity that several
+files describe, are in the bundle report (**MIF: Open bundle report**).
+
+To use the traits of another ontology, name that ontology in `extends`. A
+trait of an ontology that is only loaded does not count.
 
 **Default ontology** (settings) supplies namespace hints for concepts that
 declare none.
+
+## Link to another bundle
+
+A relationship can lead to a concept of another bundle. Name that bundle in
+`.mif/config.yaml`, and run **MIF: Reload bundle configuration**:
+
+```yaml
+linked_bundles:
+  - name: harbors
+    location: ../harbors
+```
+
+`name` is in lowercase with hyphens. `location` is a folder, relative to the
+bundle or absolute. The plugin reads the concepts there and never writes to
+them. It does not look in folders whose name starts with a dot, such as `.trash`.
+A folder inside the vault is followed as its notes change.
+
+A folder outside the vault is read on desktop only, and only if you allow it: add
+the folder, or one that holds it, to **Settings → MIF → Linked folders outside the
+vault**. It is read again when you reload the bundle configuration.
+
+The bundle report names a linked bundle that cannot be read.
+
+Write the target as the concept's `urn:mif:<id>` if you expect files in the
+other bundle to move: the plugin corrects paths only when it is the note with
+the relationship that moves.
 
 ## See how the bundle uses its ontology
 
