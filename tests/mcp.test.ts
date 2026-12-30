@@ -1816,6 +1816,23 @@ describe("writes", () => {
     await c.close();
   });
 
+  it("records no entity in strict mode whose file would describe another one, and says why", async () => {
+    // "Step2", the type as the file writes it, is read back as step2 and not as step-2.
+    const ontology = 'ontology: { id: steps, version: "1.0.0" }\nentity_types:\n  - { name: step-2, base: semantic }\n  - { name: work-step, base: semantic }\n';
+    const make = async (strictMode: boolean, type: string) => {
+      const v = await vault({ settings: { mcpAllowWrites: true, strictMode }, dot: { ".mif/ontologies/steps.ontology.yaml": ontology } });
+      const c = await connect(v);
+      const r = await c.call(W_REF, { operation: "create_entity", entity: { name: "Weigh", type } });
+      await c.close();
+      return { text: textOf(r), refused: r.isError === true, saved: v.dotFiles.has(`.mif/entities/${type}/weigh.yaml`) };
+    };
+    const refused = await make(true, "step-2");
+    expect(refused).toMatchObject({ refused: true, saved: false });
+    expect(refused.text).toContain("Not saved: strict mode saves no entity file with errors, and the one for urn:mif:entity:step-2:weigh would have one: its id and type describe urn:mif:entity:step2:weigh.");
+    expect(await make(true, "work-step")).toMatchObject({ refused: false, saved: true });
+    expect(await make(false, "step-2")).toMatchObject({ refused: false, saved: true });
+  });
+
   it("adds a citation, records an entity, and adds an entity reference by urn or by name", async () => {
     const v = await on();
     const c = await connect(v);

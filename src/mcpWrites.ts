@@ -335,6 +335,11 @@ export class VaultWrites {
     const urn = `urn:mif:entity:${type}:${slug}`;
     if (this.manager.entityIndex(bundle).get(urn)?.record) return { urn, created: false };
     const typeName = def.source === "core" ? def.name : undefined;
+    const strict = this.manager.entityRefusal(bundle, urn, entity.name, typeName);
+    if (strict) {
+      this.record(author, "create-entity", urn, "refused: strict mode");
+      return refuse(`Not saved: ${strict}`);
+    }
     const ok = await this.manager.createEntity(bundle, urn, entity.name, typeName);
     this.record(author, "create-entity", urn, ok ? "done" : "refused", ok ? `created the entity ${entity.name}` : undefined);
     return ok ? { urn, created: true } : refuse(`The entity ${urn} could not be created.`);

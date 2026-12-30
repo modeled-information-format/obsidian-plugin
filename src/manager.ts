@@ -114,6 +114,7 @@ import {
   describedEntity,
   checkConceptRelationships,
   entityClaim,
+  entityFileFault,
   linkedBundle,
   linkedBundleEntries,
   linkedTarget,
@@ -1055,21 +1056,39 @@ export class MifManager extends Events {
     return out;
   }
 
-  /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. */
+  /** The path and the text of a new file for the entity `urn`, or undefined when that is no id of an entity. */
+  private newEntityFile(root: string, urn: string, name?: string, typeName?: string): { dir: string; path: string; text: string } | undefined {
+    const [, typeSegment, slug] = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn) ?? [];
+    if (!typeSegment || !slug) return undefined;
+    const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
+    const pascal = typeName ?? typeSegment.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
+    return { dir, path: `${dir}/${slug}.yaml`, text: renderEntityFile({ typeName: pascal, name: name ?? slug, slug }) };
+  }
+
+  /** Why strict mode does not save a new file for the entity `urn`, or undefined when it may be saved. */
+  entityRefusal(root: string, urn: string, name?: string, typeName?: string): string | undefined {
+    const made = this.settings().strictMode ? this.newEntityFile(root, urn, name, typeName) : undefined;
+    const fault = made && entityFileFault(made.text, made.path, urn);
+    return fault && `strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}.`;
+  }
+
+  /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. False when it is refused. */
   async createEntity(root: string, urn: string, name?: string, typeName?: string): Promise<boolean> {
-    const m = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn);
-    if (!m) {
+    const made = this.newEntityFile(root, urn, name, typeName);
+    if (!made) {
       new Notice(`MIF: ${urn} is not a urn:mif:entity:<type>:<slug> id.`);
       return false;
     }
-    const [, typeSegment, slug] = m;
-    const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
-    const path = `${dir}/${slug}.yaml`;
+    const { dir, path, text } = made;
     const adapter = this.app.vault.adapter;
     if (!(await adapter.exists(path))) {
+      const refused = this.entityRefusal(root, urn, name, typeName);
+      if (refused) {
+        new Notice(`MIF: not saved — ${refused}`, 10000);
+        return false;
+      }
       for (const d of [`${root ? `${root}/` : ""}.mif`, `${root ? `${root}/` : ""}.mif/entities`, dir]) if (!(await adapter.exists(d))) await adapter.mkdir(d);
-      const pascal = typeName ?? typeSegment!.split("-").map((w) => w[0]!.toUpperCase() + w.slice(1)).join("");
-      await adapter.write(path, renderEntityFile({ typeName: pascal, name: name ?? slug!, slug: slug! }));
+      await adapter.write(path, text);
     }
     const info = this.bundles.get(root);
     if (info) await this.loadBundleSemantics(info);

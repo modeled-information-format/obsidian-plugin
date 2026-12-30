@@ -87,7 +87,8 @@ tree.
   `MifManager.write` asks it for every write the user started. Mark a write
   that only follows from another one with `{ follow: true }`. Code that creates
   a concept, or writes with `{ background: true }` for a client or in bulk,
-  asks `refusal` itself and reports the reason.
+  asks `refusal` itself and reports the reason. A new entity file has its own
+  question, `entityRefusal`, which `createEntity` asks.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.

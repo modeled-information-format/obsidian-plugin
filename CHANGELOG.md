@@ -2,7 +2,7 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-30T16:03:05Z
+modified: 2026-12-30T16:21:41Z
 namespace: _episodic/changelog
 title: Changelog
 tags:
@@ -53,7 +53,8 @@ which list every pull request. Dates are the release's publication date, UTC.
   requires (§4.3): the values of its attributes, trait fields included, undeclared
   attributes, and the entity types at both ends of its relationships.
 - **Strict mode**, off by default: the plugin's commands, dialogs and panels,
-  and MCP clients, cannot save a record that has errors.
+  and MCP clients, cannot save a record that has errors, or an entity file that
+  does not describe its entity.
 - The **New concept** dialog has a field for each attribute that the entity type
   requires.
 - `linked_bundles` in `.mif/config.yaml`: a relationship can lead to a concept

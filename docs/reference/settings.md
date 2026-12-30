@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T15:35:10Z
+modified: 2026-12-30T16:21:41Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -250,6 +250,10 @@ note as it is.
 - **What it covers:** the commands, dialogs, and panels that change or create a
   concept, quick fixes, bulk changes to relationships, and the write tools of
   MCP clients.
+- **Entity files:** a new file in `.mif/entities/` is saved only if its `id` and
+  `type` describe the entity it is made for. Without them, no relationship finds
+  the entity. If the file is refused, **Add entity reference** adds no reference
+  to it either.
 - **Repairs:** a change that removes at least one error and adds none is saved,
   so that a record with several errors can be repaired one at a time. Some
   errors hide others, such as an ontology that is not loaded. A repair that only
@@ -268,6 +272,8 @@ Strict mode does not hold back:
 - what the plugin keeps up to date by itself: the `modified` date, the mirrored
   sections in Sync mode, the `embedding` block, the relationship targets after a
   move, and the end date of a concept that another one supersedes;
+- a second file for an entity that another file already describes: that is the
+  warning `repeated-entity`, and strict mode refuses only errors;
 - undoing a bulk change to relationships, which puts back what was there;
 - the relationships of other concepts that are pointed at another concept,
   because an MCP client superseded or merged the one they led to, or because you
