@@ -115,6 +115,7 @@ import {
   checkConceptRelationships,
   entityClaim,
   entityFileFault,
+  entityTypeToken,
   linkedBundle,
   linkedBundleEntries,
   linkedTarget,
@@ -1062,14 +1063,9 @@ export class MifManager extends Events {
     if (!typeSegment || !slug) return undefined;
     const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
     const pascal = typeName ?? typeSegment.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
-    return { dir, path: `${dir}/${slug}.yaml`, text: renderEntityFile({ typeName: pascal, name: name ?? slug, slug }) };
-  }
-
-  /** Why strict mode does not save a new file for the entity `urn`, or undefined when it may be saved. */
-  entityRefusal(root: string, urn: string, name?: string, typeName?: string): string | undefined {
-    const made = this.settings().strictMode ? this.newEntityFile(root, urn, name, typeName) : undefined;
-    const fault = made && entityFileFault(made.text, made.path, urn);
-    return fault && `strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}.`;
+    // Not every name reads back: Step2 is step2, and not step-2. Strict mode then writes the type as the id has it.
+    const type = typeName === undefined && this.strict && entityTypeToken(pascal) !== typeSegment ? typeSegment : pascal;
+    return { dir, path: `${dir}/${slug}.yaml`, text: renderEntityFile({ typeName: type, name: name ?? slug, slug }) };
   }
 
   /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. False when it is refused. */
@@ -1082,9 +1078,9 @@ export class MifManager extends Events {
     const { dir, path, text } = made;
     const adapter = this.app.vault.adapter;
     if (!(await adapter.exists(path))) {
-      const refused = this.entityRefusal(root, urn, name, typeName);
-      if (refused) {
-        new Notice(`MIF: not saved — ${refused}`, 10000);
+      const fault = this.strict ? entityFileFault(text, path, urn) : undefined;
+      if (fault) {
+        new Notice(`MIF: not saved — strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}.`, 10000);
         return false;
       }
       for (const d of [`${root ? `${root}/` : ""}.mif`, `${root ? `${root}/` : ""}.mif/entities`, dir]) if (!(await adapter.exists(d))) await adapter.mkdir(d);
@@ -1500,9 +1496,14 @@ export class MifManager extends Events {
     await this.analyzeFile(file);
   }
 
+  /** Whether strict mode is on. */
+  get strict(): boolean {
+    return this.settings().strictMode;
+  }
+
   /** Whether a new list entry is filled in before it is saved: with strict mode on, an empty one may be refused. */
   get fillsInFirst(): boolean {
-    return this.settings().strictMode;
+    return this.strict;
   }
 
   /** Add an entry at the end of a list in the frontmatter, as the note is now. */

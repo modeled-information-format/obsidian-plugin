@@ -383,7 +383,7 @@ function pickEntity(app: App, manager: MifManager, file: TFile, use: (e: { urn: 
     if (picked === "new") {
       new NewEntityModal(app, async (e) => {
         // With strict mode on, nothing refers to an entity whose file was refused.
-        if (!(await manager.createEntity(root, e.urn, e.name, e.typeName)) && manager.fillsInFirst) return false;
+        if (!(await manager.createEntity(root, e.urn, e.name, e.typeName)) && manager.strict) return false;
         await use(e);
         return true;
       }).open();
