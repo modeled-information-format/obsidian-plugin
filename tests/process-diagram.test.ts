@@ -239,6 +239,62 @@ describe("records that do not fit together", () => {
     expect(processModel(index(texts), names, "sell.md")!.problems).toEqual(["'Test ride' has the relationship 'goes-to' to 'Do the brakes hold?', which is no element of this process."]);
   });
 
+  it("does not hold a shared decision's branch into another process against this one", () => {
+    const hold = "09898588-c76b-5647-9f0e-67095786bb63";
+    const pads = "751d5d69-038f-5c7e-b759-fc84f74397ae";
+    const sell = (...ids: string[]) =>
+      `---\nid: 0b8a4e55-51a0-4f0e-8c0b-0f2f6b1f7a22\ntype: procedural\ncreated: 2026-01-01T00:00:00Z\ntitle: Sell\nentity:\n  name: Sell\n  entity_type: workflow\nrelationships:\n${ids.map((id) => `- type: holds-part\n  target: urn:mif:${id}\n`).join("")}---\n\n# Sell\n`;
+    const sale = (texts: Map<string, string>) => processModel(index(texts), names, "sell.md")!;
+
+    // The decision and one of the two elements it leads to: the other is in the repair only.
+    const shared = sale(new Map(text).set("sell.md", sell(hold, pads)));
+    expect(shared.problems.filter((p) => p.includes("branch"))).toEqual([]);
+    expect(shared.links.filter((l) => l.form === "order" && l.branches.length).map((l) => l.branches)).toEqual([["Slip: It takes 3 m or more"]]);
+    expect(shared.outward.find((l) => l.name === "Bicycle handed over")!.branches).toEqual(["Hold: The bicycle stops within 3 m"]);
+    expect(processMarkdown(shared)).toContain("goes-to Bicycle handed over (Hold: The bicycle stops within 3 m)");
+
+    // Without the relationship that the branch follows, the branch is named here too.
+    const handed = /^id: (.*)$/m.exec(text.get("handed-over.md")!)![1]!;
+    const decision = text.get("brakes-hold.md")!;
+    const alone = decision.replace(new RegExp(`- type: goes-to\\n  target: urn:mif:${handed}\\n`), "");
+    expect(alone).not.toBe(decision);
+    expect(sale(new Map(text).set("sell.md", sell(hold, pads)).set("brakes-hold.md", alone)).problems.join("\n")).toContain("leads to 'handed-over', which is the entity_id of no element of this process");
+
+    // A branch to no element of either process is still named, in both.
+    const wrong = changed("brakes-hold.md", "leads_to: handed-over", "leads_to: nowhere").set("sell.md", sell(hold, pads));
+    const message = "The branch 'Hold: The bicycle stops within 3 m' of 'Do the brakes hold?' leads to 'nowhere', which is the entity_id of no element of this process.";
+    expect(sale(wrong).problems).toContain(message);
+    expect(repair(wrong).problems).toContain(message);
+
+    // So is one to an element of a process that does not contain the decision.
+    const repairs = text.get("repair.md")!;
+    const entry = `- type: holds-part\n  target: urn:mif:${hold}\n`;
+    expect(repairs).toContain(entry);
+    const apart = new Map(text).set("sell.md", sell(hold, pads)).set("repair.md", repairs.replace(entry, ""));
+    expect(sale(apart).problems).toContain("The branch 'Hold: The bicycle stops within 3 m' of 'Do the brakes hold?' leads to 'handed-over', which is the entity_id of no element of this process.");
+  });
+
+  it("holds a branch against the process if what contains both ends is no process", () => {
+    const hold = "09898588-c76b-5647-9f0e-67095786bb63";
+    const holder = (type: string) => `---\nid: 0b8a4e55-51a0-4f0e-8c0b-0f2f6b1f7a23\ntype: semantic\ncreated: 2026-01-01T00:00:00Z\ntitle: Shop\nentity:\n  name: Shop\n  entity_type: ${type}\nrelationships:\n- type: holds-part\n  target: urn:mif:${hold}\n- type: holds-part\n  target: handed-over.md\n---\n\n# Shop\n`;
+    const handed = /^id: (.*)$/m.exec(text.get("handed-over.md")!)![1]!;
+    const repairs = text.get("repair.md")!;
+    const without = repairs.replace(`- type: holds-part\n  target: urn:mif:${handed}\n`, "");
+    expect(without).not.toBe(repairs);
+    const problems = (type: string) => repair(new Map(text).set("repair.md", without).set("shop.md", holder(type))).problems.filter((p) => p.includes("andover") || p.includes("handed"));
+    expect(problems("workflow")).toEqual([]);
+    const said = problems("department").join("\n");
+    expect(said).toContain("leads to 'handed-over', which is the entity_id of no element of this process");
+    expect(said).toContain("'Do the brakes hold?' has the relationship 'goes-to' to 'Bicycle handed over', which is no element of this process.");
+  });
+
+  it("still names a shared decision's relationship here that no branch takes", () => {
+    const texts = changed("brakes-hold.md", "leads_to: brake-pads", "leads_to: handed-over");
+    texts.set("sell.md", `---\nid: 0b8a4e55-51a0-4f0e-8c0b-0f2f6b1f7a22\ntype: procedural\ncreated: 2026-01-01T00:00:00Z\ntitle: Sell\nentity:\n  name: Sell\n  entity_type: workflow\nrelationships:\n- type: holds-part\n  target: urn:mif:09898588-c76b-5647-9f0e-67095786bb63\n- type: holds-part\n  target: urn:mif:751d5d69-038f-5c7e-b759-fc84f74397ae\n---\n\n# Sell\n`);
+    const pads = /name: (.*)/.exec(text.get("brake-pads.md")!)![1]!.replace(/^'|'$/g, "");
+    expect(processModel(index(texts), names, "sell.md")!.problems.filter((p) => p.includes("branch"))).toEqual([`'Do the brakes hold?' leads to '${pads}', and no branch does.`]);
+  });
+
   it("says that a process contains no element", () => {
     expect(processModel(index(changed("order-a-part.md", "holds-part", "run-by")), names, "order-a-part.md")!.problems).toEqual(["'Order a part' contains no element."]);
   });

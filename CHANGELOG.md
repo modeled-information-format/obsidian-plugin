@@ -2,7 +2,7 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-30T13:41:06Z
+modified: 2026-12-30T15:51:56Z
 namespace: _episodic/changelog
 title: Changelog
 tags:
@@ -75,6 +75,13 @@ which list every pull request. Dates are the release's publication date, UTC.
 - The decision records are named `docs/adr/ADR-NNN-kebab-title.md`, and
   `docs/tutorial/` is `docs/tutorials/`, as the organization's style guide
   requires. No setting, command, or file the plugin writes changed.
+
+### Fixed
+
+- A run of `release.yml` that is started by hand signs and publishes nothing, on any
+  ref. Until now one started on a version tag published. To repeat a release that
+  failed, re-run the run that the tag started, within 30 days; otherwise release a
+  new version.
 
 ## [0.9.0] - 2026-12-13
 
