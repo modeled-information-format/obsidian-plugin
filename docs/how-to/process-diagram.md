@@ -42,8 +42,12 @@ note.
 ## Before you start
 
 - Each record has an `entity.entity_type`.
-- The process record has a relationship to each of its elements, and each
-  element has one to the element that comes next.
+- The process record has a relationship to each of its elements.
+- An element that another one follows has a relationship to that next element.
+- An exception has relationships to the elements it concerns, such as the one
+  where it leaves the normal path.
+- A step that another process describes has a relationship to the record of that
+  process.
 - A decision lists its branches in its `entity`, if it has any. Each branch
   gives the `entity.entity_id` of the element it leads to, and the decision
   has a relationship to that same element.
@@ -78,7 +82,8 @@ An ontology chooses its own names, so the bundle says which ones it uses.
 1. Open `<bundle>/.mif/config.yaml` in an editor. Create the file if it is
    not there.
 2. Add the section `process_diagram` under `obsidian_mif`, with the names
-   from your ontology. This example is for an invented ontology of a bicycle
+   from your ontology. If the file already has `obsidian_mif`, do not repeat
+   that key: the file cannot be read when a key is there twice. This example is for an invented ontology of a bicycle
    workshop:
 
    ```yaml
@@ -130,7 +135,7 @@ name of a record in the bundle to open it.
 ## Correct what does not fit together
 
 The plugin draws no guess. It names the gaps that it finds under **What does
-not fit together**, for example:
+not fit together**. If this heading is not there, it found none. Examples are:
 
 - a relationship to a record that is not in the bundle
 - a branch that no relationship follows
@@ -141,6 +146,12 @@ not fit together**, for example:
 A decision that lists no branches is not named, because a decision that joins
 branches has none.
 
+First decide whether the records or the configuration is wrong. If the list names
+every branch, or every element of one type, correct the configuration and leave
+the records as they are.
+
+To correct records:
+
 1. Select **Open in a tab**, if the diagram is not in a tab yet.
 2. Search the vault for each name in the list, and correct that record. The
    name is the record's `entity.name`, or its `title` if it has none. The names
@@ -148,10 +159,14 @@ branches has none.
 3. Return to the diagram and select **Refresh**. A diagram does not change by
    itself.
 
-If conditions, dotted arrows, or boxes with double sides are missing, compare
-the names in the configuration with those in your records. Below the diagram,
-**Names in the configuration that no record has** lists some of the names that
-find nothing:
+Two processes may share an element. The relationships it has in the other
+process are not named here. A branch of a shared decision can be: leave it as it
+is if it leads to an element of the other process.
+
+If conditions, the word "otherwise", details below a name, dotted arrows, or
+boxes with double sides are missing, compare the names in the configuration with
+those in your records. Below the diagram, **Names in the configuration that no
+record has** lists some of the names that find nothing:
 [Names for the process diagram](../reference/settings.md#names-for-the-process-diagram)
 says which.
 

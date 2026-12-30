@@ -418,8 +418,8 @@ the bundle's notes name a single model in their `embedding` blocks. See
 The [process diagram](../how-to/process-diagram.md) is drawn from records whose
 types your ontology names. The section `process_diagram` under `obsidian_mif`
 in `<bundle>/.mif/config.yaml` says which names those are. This device has no
-setting for it. After an edit, run **MIF: Reload bundle configuration**, or
-select **Refresh** in the diagram.
+setting for it. After an edit, select **Refresh** in the open diagram.
+If none is open, run **MIF: Reload bundle configuration**.
 
 | Key | Holds | Needed |
 |---|---|---|
@@ -428,7 +428,7 @@ select **Refresh** in the diagram.
 | `order` | Relationship types from an element to the one that comes next | Yes |
 | `steps`, `decisions`, `events`, `exceptions` | Entity types of each kind of element | No. An element of any other type is drawn in a form of its own, and named below the diagram |
 | `exception_links` | Relationship types between an exception and other elements | No |
-| `described_by` | Relationship types from a step to the process that describes it | No |
+| `described_by` | Relationship types from a step to the process that describes it. A process is not itself an element of another one: use a step that it describes | No |
 | `details` | Entity attributes whose value stands below an element's name. A value that is a list or a map is not shown | No |
 | `branches` | Where a decision states its branches, as in the next table | No |
 
@@ -449,15 +449,21 @@ same.
 
 - **A mistake of form** is a key that the plugin does not know, a value of the
   wrong kind, a missing key, or a type named twice. No diagram is drawn. The
-  diagram's window and the bundle report name each mistake.
+  diagram's window and the bundle report name each mistake. A section with
+  nothing in it counts as missing: only the diagram's window says so.
 - **A name that no record has** does not stop the diagram. It is listed under
   **Names in the configuration that no record has** when it is in `processes`,
   `contains`, `order`, or `attribute` or `condition` of `branches`. Names of
   elements are listed when no record has any of them. If no record has a type in
   `processes`, there is no diagram, and the window shows the names instead.
+- **A wrong name in** `steps`, `decisions`, `events`, or `exceptions` shows under
+  **What does not fit together**, for each element of that type, as a type that
+  the section does not name.
 - **A wrong key in** `label` or `target` of `branches` shows under **What does
-  not fit together**, as branches with no label or no target. If every branch is
-  named there, correct the configuration and not the records.
+  not fit together**, as branches with no label or no target.
 - **A name that finds nothing in** `exception_links`, `described_by`,
   `details`, or `default` is not listed, because a process can do without
   these.
+
+If every branch, or every element of one type, is named under **What does not fit
+together**, correct the configuration and not the records.
