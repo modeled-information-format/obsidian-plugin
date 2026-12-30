@@ -2,7 +2,7 @@
 id: 4d5ee6fc-c46f-59d5-8abd-a81495163371
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T12:15:00Z
+modified: 2026-12-30T15:22:31Z
 namespace: _semantic/reference
 title: Quality gates and workflows
 tags:
@@ -116,20 +116,27 @@ Trigger: push and pull request to `main`; `workflow_dispatch`.
 
 Trigger: a tag that is a bare version (`1.2.3` or `1.2.3-beta.1`, no `v`), as
 Obsidian requires; `workflow_dispatch` for a dry run that builds, tests, and
-scans but signs and publishes nothing.
+scans but signs and publishes nothing, on any ref. To repeat a release that failed,
+re-run the run that the tag started: `gh run rerun <run-id> --failed`. GitHub allows
+that for 30 days, and it runs the same commit again. After that, or if the fault is in
+the tagged code or its workflow, correct it and release a new version.
+
+Do not start this workflow by hand on the tag 0.9.0 or an older one. GitHub uses the
+workflow file of the ref that you choose, and the file in those tags still signs and
+publishes.
 
 | Job | Needs | What it produces |
 |---|---|---|
 | `meta` | | Version; refuses a tag that disagrees with `manifest.json` or `versions.json` |
 | `test` | | `lint`, `typecheck`, and `test` |
-| `build` | `meta`, `test` | `main.js`, `mcp.cjs`, `manifest.json`, `styles.css`, each with SLSA build provenance |
-| `source` | `meta` | A source snapshot tarball with SLSA build provenance; the subject of the gate verdicts |
-| `sbom` | `meta`, `build` | A CycloneDX SBOM, attested on each of the four plugin files |
+| `build` | `meta`, `test` | `main.js`, `mcp.cjs`, `manifest.json`, `styles.css`, each with SLSA build provenance; the provenance only when a tag is pushed |
+| `source` | `meta` | A source snapshot tarball with SLSA build provenance; the subject of the gate verdicts. The provenance only when a tag is pushed |
+| `sbom` | `meta`, `build` | A CycloneDX SBOM, attested on each of the four plugin files; the attestation only when a tag is pushed |
 | `gate-sast`, `gate-sca`, `gate-trivy` | `meta` | CodeQL and Trivy scans as in `quality-gates.yml`, and OSV-Scanner over `package-lock.json` only, where `quality-gates.yml` also scans `tools/lint/package-lock.json` and `site/package-lock.json` |
-| `attest-sast`, `attest-sca`, `attest-iac-license` | `meta`, `source`, the gate | A verdict attestation on the source snapshot, signed by the organization's `reusable-attest-scan.yml`; tags only |
-| `vex` | `meta`, `source` | An OpenVEX disposition on the source snapshot, signed by `reusable-vex.yml`; tags only |
-| `verify` | all of the above | Expects six artifacts (the four plugin files, the SBOM, and the source snapshot) and fails closed unless every attestation below verifies; tags only |
-| `release` | `meta`, `verify` | The GitHub Release with the four plugin files, the SBOM, the source snapshot, and a checksums file; tags only |
+| `attest-sast`, `attest-sca`, `attest-iac-license` | `meta`, `source`, the gate | A verdict attestation on the source snapshot, signed by the organization's `reusable-attest-scan.yml`; only when a tag is pushed |
+| `vex` | `meta`, `source` | An OpenVEX disposition on the source snapshot, signed by `reusable-vex.yml`; only when a tag is pushed |
+| `verify` | all of the above | Expects six artifacts (the four plugin files, the SBOM, and the source snapshot) and fails closed unless every attestation below verifies; only when a tag is pushed |
+| `release` | `meta`, `verify` | The GitHub Release with the four plugin files, the SBOM, the source snapshot, and a checksums file; only when a tag is pushed |
 
 The release gates also report to code scanning. They have no guard on the
 repository's visibility, so a tagged release would fail in a private
