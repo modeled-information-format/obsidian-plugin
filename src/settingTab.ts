@@ -318,7 +318,7 @@ export class MifSettingTab extends PluginSettingTab {
         },
         {
           name: "Strict mode",
-          desc: "Do not save a record that has errors: the plugin's commands, dialogs and panels, and MCP clients, get the reasons instead. A change that repairs an error and adds none is saved. An attribute or a namespace that the ontology does not declare is then an error and not a warning. What you type in the editor is never held back.",
+          desc: "Do not save a record or a new entity file that has errors: the plugin's commands, dialogs and panels, and MCP clients, get the reasons instead. A change that repairs an error and adds none is saved. An attribute or a namespace that the ontology does not declare is then an error and not a warning. What you type in the editor is never held back.",
           render: (setting) => {
             setting.addToggle((t) =>
               t.setValue(s.strictMode).onChange(async (v) => {

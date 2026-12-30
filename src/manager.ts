@@ -114,6 +114,8 @@ import {
   describedEntity,
   checkConceptRelationships,
   entityClaim,
+  entityFileFault,
+  entityTypeToken,
   linkedBundle,
   linkedBundleEntries,
   linkedTarget,
@@ -1055,21 +1057,36 @@ export class MifManager extends Events {
     return out;
   }
 
-  /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. */
+  /** The path and the text of a new file for the entity `urn`, or undefined when that is no id of an entity. */
+  private newEntityFile(root: string, urn: string, name?: string, typeName?: string): { dir: string; path: string; text: string } | undefined {
+    const [, typeSegment, slug] = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn) ?? [];
+    if (!typeSegment || !slug) return undefined;
+    const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
+    const pascal = typeName ?? typeSegment.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
+    // Not every name of a type reads back: Step2 is step2, and not step-2. Strict mode then writes the type as the id has it.
+    const read = entityTypeToken(pascal);
+    const sameType = !read || read.replaceAll("-", "") === typeSegment.replaceAll("-", "");
+    const type = this.strict && read !== typeSegment && sameType ? typeSegment : pascal;
+    return { dir, path: `${dir}/${slug}.yaml`, text: renderEntityFile({ typeName: type, name: name ?? slug, slug }) };
+  }
+
+  /** Write `.mif/entities/<type>/<slug>.yaml` (no-op if it exists) and reload. False when it is refused. */
   async createEntity(root: string, urn: string, name?: string, typeName?: string): Promise<boolean> {
-    const m = /^urn:mif:entity:([a-z0-9-]+):([a-z0-9-]+)$/.exec(urn);
-    if (!m) {
+    const made = this.newEntityFile(root, urn, name, typeName);
+    if (!made) {
       new Notice(`MIF: ${urn} is not a urn:mif:entity:<type>:<slug> id.`);
       return false;
     }
-    const [, typeSegment, slug] = m;
-    const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
-    const path = `${dir}/${slug}.yaml`;
+    const { dir, path, text } = made;
     const adapter = this.app.vault.adapter;
     if (!(await adapter.exists(path))) {
+      const fault = this.strict ? entityFileFault(text, path, urn) : undefined;
+      if (fault) {
+        new Notice(`MIF: not saved — strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}. Correct the id or the entityType of the reference.`, 10000);
+        return false;
+      }
       for (const d of [`${root ? `${root}/` : ""}.mif`, `${root ? `${root}/` : ""}.mif/entities`, dir]) if (!(await adapter.exists(d))) await adapter.mkdir(d);
-      const pascal = typeName ?? typeSegment!.split("-").map((w) => w[0]!.toUpperCase() + w.slice(1)).join("");
-      await adapter.write(path, renderEntityFile({ typeName: pascal, name: name ?? slug!, slug: slug! }));
+      await adapter.write(path, text);
     }
     const info = this.bundles.get(root);
     if (info) await this.loadBundleSemantics(info);
@@ -1481,9 +1498,14 @@ export class MifManager extends Events {
     await this.analyzeFile(file);
   }
 
+  /** Whether strict mode is on. */
+  get strict(): boolean {
+    return this.settings().strictMode;
+  }
+
   /** Whether a new list entry is filled in before it is saved: with strict mode on, an empty one may be refused. */
   get fillsInFirst(): boolean {
-    return this.settings().strictMode;
+    return this.strict;
   }
 
   /** Add an entry at the end of a list in the frontmatter, as the note is now. */

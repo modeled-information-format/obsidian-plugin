@@ -79,7 +79,7 @@ export {
 export { valueProblem } from "./attribute-schema";
 export { attributeDefinition, ontologyIdOf, OntologyRules, problemSeverity, rulesOf, visibleNamespaces, type OntologyCode, type OntologyProblem } from "./ontology-rules";
 export {
-  bundleProblemText, checkBundleOntologies, checkConceptRelationships, describedEntity, entityClaim, isConceptFile, linkedBundle, linkedBundleEntries, linkedTarget,
+  bundleProblemText, checkBundleOntologies, checkConceptRelationships, describedEntity, entityClaim, entityFileFault, entityTypeToken, isConceptFile, linkedBundle, linkedBundleEntries, linkedTarget,
   type BundleOntologyReport, type BundleProblem, type EntityClaim, type LinkedBundle, type LinkedBundleEntry, type LinkedTarget,
 } from "./ontology-check";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";

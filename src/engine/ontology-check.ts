@@ -40,6 +40,13 @@ export function entityClaim(text: string, file: string): EntityClaim | undefined
   return { urn: `urn:mif:entity:${kind}:${data.id.trim()}`, kind, file };
 }
 
+/** Why the text of a file in `.mif/entities/` does not describe the entity `urn`, or undefined when it does. */
+export function entityFileFault(text: string, file: string, urn: string): string | undefined {
+  const claim = entityClaim(text, file);
+  if (!claim) return "it has no usable id and type";
+  return claim.urn === urn ? undefined : `its id and type describe ${claim.urn}`;
+}
+
 /** The entity that a concept describes (§7.6). A short `entity_id` needs the entity type. */
 export function describedEntity(fm: Frontmatter): string | undefined {
   const entity = isObj(fm.entity) ? fm.entity : {};

@@ -1816,6 +1816,21 @@ describe("writes", () => {
     await c.close();
   });
 
+  it("records an entity in strict mode with a type that is read back as it is", async () => {
+    const ontology = 'ontology: { id: steps, version: "1.0.0" }\nentity_types:\n  - { name: step-2, base: semantic }\n  - { name: work-step, base: semantic }\n';
+    const made = async (strictMode: boolean, type: string) => {
+      const v = await vault({ settings: { mcpAllowWrites: true, strictMode }, dot: { ".mif/ontologies/steps.ontology.yaml": ontology } });
+      const c = await connect(v);
+      await c.call(W_REF, { operation: "create_entity", entity: { name: "Weigh", type } });
+      await c.close();
+      return /^type: .*$/m.exec(v.dotFiles.get(`.mif/entities/${type}/weigh.yaml`) ?? "")?.[0];
+    };
+    // Step2 is read as step2, which is another type.
+    expect(await made(true, "step-2")).toBe("type: step-2");
+    expect(await made(true, "work-step")).toBe("type: WorkStep");
+    expect(await made(false, "step-2")).toBe("type: Step2");
+  });
+
   it("adds a citation, records an entity, and adds an entity reference by urn or by name", async () => {
     const v = await on();
     const c = await connect(v);

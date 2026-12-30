@@ -347,7 +347,7 @@ export class NewEntityModal extends Modal {
   private typeName: string = CORE_ENTITY_TYPES[0];
   private name = "";
   private role = "";
-  constructor(app: App, private readonly onSubmit: (e: { urn: string; name: string; typeName: string; role?: string }) => Promise<void>) {
+  constructor(app: App, private readonly onSubmit: (e: { urn: string; name: string; typeName: string; role?: string }) => Promise<boolean>) {
     super(app);
   }
   override onOpen() {
@@ -365,8 +365,7 @@ export class NewEntityModal extends Modal {
           return;
         }
         const urn = entityUrn(entitySlug(this.typeName), entitySlug(this.name));
-        await this.onSubmit({ urn, name: this.name, typeName: this.typeName, role: this.role || undefined });
-        this.close();
+        if (await this.onSubmit({ urn, name: this.name, typeName: this.typeName, role: this.role || undefined })) this.close();
       }),
     );
   }
@@ -383,8 +382,10 @@ function pickEntity(app: App, manager: MifManager, file: TFile, use: (e: { urn: 
   new EntityPicker(app, entities, (picked) => {
     if (picked === "new") {
       new NewEntityModal(app, async (e) => {
-        await manager.createEntity(root, e.urn, e.name, e.typeName);
+        // With strict mode on, nothing refers to an entity whose file was refused.
+        if (!(await manager.createEntity(root, e.urn, e.name, e.typeName)) && manager.strict) return false;
         await use(e);
+        return true;
       }).open();
     } else {
       void use({ urn: picked.urn, name: picked.name, typeName: picked.type });

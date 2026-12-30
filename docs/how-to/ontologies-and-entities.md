@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T15:35:10Z
+modified: 2026-12-30T16:21:41Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -182,7 +182,8 @@ What the views count:
 ## Entities
 
 - **Add a reference:** **MIF: Add entity reference** picks an entity of the
-  bundle or creates one (`.mif/entities/<type>/<slug>.yaml`).
+  bundle or creates one (`.mif/entities/<type>/<slug>.yaml`). In strict mode, a
+  file that would not describe that entity is not saved.
 - **Missing entity file:** the `entity-unresolved` diagnostic has a **Create
   the entity file** fix; it also covers entity authors of citations.
 - **See them all:** **MIF: Open entities panel** lists every entity and the

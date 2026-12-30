@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-30T13:52:24Z
+modified: 2026-12-30T16:39:26Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -87,7 +87,8 @@ tree.
   `MifManager.write` asks it for every write the user started. Mark a write
   that only follows from another one with `{ follow: true }`. Code that creates
   a concept, or writes with `{ background: true }` for a client or in bulk,
-  asks `refusal` itself and reports the reason.
+  asks `refusal` itself and reports the reason. `createEntity`
+  checks a new entity file with `entityFileFault`.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.
