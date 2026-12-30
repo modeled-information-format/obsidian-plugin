@@ -86,7 +86,7 @@ export {
   type AccessCleanResult, type AccessCleanRow, type AccessEntry, type AccessLog, type Stripped,
 } from "./access";
 export {
-  isRetrievalKey, ONTOLOGY_SCOPES, overrideRetrieval, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
+  isRetrievalKey, ONTOLOGY_SCOPES, overrideRetrieval, PROCESS_BLOCK, resolveRetrieval, RETRIEVAL_BLOCK, RETRIEVAL_DEFAULTS, RETRIEVAL_KEY_NAMES, RETRIEVAL_KEYS, retrievalLine, retrievalValueProblem, retrievalValueText, retrievalWriteLines,
   VAULT_BLOCK, VAULT_BLOCK_KEYS, vaultBlockOf, vaultOverride, writeRetrievalBlock,
   type BundleSetting, type OntologyScope, type OverriddenRetrieval, type RetrievalOverrides, type VaultOverride,
   type ResolvedSetting, type RetrievalKey, type RetrievalKeySpec, type RetrievalProblem, type RetrievalResolution, type RetrievalSource, type RetrievalValue, type RetrievalValues,
@@ -126,7 +126,7 @@ export {
   type ExpansionSource, type Fused, type KeywordDoc, type KeywordHit, type KeywordIndex, type KeywordPassage, type Related, type RelatedDirection, type RelatedEdge, type RelatedTitle,
 } from "./retrieve";
 export {
-  mermaidText, PROCESS_BLOCK, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, unusedNames,
+  mermaidText, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, unusedNames,
   type ElementRole, type OutwardLink, type ProcessElement, type ProcessLink, type ProcessModel, type ProcessNames, type ProcessSettings,
 } from "./process-diagram";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";

@@ -107,7 +107,7 @@ describe("resolving a bundle's retrieval settings", () => {
     }
     const r = resolveRetrieval(DEFAULT_SETTINGS, { retrieval: { freshThreshold: 0.8 }, retreival: {} });
     expect(r.settings.freshThreshold.source).toBe("vault");
-    expect(r.problems).toEqual([{ path: "/obsidian_mif/retreival", message: "is not a key this plugin reads here; it reads retrieval" }]);
+    expect(r.problems).toEqual([{ path: "/obsidian_mif/retreival", message: "is not a key this plugin reads here; it reads retrieval, process_diagram" }]);
   });
 
   it("keeps the two freshness bands in order: a vault value that breaks it gives way", () => {

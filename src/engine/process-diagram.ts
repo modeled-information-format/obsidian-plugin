@@ -8,11 +8,11 @@
 // list has a fixed order: the same records give the same text, whatever order
 // their files are read in.
 
-import type { BundleConcept, BundleIndex, Edge } from "./bundle";
-import { VAULT_BLOCK } from "./retrieval-settings";
+import { parseDocument } from "yaml";
 
-/** The map inside the plugin's own key that names the parts of a process. */
-export const PROCESS_BLOCK = "process_diagram";
+import type { BundleConcept, BundleIndex, Edge } from "./bundle";
+import { kebab, resolveTarget } from "./relationships";
+import { PROCESS_BLOCK, VAULT_BLOCK } from "./retrieval-settings";
 
 export type ElementRole = "step" | "decision" | "event" | "exception" | "other";
 
@@ -72,6 +72,8 @@ export interface ProcessModel {
   links: ProcessLink[];
   /** Processes that describe a step. */
   subprocesses: OutwardLink[];
+  /** Relationships between the process and its elements that are not "contains"; the frame stands for the process. */
+  framed: OutwardLink[];
   /** Other relationships that lead out of the process. */
   outward: OutwardLink[];
   /** What the records leave open or state twice, one sentence each. */
@@ -103,6 +105,7 @@ const LISTS = {
   processes: "processes", steps: "steps", decisions: "decisions", events: "events", exceptions: "exceptions",
   contains: "contains", order: "order", exception_links: "exceptionLinks", described_by: "describedBy", details: "details",
 } as const;
+const LINK_LISTS = ["contains", "order", "exception_links", "described_by"] as const;
 const REQUIRED = ["processes", "contains", "order"] as const;
 const BRANCH_KEYS = ["attribute", "label", "target", "condition", "default"] as const;
 const BRANCH_REQUIRED = ["attribute", "label", "target"] as const;
@@ -138,12 +141,14 @@ export function processSettings(vaultBlock: unknown): ProcessSettings {
     } else if (!Array.isArray(value) || !value.every(isName)) {
       say(key, "must be a list of names");
     } else {
-      names[LISTS[key as keyof typeof LISTS]] = value.map((name: string) => name.trim());
+      // Relationship types are compared in the one spelling that the index holds them in.
+      const links = (LINK_LISTS as readonly string[]).includes(key);
+      names[LISTS[key as keyof typeof LISTS]] = value.map((name: string) => (links ? kebab(name.trim()) : name.trim()));
     }
   }
   for (const key of REQUIRED) if (!names[key].length && !problems.some((p) => p.path === `${at}/${key}`)) say(key, "must name at least one type");
   // One name in two lists would leave it to chance how a record is drawn.
-  for (const group of [["processes", "steps", "decisions", "events", "exceptions"], ["contains", "order", "exception_links", "described_by"]] as const) {
+  for (const group of [["processes", "steps", "decisions", "events", "exceptions"], LINK_LISTS] as const) {
     const held = new Map<string, string>();
     for (const key of group) {
       for (const name of names[LISTS[key]]) {
@@ -177,6 +182,15 @@ const nameOf = (c: BundleConcept): string => {
   const given = [entityOf(c).name, c.frontmatter.title].find(isName);
   return given?.trim() ?? c.path.split("/").pop()!.replace(/\.md$/, "");
 };
+/**
+ * The entity with each value as its author wrote it: YAML reads an unquoted
+ * Yes as true and 3.0 as 3, and a diagram has to say "Yes" and "3.0".
+ */
+function writtenEntity(c: BundleConcept): Record<string, unknown> {
+  const block = c.text.split("\n").slice(1, c.bodyLine).join("\n").replace(/^---\s*$[\s\S]*/m, "");
+  const read: unknown = parseDocument(block, { schema: "failsafe", logLevel: "silent" }).toJS();
+  return isRecord(read) && isRecord(read.entity) ? read.entity : {};
+}
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Names in the section that no record of the bundle uses: most likely a slip, and never passed over in silence. */
@@ -219,7 +233,8 @@ interface Branch {
 /** The branches that a decision states. An entry that is no map, or lacks a label or a target, is told in `problems`. */
 function branchesOf(c: BundleConcept, names: ProcessNames, problems: string[]): Branch[] {
   const keys = names.branches;
-  const list = keys ? entityOf(c)[keys.attribute] : undefined;
+  const list = keys ? writtenEntity(c)[keys.attribute] : undefined;
+  const read = keys ? entityOf(c)[keys.attribute] : undefined;
   if (!keys || list === undefined) return [];
   if (!Array.isArray(list)) {
     problems.push(`'${nameOf(c)}' has no list of branches in '${keys.attribute}'.`);
@@ -229,13 +244,15 @@ function branchesOf(c: BundleConcept, names: ProcessNames, problems: string[]): 
   list.forEach((entry: unknown, i) => {
     const label = isRecord(entry) ? entry[keys.label] : undefined;
     const target = isRecord(entry) ? entry[keys.target] : undefined;
-    const plain = typeof label === "string" || typeof label === "number" || typeof label === "boolean" ? String(label).trim() : "";
-    if (!isRecord(entry) || !plain || !isName(target)) {
-      problems.push(`Branch ${i + 1} of '${nameOf(c)}' has no ${plain ? "target" : "label"}.`);
+    if (!isRecord(entry) || !isName(label) || !isName(target)) {
+      problems.push(`Branch ${i + 1} of '${nameOf(c)}' has no ${isName(label) ? "target" : "label"}.`);
       return;
     }
+    const plain = label.trim();
     const condition = keys.condition ? entry[keys.condition] : undefined;
-    const isDefault = !!keys.default && entry[keys.default] === true;
+    if (condition && typeof condition !== "string") problems.push(`The condition of the branch '${plain}' of '${nameOf(c)}' is not text.`);
+    const same: unknown = Array.isArray(read) ? read[i] : undefined;
+    const isDefault = !!keys.default && isRecord(same) && same[keys.default] === true;
     const parts = [plain, ...(isName(condition) ? [condition.trim()] : []), ...(isDefault ? ["otherwise"] : [])];
     out.push({ text: parts[1] === undefined ? plain : `${plain}: ${parts.slice(1).join("; ")}`, target: target.trim() });
   });
@@ -247,17 +264,39 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   const process = index.concepts.get(path);
   if (!process) return undefined;
   const problems: string[] = [];
-  const model: ProcessModel = { path, name: nameOf(process), elements: [], links: [], subprocesses: [], outward: [], problems };
-  const outgoing = (from: string) => index.outgoing.get(from) ?? [];
+  const model: ProcessModel = { path, name: nameOf(process), elements: [], links: [], subprocesses: [], framed: [], outward: [], problems };
+  // A record's relationships, without a repeated one and one that has no target.
+  const stated = new Map<string, Edge[]>();
+  const outgoing = (from: string): Edge[] => {
+    const known = stated.get(from);
+    if (known) return known;
+    const seen = new Set<string>();
+    const list = (index.outgoing.get(from) ?? []).filter((e) => {
+      const name = nameOf(index.concepts.get(from)!);
+      const key = `${e.type}\n${e.resolved ?? e.target}`;
+      if (e.kind === "empty") problems.push(`'${name}' states the relationship '${e.type}' without a target.`);
+      else if (seen.has(key)) problems.push(`'${name}' states the relationship '${e.type}' to '${e.resolved ? nameOf(index.concepts.get(e.resolved)!) : e.target}' more than once.`);
+      else {
+        seen.add(key);
+        return true;
+      }
+      return false;
+    });
+    stated.set(from, list);
+    return list;
+  };
+  const isFile = (e: Edge) => {
+    const at = resolveTarget(e.target, e.from).bundlePath;
+    return at !== undefined && index.files.has(at);
+  };
 
   // Its elements, in the order in which the process names them.
   const held: string[] = [];
   for (const e of outgoing(path)) {
     if (!names.contains.includes(e.type)) continue;
-    if (!e.resolved) problems.push(`'${model.name}' contains ${e.target}, which is not in this bundle.`);
+    if (!e.resolved) problems.push(`'${model.name}' contains ${e.target}, which is ${isFile(e) ? "no MIF record" : "not in this bundle"}.`);
     else if (e.resolved === path) problems.push(`'${model.name}' contains itself.`);
-    else if (held.includes(e.resolved)) problems.push(`'${model.name}' contains '${nameOf(index.concepts.get(e.resolved)!)}' more than once.`);
-    else held.push(e.resolved);
+    else if (!held.includes(e.resolved)) held.push(e.resolved);
   }
   if (!held.length) problems.push(`'${model.name}' contains no element.`);
   const inside = new Set(held);
@@ -267,7 +306,7 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   const lost = new Map<string, Branch[]>();
   const byEntityId = new Map<string, string[]>();
   for (const at of held) {
-    const id = entityOf(index.concepts.get(at)).entity_id;
+    const id = writtenEntity(index.concepts.get(at)!).entity_id;
     if (isName(id)) byEntityId.set(id.trim(), [...(byEntityId.get(id.trim()) ?? []), at]);
   }
   const roles = new Map(held.map((at) => [at, roleOf(typeOf(index.concepts.get(at)), names)]));
@@ -294,8 +333,8 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   const ids = new Map(order.map((at, i) => [at, `n${i + 1}`]));
   for (const at of order) {
     const c = index.concepts.get(at)!;
-    const entity = entityOf(c);
-    const details = names.details.map((key) => entity[key]).filter((v) => isName(v) || typeof v === "number" || typeof v === "boolean").map((v) => String(v).trim());
+    const entity = names.details.length ? writtenEntity(c) : {};
+    const details = names.details.map((key) => entity[key]).filter(isName).map((v) => v.trim());
     model.elements.push({ id: ids.get(at)!, path: at, name: nameOf(c), role: roles.get(at)!, entityType: typeOf(c), details });
     if (roles.get(at) === "other") problems.push(`'${nameOf(c)}' ${typeOf(c) ? `has the entity type '${typeOf(c)}', which ${PROCESS_BLOCK} does not name` : "has no entity type"}.`);
   }
@@ -303,7 +342,6 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   for (const at of order) linksOf(at);
   function linksOf(at: string): void {
     const name = nameOf(index.concepts.get(at)!);
-    const seen = new Set<string>();
     const drawn: ProcessLink[] = [];
     for (const e of outgoing(at)) {
       const to = e.resolved && ids.get(e.resolved);
@@ -311,39 +349,35 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
         leadsOut(e, ids.get(at));
         continue;
       }
-      if (seen.has(`${e.type}\n${to}`)) {
-        problems.push(`'${name}' states the relationship '${e.type}' to '${nameOf(index.concepts.get(e.resolved!)!)}' more than once.`);
-        continue;
-      }
-      seen.add(`${e.type}\n${to}`);
       const form = names.order.includes(e.type) ? "order" : names.exceptionLinks.includes(e.type) ? "exception" : "other";
       const branches = form === "order" ? (taken.get(at)?.get(e.resolved!) ?? []) : [];
       drawn.push({ from: ids.get(at)!, to, type: e.type, form, branches });
     }
     const rank = (l: ProcessLink) => Number(l.to.slice(1));
     model.links.push(...drawn.sort((a, b) => rank(a) - rank(b) || byText(a.type, b.type)));
-    const stated = taken.get(at);
-    if (!stated) return;
-    for (const [to, texts] of stated) {
+    const branches = taken.get(at);
+    if (!branches) return;
+    for (const [to, texts] of branches) {
       if (drawn.some((l) => l.form === "order" && l.to === ids.get(to))) continue;
       for (const text of texts) problems.push(`The branch '${text}' of '${name}' leads to '${nameOf(index.concepts.get(to)!)}', and no relationship does.`);
     }
-    if (!stated.size && !lost.has(at)) return;
+    if (!branches.size && !lost.has(at)) return;
     for (const l of drawn) if (l.form === "order" && !l.branches.length) problems.push(`'${name}' leads to '${model.elements.find((el) => el.id === l.to)!.name}', and no branch does.`);
   }
 
   function leadsOut(e: Edge, from?: string): void {
     const c = e.resolved ? index.concepts.get(e.resolved) : undefined;
     const link: OutwardLink = { ...(from ? { from } : {}), type: e.type, target: e.target, ...(c ? { path: c.path } : {}), name: c ? nameOf(c) : e.target };
-    (names.describedBy.includes(e.type) ? model.subprocesses : model.outward).push(link);
+    const within = c && (from ? c.path === path : inside.has(c.path));
+    (names.describedBy.includes(e.type) ? model.subprocesses : within ? model.framed : model.outward).push(link);
     const source = from ? model.elements.find((el) => el.id === from)!.name : model.name;
     // An entity can be told by its identifier alone, and an address is outside every bundle.
-    const looked = (e.kind === "path" || e.kind === "concept-urn") && !c;
+    const looked = (e.kind === "path" || e.kind === "concept-urn") && !c && !isFile(e);
     if (looked) problems.push(`'${source}' has the relationship '${e.type}' to ${e.target}, which is not in this bundle.`);
     else if (from && (names.order.includes(e.type) || names.exceptionLinks.includes(e.type))) problems.push(`'${source}' has the relationship '${e.type}' to '${link.name}', which is no element of this process.`);
   }
   for (const e of outgoing(path)) if (!names.contains.includes(e.type)) leadsOut(e);
-  for (const list of [model.subprocesses, model.outward]) {
+  for (const list of [model.subprocesses, model.framed, model.outward]) {
     const rank = (l: OutwardLink) => (l.from ? Number(l.from.slice(1)) : 0);
     list.sort((a, b) => rank(a) - rank(b) || byText(a.type, b.type) || byText(a.name, b.name) || byText(a.target, b.target));
   }
@@ -440,7 +474,15 @@ const FORMS: ReadonlyArray<readonly [(m: ProcessModel) => boolean, string]> = [
 /** What each form in this diagram means, in a fixed order. */
 export const processLegend = (model: ProcessModel): string[] => FORMS.filter(([used]) => used(model)).map(([, text]) => text);
 
-const plain = (text: string) => text.replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>|#&]/g, "\\$&");
+// Obsidian reads more than Markdown: $ is math, ~~ strikes out, == highlights and %% hides. Those become references.
+const plain = (text: string) =>
+  text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>|#&]/g, "\\$&")
+    .replace(/[$~=%]/g, (c) => `&#${c.charCodeAt(0)};`)
+    .replace(/^(\d+)([.)])/, "$1\\$2")
+    .replace(/^[-+]/, "\\$&");
 
 /** The diagram with everything that belongs below it, as Markdown. */
 export function processMarkdown(model: ProcessModel): string {
@@ -455,6 +497,7 @@ export function processMarkdown(model: ProcessModel): string {
     "```",
     ...section("What the forms mean", processLegend(model).map((text) => `- ${text}`)),
     ...section("Described by another process", model.subprocesses.map(row)),
+    ...section("Relationships between the process and its elements", model.framed.map(row)),
     ...section("Relationships that lead out of the process", model.outward.map(row)),
     ...section("What does not fit together", model.problems.map((text) => `- ${plain(text)}`)),
     "",

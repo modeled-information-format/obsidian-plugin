@@ -17,7 +17,7 @@ const files = readdirSync(DIR).filter((f) => f.endsWith(".md")).sort();
 const text = new Map(files.map((f) => [f, readFileSync(join(DIR, f), "utf8")]));
 
 const index = (texts: Map<string, string>, order = [...texts.keys()]) =>
-  buildIndex(order.map((f) => toBundleConcept(f, texts.get(f)!)).filter((c): c is BundleConcept => c !== null), buildRegistry(null), order);
+  buildIndex(order.filter((f) => texts.has(f)).map((f) => toBundleConcept(f, texts.get(f)!)).filter((c): c is BundleConcept => c !== null), buildRegistry(null), order);
 const namesOf = (yaml: string): ProcessNames => {
   const { names, problems } = processSettings(vaultBlockOf(loadYaml(yaml)));
   expect(problems).toEqual([]);
@@ -169,6 +169,42 @@ describe("records that do not fit together", () => {
     ]);
   });
 
+  it("writes values as the record does, whatever YAML makes of them", () => {
+    const texts = changed("brakes-hold.md", "name: Hold\n    when: The bicycle stops within 3 m\n    leads_to: handed-over", "name: Yes\n    when: 3.0\n    leads_to: 012");
+    texts.set("handed-over.md", text.get("handed-over.md")!.replace("entity_id: handed-over\n  moment: end", "entity_id: 012\n  moment: No"));
+    const model = repair(texts);
+    expect(model.problems).toEqual([]);
+    expect(model.links.flatMap((l) => l.branches)).toContain("Yes: 3.0");
+    expect(model.elements.find((e) => e.path === "handed-over.md")!.details).toEqual(["No"]);
+  });
+
+  it("names a condition that is not text", () => {
+    expect(problems(changed("brakes-hold.md", "when: It takes 3 m or more", "when: [3, 4]"))).toEqual(["The condition of the branch 'Slip' of 'Do the brakes hold?' is not text."]);
+  });
+
+  it("names a relationship without a target, and knows a file that is no record", () => {
+    const add = (lines: string) => changed("test-ride.md", "relationships:\n", `relationships:\n${lines}`);
+    const none = repair(add("- type: run-by\n"));
+    expect(none.problems).toEqual(["'Test ride' states the relationship 'run-by' without a target."]);
+    expect(none.outward).toEqual(repair().outward);
+    const form = repair(add("- type: uses-form\n  target: /forms/ride.pdf\n"), [...files, "forms/ride.pdf"]);
+    expect(form.problems).toEqual([]);
+    expect(form.outward.map((l) => l.target)).toContain("/forms/ride.pdf");
+    expect(problems(add("- type: uses-form\n  target: /forms/ride.pdf\n"))).toEqual(["'Test ride' has the relationship 'uses-form' to /forms/ride.pdf, which is not in this bundle."]);
+  });
+
+  it("lists a relationship between the process and an element apart from those that lead out", () => {
+    const model = repair(changed("repair.md", "relationships:\n", "relationships:\n- type: begins-with\n  target: /check.md\n"));
+    expect(model.framed.map((l) => [l.type, l.name])).toEqual([["begins-with", "1. Check the bicycle: frame & wheels"]]);
+    expect(model.outward).toEqual(repair().outward);
+    expect(processMarkdown(model)).toContain("## Relationships between the process and its elements\n\n- Repair a bicycle: begins-with 1\\. Check the bicycle: frame \\& wheels");
+  });
+
+  it("keeps characters that Obsidian reads as syntax out of the words below", () => {
+    const shown = processMarkdown(repair(new Map(text).set("mechanic.md", text.get("mechanic.md")!.replaceAll("'Mechanic'", "'~~$5~~ %%a%% ==b=='"))));
+    expect(shown).toContain("run-by &#126;&#126;&#36;5&#126;&#126; &#37;&#37;a&#37;&#37; &#61;&#61;b&#61;&#61;");
+  });
+
   it("says that a process contains no element", () => {
     expect(processModel(index(changed("order-a-part.md", "holds-part", "run-by")), names, "order-a-part.md")!.problems).toEqual(["'Order a part' contains no element."]);
   });
@@ -184,6 +220,11 @@ describe("the names of a bundle", () => {
 
   it("are read from the example that the messages show", () => {
     expect(namesOf(PROCESS_EXAMPLE)).toEqual({ ...names, details: [] });
+  });
+
+  it("may be spelled as the records spell a relationship type", () => {
+    const { names: read } = processSettings({ process_diagram: { processes: ["workflow"], contains: ["HoldsPart"], order: ["goes_to"] } });
+    expect([read!.contains, read!.order]).toEqual([["holds-part"], ["goes-to"]]);
   });
 
   it("are asked for when the section is not there", () => {

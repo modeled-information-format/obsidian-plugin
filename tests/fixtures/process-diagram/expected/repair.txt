@@ -54,5 +54,5 @@ flowchart TB
 ## Relationships that lead out of the process
 
 - Repair a bicycle: run-by Mechanic
-- 1. Check the bicycle: frame \& wheels: run-by Mechanic
+- 1\. Check the bicycle: frame \& wheels: run-by Mechanic
 - Fit "soft" brake pads: needs-tool urn:mif:entity:tool:torque-wrench
