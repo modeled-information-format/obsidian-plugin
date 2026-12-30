@@ -7,6 +7,7 @@ import { incomingLabel, linkTarget, relativeTarget, titleOf, type BundleConcept,
 import { problemText, type Hit, type MifCli } from "./cliBridge";
 import type { Problem } from "./engine";
 import type { MifManager } from "./manager";
+import { ReportModal } from "./modals";
 import { renderCompressed } from "./compressionView";
 import { renderTimeline } from "./freshnessView";
 import { openAtLine } from "./views";
@@ -233,7 +234,8 @@ export class RelationshipModal extends Modal {
     private readonly concepts: BundleConcept[],
     private readonly sourcePath: string,
     private readonly draft: RelationshipDraft,
-    private readonly onSubmit: (type: string, target: string, strength?: number) => Promise<void>,
+    /** Whether the relationship was saved; the dialog stays open if not. */
+    private readonly onSubmit: (type: string, target: string, strength?: number) => Promise<boolean>,
   ) {
     super(app);
   }
@@ -290,8 +292,7 @@ export class RelationshipModal extends Modal {
           new Notice("Choose a target concept.");
           return;
         }
-        await this.onSubmit(d.type, target, d.strength);
-        this.close();
+        if (await this.onSubmit(d.type, target, d.strength)) this.close();
       }),
     );
   }
@@ -337,9 +338,11 @@ export class MigrationModal extends Modal {
       b.setButtonText("Migrate").setCta().onClick(async () => {
         b.setDisabled(true);
         let done = 0;
-        for (const f of this.files) if (await this.manager.migrate(f)) done++;
+        const left: string[] = [];
+        for (const f of this.files) if (await this.manager.migrate(f, (why) => left.push(`${f.path}: ${why}`))) done++;
         new Notice(`MIF: migrated ${done} of ${this.files.length} notes.`);
         this.close();
+        if (left.length) new ReportModal(this.app, "Notes that were not migrated", left).open();
       }),
     );
   }

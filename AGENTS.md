@@ -2,7 +2,7 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-30T13:41:06Z
+modified: 2026-12-30T13:52:24Z
 namespace: _procedural/learning
 title: AGENTS.md
 tags:
@@ -82,6 +82,12 @@ tree.
 - The JSON Schemas of attributes are known only at run time and are
   interpreted by `@cfworker/json-schema` (`src/engine/attribute-schema.ts`).
   Do not compile them: Ajv would need `new Function`.
+- Strict mode (`strictMode`) refuses a write that leaves a record with errors,
+  unless it repairs one and adds none (`MifManager.refusal`).
+  `MifManager.write` asks it for every write the user started. Mark a write
+  that only follows from another one with `{ follow: true }`. Code that creates
+  a concept, or writes with `{ background: true }` for a client or in bulk,
+  asks `refusal` itself and reports the reason.
 - Quick fixes are `Fix` objects with path-level `edits`, `updates`, or a
   `transform`; `applyTextFix` applies the text ones, and `VAULT_TRANSFORMS`
   lists those the manager performs against the vault.

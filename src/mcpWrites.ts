@@ -140,9 +140,10 @@ export class VaultWrites {
   /**
    * Change one existing note's text, under every rule: not while it is being
    * edited, not if the change would add a schema error, and through the
-   * manager's guarded write, which reads the result back.
+   * manager's guarded write, which reads the result back. `follow` marks a
+   * change that only follows from another one: strict mode does not hold it back.
    */
-  private async change(path: string, author: Author, action: string, notice: string, edit: (text: string) => string | Refused, reindex = true): Promise<{ concept: ConceptRef } | Refused> {
+  private async change(path: string, author: Author, action: string, notice: string, edit: (text: string) => string | Refused, reindex = true, follow = false): Promise<{ concept: ConceptRef } | Refused> {
     const file = this.file(path);
     if (!file) return refuse(`No concept at ${path}.`);
     if (await this.manager.isBeingEdited(file)) {
@@ -168,6 +169,11 @@ export class VaultWrites {
     if (added.length) {
       this.record(author, action, path, "refused: invalid");
       return refuse(`The change would make ${path} invalid: ${added.map((d) => d.message).join("; ")}. Nothing was changed.`);
+    }
+    const strict = follow ? undefined : this.manager.refusal(path, next, before);
+    if (strict) {
+      this.record(author, action, path, "refused: strict mode");
+      return refuse(`${path} was not changed: ${strict}`);
     }
     const text = next;
     const saved = await this.manager.write(file, () => text, { background: true });
@@ -259,7 +265,7 @@ export class VaultWrites {
           next = already.has(e.type) ? removeRelationshipText(next, e.index, titleFor) : updateRelationshipText(next, e.index, { type: e.type, target, ...(e.strength === undefined ? {} : { strength: e.strength }) }, titleFor);
         }
         return next;
-      });
+      }, true, true);
       if ("refused" in r) left.push(`${from}: ${r.refused}`);
       else repointed.push(r.concept);
     }
@@ -424,6 +430,12 @@ export class VaultWrites {
     if (errors.length) {
       this.record(author, "create-concept", path, "refused: invalid");
       return refuse(`The concept would not be valid MIF: ${errors.map((d) => d.message).join("; ")}. Nothing was created.`);
+    }
+
+    const strict = this.manager.refusal(path, text);
+    if (strict) {
+      this.record(author, "create-concept", path, "refused: strict mode");
+      return refuse(`Nothing was created: ${strict}`);
     }
 
     const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -612,11 +624,14 @@ export class VaultWrites {
       const temporal = this.manager.get(old)?.frontmatter?.temporal as Record<string, unknown> | undefined;
       if (!oldFile || !temporal || typeof from !== "string" || temporal.validUntil !== from) continue;
       const { validUntil: _ended, ...open } = temporal;
-      await this.manager.write(oldFile, (t) => updateFrontmatter(t, { temporal: open }));
+      await this.manager.write(oldFile, (t) => updateFrontmatter(t, { temporal: open }), { follow: true });
       await this.manager.analyzeFile(oldFile, { quiet: true });
     }
     this.manager.rebuildIndexes();
-    if (superseded.length === 1 && this.file(superseded[0]!)) await this.retarget(pointing, superseded[0]!, { agent: "user" }, [path]);
+    if (superseded.length === 1 && this.file(superseded[0]!)) {
+      const { left } = await this.retarget(pointing, superseded[0]!, { agent: "user" }, [path]);
+      if (left.length) new Notice(`MIF: these still point at the rejected concept: ${left.join(" ")}`);
+    }
     this.audit("user", "review-reject", path, "moved to trash");
     return true;
   }

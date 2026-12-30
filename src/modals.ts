@@ -2,7 +2,7 @@
 
 import { FuzzySuggestModal, Modal, Notice, Setting, type App } from "obsidian";
 
-import { BASE_TYPES, type BaseType } from "./engine";
+import { attributeDefinition, BASE_TYPES, loadYaml, valueProblem, type BaseType, type ComposedType } from "./engine";
 
 export interface NewConceptInput {
   type: BaseType;
@@ -11,6 +11,41 @@ export interface NewConceptInput {
   folder: string;
   ontology?: string;
   entityType?: string;
+  /** The attributes that the entity type requires, as far as they were filled in. */
+  attributes?: Record<string, unknown>;
+}
+
+/** An attribute the entity type requires, and whether its definition allows a value. */
+export interface RequiredAttribute {
+  name: string;
+  allows: (value: unknown) => boolean;
+}
+
+/** The attributes that an entity type requires, but for its name, which the title gives; a trait may be what defines one. */
+export function requiredAttributes(type: ComposedType | undefined): RequiredAttribute[] {
+  const stated: unknown = type?.type.schema?.required;
+  const names = Array.isArray(stated) ? stated.filter((name): name is string => typeof name === "string" && name !== "name" && name !== "entity_type") : [];
+  return names.map((name) => {
+    const definition = attributeDefinition(type!, name);
+    return { name, allows: (value) => !definition || !valueProblem(definition, value) };
+  });
+}
+
+/** What someone typed for an attribute, as its value: YAML, unless this is no YAML or only the text itself is allowed. */
+export function attributeValue(typed: string, allows: (value: unknown) => boolean): unknown {
+  const value = typed.trim();
+  const read = yamlValue(value);
+  return !allows(read) && allows(value) ? value : read;
+}
+
+function yamlValue(value: string): unknown {
+  try {
+    // A comment or `~` has no value in YAML; what was typed is kept then.
+    const read = loadYaml(value);
+    return (read === null || read === undefined) && value !== "null" ? value : read;
+  } catch {
+    return value;
+  }
 }
 
 /** What the dialog can suggest from loaded ontologies. */
@@ -18,6 +53,7 @@ export interface OntologyHints {
   ontologies: string[];
   namespaces(ontology: string | undefined, type: BaseType): string[];
   entityTypes(ontology: string, type: BaseType): string[];
+  required(ontology: string, entityType: string): RequiredAttribute[];
 }
 
 const TYPE_HELP: Record<BaseType, string> = {
@@ -34,7 +70,8 @@ export class NewConceptModal extends Modal {
   constructor(
     app: App,
     private readonly root: string,
-    private readonly onSubmit: (input: NewConceptInput) => Promise<void>,
+    /** Whether the concept was created; the dialog stays open if not. */
+    private readonly onSubmit: (input: NewConceptInput) => Promise<boolean>,
     private readonly hints?: OntologyHints,
     /** Existing concepts that look like the typed title, for the duplicate warning. */
     private readonly similar?: (title: string) => Promise<Array<{ title: string; path?: string; cosine: number }>>,
@@ -96,6 +133,22 @@ export class NewConceptModal extends Modal {
     dupEl = this.contentEl.createDiv({ cls: "mif-duplicates" });
     // Suggestions come from a <datalist> refreshed when type or ontology changes.
     const nsList = this.contentEl.createEl("datalist", { attr: { id: "mif-ns-suggestions" } });
+    let attributesEl: HTMLElement | undefined;
+    const chooseType = (entityType: string | undefined) => {
+      this.input.entityType = entityType;
+      const attributes: Record<string, unknown> = {};
+      this.input.attributes = attributes;
+      if (!attributesEl) return;
+      attributesEl.empty();
+      for (const { name, allows } of entityType && this.input.ontology ? (this.hints?.required(this.input.ontology, entityType) ?? []) : []) {
+        new Setting(attributesEl).setName(name).setDesc(`${entityType} requires it.`).addText((t) =>
+          t.onChange((v) => {
+            if (v.trim()) attributes[name] = attributeValue(v, allows);
+            else delete attributes[name];
+          }),
+        );
+      }
+    };
     let typeSelect: { selectEl: HTMLSelectElement; setValue(v: string): unknown } | undefined;
     const refresh = () => {
       nsList.empty();
@@ -105,7 +158,7 @@ export class NewConceptModal extends Modal {
         sel.empty();
         sel.createEl("option", { value: "", text: "None" });
         for (const t of this.input.ontology ? (this.hints?.entityTypes(this.input.ontology, this.input.type) ?? []) : []) sel.createEl("option", { value: t, text: t });
-        this.input.entityType = undefined;
+        chooseType(undefined);
       }
     };
     if (this.hints?.ontologies.length) {
@@ -126,8 +179,9 @@ export class NewConceptModal extends Modal {
         .setDesc("Optional. Types this concept as one of the ontology's entity types.")
         .addDropdown((d) => {
           typeSelect = d;
-          d.onChange((v) => (this.input.entityType = v || undefined));
+          d.onChange((v) => chooseType(v || undefined));
         });
+      attributesEl = this.contentEl.createDiv({ cls: "mif-required-attributes" });
     }
     new Setting(this.contentEl)
       .setName("Namespace")
@@ -139,7 +193,7 @@ export class NewConceptModal extends Modal {
     this.refreshHints = refresh;
     refresh();
     if (this.preset && typeSelect) {
-      this.input.entityType = this.preset.entityType;
+      chooseType(this.preset.entityType);
       (typeSelect as { setValue(v: string): unknown }).setValue(this.preset.entityType);
     }
     new Setting(this.contentEl).setName("Folder").addText((t) => {
@@ -154,8 +208,7 @@ export class NewConceptModal extends Modal {
       new Notice("Give the concept a title.");
       return;
     }
-    await this.onSubmit(this.input);
-    this.close();
+    if (await this.onSubmit(this.input)) this.close();
   }
 
   override onClose() {
@@ -166,7 +219,7 @@ export class NewConceptModal extends Modal {
 export class ConvertModal extends Modal {
   private type: BaseType = "semantic";
 
-  constructor(app: App, private readonly name: string, private readonly onSubmit: (type: BaseType) => Promise<void>) {
+  constructor(app: App, private readonly name: string, private readonly onSubmit: (type: BaseType) => Promise<boolean>) {
     super(app);
   }
 
@@ -181,8 +234,7 @@ export class ConvertModal extends Modal {
     });
     new Setting(this.contentEl).addButton((b) =>
       b.setButtonText("Convert").setCta().onClick(async () => {
-        await this.onSubmit(this.type);
-        this.close();
+        if (await this.onSubmit(this.type)) this.close();
       }),
     );
   }
@@ -266,24 +318,30 @@ export class ReportModal extends Modal {
   }
 }
 
-/** Ask for a title (pre-filled), then run `onSubmit` with it. */
+/** Ask for a title (pre-filled), then run `onSubmit` with it; the dialog stays open if that returns false. */
 export class TitleModal extends Modal {
   private value: string;
-  constructor(app: App, private readonly heading: string, private readonly description: string, initial: string, private readonly action: string, private readonly onSubmit: (title: string) => Promise<void>) {
+  constructor(app: App, private readonly heading: string, private readonly description: string, initial: string, private readonly action: string, private readonly onSubmit: (title: string) => Promise<boolean>) {
     super(app);
     this.value = initial;
   }
   override onOpen() {
     this.setTitle(this.heading);
     this.contentEl.createEl("p", { text: this.description });
+    let busy = false;
     const submit = async () => {
+      if (busy) return;
       const title = this.value.trim();
       if (!title) {
         new Notice("MIF: enter a title.");
         return;
       }
-      this.close();
-      await this.onSubmit(title);
+      busy = true;
+      try {
+        if (await this.onSubmit(title)) this.close();
+      } finally {
+        busy = false;
+      }
     };
     new Setting(this.contentEl).setName("Title").addText((t) => {
       t.setValue(this.value).onChange((v) => (this.value = v));

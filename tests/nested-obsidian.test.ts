@@ -167,6 +167,25 @@ describe("nested rows in the Properties panel", () => {
     await vi.waitFor(() => expect(texts.get("gate.md")).toBe(NOTE.replace("family: verification", "family: evidence")));
   });
 
+  it("shows what the note still holds after an edit was refused", async () => {
+    const { types, texts, NESTED_WIDGET, manager } = await setup("fields");
+    vi.spyOn(manager, "refusal").mockReturnValue("strict mode says no");
+    vi.spyOn(manager as unknown as { settings: () => object }, "settings").mockReturnValue({ ...(await import("../src/settings")).DEFAULT_SETTINGS, strictMode: true });
+    const el = document.createElement("div") as unknown as HTMLElement;
+    types.registeredTypeWidgets[NESTED_WIDGET]!.render(el, fm(NOTE).entity, { key: "entity", sourcePath: "gate.md" });
+    const details = el.querySelector("details")!;
+    (details as unknown as { open: boolean }).open = true;
+    details.dispatchEvent(new Event("toggle") as never);
+    const values = () => Array.from(el.querySelectorAll<HTMLInputElement>("input")).map((i) => i.value);
+    const family = Array.from(el.querySelectorAll<HTMLInputElement>("input")).find((i) => i.value === "verification")!;
+    family.value = "evidence";
+    family.onchange!(new Event("change") as never);
+    await vi.waitFor(() => expect(notices).toContain("MIF: the change was not saved."));
+    expect(values()).toContain("verification");
+    expect(values()).not.toContain("evidence");
+    expect(texts.get("gate.md")).toBe(NOTE);
+  });
+
   it("lists relationships to read and sends edits to the Related panel", async () => {
     const { types, NESTED_WIDGET, revealed, opened } = await setup("fields");
     const el = document.createElement("div") as unknown as HTMLElement;

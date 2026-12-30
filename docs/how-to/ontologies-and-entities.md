@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T14:12:37Z
+modified: 2026-12-30T15:35:10Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -92,6 +92,14 @@ trait of an ontology that is only loaded does not count.
 
 **Default ontology** (settings) supplies namespace hints for concepts that
 declare none.
+
+To keep errors out of the vault, turn on **Settings → MIF → Strict mode**. The
+plugin then does not save a record that has errors:
+[Strict mode](../reference/settings.md#strict-mode) says what it covers. The
+**New concept** dialog has a field for each attribute that the entity type
+requires. If a trait requires a field that the dialog does not have, create the
+concept without its entity type, add what is missing, and set the entity type
+last.
 
 ## Link to another bundle
 

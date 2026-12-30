@@ -2,7 +2,7 @@
 id: ea1df436-4f66-4229-acbe-321b20c7d603
 type: procedural
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-12T00:40:00Z
+modified: 2026-12-30T15:35:10Z
 namespace: _procedural/learning
 title: Give an AI agent your vault as memory over MCP
 tags:
@@ -162,7 +162,9 @@ What protects the vault:
 
 - A note you are editing is never written to. The agent is told to try
   again later.
-- A change that would make a note invalid MIF is refused.
+- A change that would make a note invalid MIF is refused. With
+  [strict mode](../reference/settings.md#strict-mode) on, so is one that leaves
+  a record with errors of its ontology.
 - Superseding a concept, and changing or removing a relationship, need your
   agreement: Claude Code shows a form, and nothing happens until you answer.
 - A notice appears in Obsidian for every write, and every write is recorded

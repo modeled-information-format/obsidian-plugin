@@ -2,7 +2,7 @@
 id: ee631d51-96bf-5747-9235-6fb5ea59fd19
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T13:41:06Z
+modified: 2026-12-30T13:52:24Z
 namespace: _semantic/reference
 title: Diagnostic codes
 tags:
@@ -118,6 +118,10 @@ to an ontology or to several files:
 | `repeated-entity` | warning | Several files describe the same entity, so no relationship to it is judged | — |
 | `no-records` | error | The bundle has no concept to check. A result of the check that a vault never shows | — |
 | `no-ontologies` | error | There is no ontology to check against. Not shown either: each concept that names one has `ontology-not-found` | — |
+
+With [strict mode](settings.md#strict-mode) on, `undeclared-attribute` and
+`undeclared-namespace` are errors, and the plugin does not save a record that
+has errors.
 
 ## Ontology, namespace, entities (advisory)
 

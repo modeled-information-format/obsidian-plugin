@@ -185,8 +185,8 @@ export class GapActions {
     return this.planEdges(rows, only, (e) => ({ op: "retype", type: e.type, target: e.target, to }));
   }
 
-  /** Write one note, unless it is being edited or the change would add an error. */
-  private readonly write: NoteWriter = async (path, edit) => {
+  /** Write one note, unless it is being edited or the change would add an error. Undoing puts back what was there, which strict mode does not hold back. */
+  private readonly writer = (undoing: boolean): NoteWriter => async (path, edit) => {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return "the note is gone";
     if (await this.manager.isBeingEdited(file)) return "it is open and being edited";
@@ -196,6 +196,8 @@ export class GapActions {
     const held = errorsOf(before);
     const added = errorsOf(next).filter((d) => !held.some((e) => e.code === d.code && e.message === d.message));
     if (added.length) return `the change would make it invalid: ${added.map((d) => d.message).join("; ")}`;
+    const refused = undoing ? undefined : this.manager.refusal(path, next, before);
+    if (refused) return refused;
     // What is on disk must still be what was checked.
     let stale = false;
     const saved = await this.manager.write(file, (text) => {
@@ -210,7 +212,7 @@ export class GapActions {
 
   /** Make `changes`, one write to a note. `stop` is asked before each. */
   async apply(changes: Changes, opts: { write?: NoteWriter; progress?: (done: number, total: number) => void; stop?: () => boolean; restore?: Outcome["texts"]; record?: { root: string; by: string; label: (relationships: number, notes: number) => string } } = {}): Promise<Outcome> {
-    const write = opts.write ?? this.write;
+    const write = opts.write ?? this.writer(opts.restore !== undefined);
     const out: Outcome = { relationships: 0, changed: [], skipped: [], undo: new Map(), texts: new Map() };
     let done = 0;
     let lost: string | undefined;

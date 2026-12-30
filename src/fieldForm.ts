@@ -2,7 +2,7 @@
 // Properties panel and the nested rows of Obsidian's own Properties panel
 // draw the same fields; each says how a change is saved.
 
-import { setIcon } from "obsidian";
+import { Modal, setIcon, type App } from "obsidian";
 
 import { checkInput, dumpYaml, isoSeconds, modelFromValue, scalarText, vocabularyLabel, type Diagnostic, type FieldModel } from "./engine";
 
@@ -11,6 +11,8 @@ export type Path = Array<string | number>;
 export interface FieldFormHost {
   /** Save a value at a frontmatter path; `undefined` removes it. */
   commit(path: Path, value: unknown): void | Promise<void>;
+  /** Add an entry to a list, in place of saving an empty one at once. */
+  add?(path: Path, model: FieldModel, template: unknown): void;
   /** Namespaces to suggest for the top-level `namespace` field. */
   namespaceSuggestions?(): string[];
   /** Extra controls for a field, drawn before its input. */
@@ -101,7 +103,11 @@ export function renderField(host: FieldFormHost, parent: HTMLElement, model: Fie
         renderField(host, itemBox, { ...model.item!, label: "" }, [...path, i], item, diagnostics);
       });
       const add = box.createEl("button", { text: `Add ${model.label.replace(/s$/, "").toLowerCase()}` });
-      add.onclick = () => void host.commit([...path, list.length], structuredClone(model.template ?? ""));
+      add.onclick = () => {
+        const template: unknown = structuredClone(model.template ?? "");
+        if (host.add) host.add(path, model, template);
+        else void host.commit([...path, list.length], template);
+      };
       break;
     }
     default: {
@@ -130,6 +136,60 @@ export function renderField(host: FieldFormHost, parent: HTMLElement, model: Fie
         };
       }
     }
+  }
+}
+
+/** `value` with `next` at `path`; `undefined` removes what is there. */
+function withValue(value: unknown, path: Path, next: unknown): unknown {
+  const [key, ...rest] = path;
+  if (key === undefined) return next;
+  const inner = withValue((value as Record<string | number, unknown> | undefined)?.[key], rest, next);
+  if (typeof key === "number") {
+    const list = Array.isArray(value) ? [...(value as unknown[])] : [];
+    if (inner === undefined) list.splice(key, 1);
+    else list[key] = inner;
+    return list;
+  }
+  const out = { ...(isObj(value) ? value : {}) };
+  if (inner === undefined) delete out[key];
+  else out[key] = inner;
+  return out;
+}
+
+/** Fill in a new list entry, and save it as a whole. The dialog stays open if it is not saved. */
+export class ListItemModal extends Modal {
+  constructor(app: App, private readonly model: FieldModel, private item: unknown, private readonly onSave: (item: unknown) => Promise<boolean>) {
+    super(app);
+  }
+
+  override onOpen() {
+    this.setTitle(`Add ${this.model.label.replace(/s$/, "").toLowerCase()}`);
+    const form = this.contentEl.createDiv({ cls: "mif-view" });
+    const draw = () => {
+      form.empty();
+      const host: FieldFormHost = {
+        commit: (path, value) => {
+          this.item = withValue(this.item, path, value);
+          // A list has gained or lost an entry; other fields show what was typed already.
+          if (Array.isArray(value) || value === undefined || typeof path[path.length - 1] === "number") draw();
+        },
+      };
+      renderField(host, form, { ...this.model.item!, label: "" }, [], this.item, []);
+    };
+    draw();
+    const save = this.contentEl.createEl("button", { text: "Save", cls: "mod-cta" });
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        if (await this.onSave(this.item)) this.close();
+      } finally {
+        save.disabled = false;
+      }
+    };
+  }
+
+  override onClose() {
+    this.contentEl.empty();
   }
 }
 

@@ -5,8 +5,8 @@
 import { ItemView, Notice, type TFile, type WorkspaceLeaf } from "obsidian";
 
 import { BUILD_ID } from "./build";
-import { scalarText, compressionState, hasCitationSection, FORM_KEYS, SECTIONS, topLevelModel, visibleNamespaces } from "./engine";
-import { renderField, type FieldFormHost, type Path } from "./fieldForm";
+import { scalarText, compressionState, hasCitationSection, FORM_KEYS, SECTIONS, topLevelModel, visibleNamespaces, type FieldModel } from "./engine";
+import { ListItemModal, renderField, type FieldFormHost, type Path } from "./fieldForm";
 import type { MifManager } from "./manager";
 import { ConfirmModal } from "./modals";
 import { addCitationAuthor } from "./semanticViews";
@@ -167,8 +167,11 @@ export class PropertiesView extends ItemView {
   }
 
   private form(): FieldFormHost {
+    const file = this.file;
+    const manager = this.host.manager;
     return {
       commit: (path, value) => this.commit(path, value),
+      ...(file && manager.fillsInFirst ? { add: (path: Path, model: FieldModel, template: unknown) => new ListItemModal(this.app, model, template, (item) => manager.addItem(file, path, item)).open() } : {}),
       namespaceSuggestions: () => this.namespaceSuggestions(),
       decorate: (control, _model, path) => {
         const file = this.file;
