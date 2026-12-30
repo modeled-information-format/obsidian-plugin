@@ -1,0 +1,58 @@
+# Repair a bicycle
+
+```mermaid
+flowchart TB
+  subgraph process["Repair a bicycle"]
+    direction TB
+    n1(["Bicycle brought in<br/>start"])
+    n2["#49;. Check the bicycle#58; frame #38; wheels"]
+    n3{"Is the frame sound?<br/>one way"}
+    n4{"Repair both<br/>all ways"}
+    n5(["Repair refused<br/>end"])
+    n6["Fit #34;soft#34; brake pads"]
+    n7["Fix the lights #60;front#124;rear#62;#59; #35;1 first"]
+    n8{"Both repaired<br/>meet"}
+    n9["Test ride"]
+    n10{"Do the brakes hold?<br/>one way"}
+    n11(["Bicycle handed over<br/>end"])
+    n12[["Order the part<br/>Described in Order a part"]]
+    n13{{"A part is missing"}}
+    n1 --> n2
+    n2 --> n3
+    n3 -->|"Sound#58; No crack is visible, and the frame is less than 5 mm out of line"| n4
+    n3 -->|"Cracked#58; otherwise"| n5
+    n4 -->|"Brakes"| n6
+    n4 -->|"Lights"| n7
+    n6 --> n8
+    n7 --o|"shares-bench-with"| n6
+    n7 --> n8
+    n8 --> n9
+    n9 --> n10
+    n10 -->|"Slip#58; It takes 3 m or more"| n6
+    n10 -->|"Hold#58; The bicycle stops within 3 m"| n11
+    n12 --> n6
+    n13 -.->|"leaves-from"| n6
+    n13 -.->|"returns-to"| n12
+  end
+```
+
+## What the forms mean
+
+- Box: a step.
+- Box with double sides: a step that another process describes.
+- Diamond: the flow splits or joins.
+- Rounded box: an event.
+- Hexagon: an exception.
+- Arrow: what comes next. On a branch, the words give its label and its condition.
+- Dotted arrow: a relationship of an exception, with its type.
+- Line that ends in a circle: any other relationship between two elements, with its type.
+
+## Described by another process
+
+- Order the part: explained-in Order a part
+
+## Relationships that lead out of the process
+
+- Repair a bicycle: run-by Mechanic
+- 1. Check the bicycle: frame \& wheels: run-by Mechanic
+- Fit "soft" brake pads: needs-tool urn:mif:entity:tool:torque-wrench

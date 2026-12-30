@@ -125,6 +125,10 @@ export {
   KEYWORD_PASSAGE, keywordPassage, keywordRank, openingText, RRF_K, tokenize, typeRank,
   type ExpansionSource, type Fused, type KeywordDoc, type KeywordHit, type KeywordIndex, type KeywordPassage, type Related, type RelatedDirection, type RelatedEdge, type RelatedTitle,
 } from "./retrieve";
+export {
+  mermaidText, PROCESS_BLOCK, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, unusedNames,
+  type ElementRole, type OutwardLink, type ProcessElement, type ProcessLink, type ProcessModel, type ProcessNames, type ProcessSettings,
+} from "./process-diagram";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
 export {
   ACTION_TABS,

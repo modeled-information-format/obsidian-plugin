@@ -1,0 +1,224 @@
+// The process diagram (src/engine/process-diagram.ts): the records of an
+// invented process give exactly the expected text, and the text, read back,
+// holds each element and each relationship of the records and nothing else.
+
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+import {
+  buildIndex, buildRegistry, loadYaml, mermaidText, PROCESS_EXAMPLE, processesOf, processMarkdown, processMermaid, processModel, processPaths, processSettings, toBundleConcept, unusedNames, vaultBlockOf,
+  type BundleConcept, type ProcessNames,
+} from "../src/engine";
+
+const DIR = join(__dirname, "fixtures", "process-diagram");
+const files = readdirSync(DIR).filter((f) => f.endsWith(".md")).sort();
+const text = new Map(files.map((f) => [f, readFileSync(join(DIR, f), "utf8")]));
+
+const index = (texts: Map<string, string>, order = [...texts.keys()]) =>
+  buildIndex(order.map((f) => toBundleConcept(f, texts.get(f)!)).filter((c): c is BundleConcept => c !== null), buildRegistry(null), order);
+const namesOf = (yaml: string): ProcessNames => {
+  const { names, problems } = processSettings(vaultBlockOf(loadYaml(yaml)));
+  expect(problems).toEqual([]);
+  return names!;
+};
+const names = namesOf(readFileSync(join(DIR, ".mif", "config.yaml"), "utf8"));
+const repair = (texts = text, order?: string[]) => processModel(index(texts, order), names, "repair.md")!;
+/** The records with one text replaced in one file. */
+const changed = (file: string, from: string, to: string) => {
+  expect(text.get(file)).toContain(from);
+  return new Map(text).set(file, text.get(file)!.replace(from, to));
+};
+
+/** What a Mermaid label says once it is drawn. */
+const said = (label: string) => label.split("<br/>").map((l) => l.replace(/#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))));
+const ARROW: Record<string, string> = { "-->": "order", "-.->": "exception", "--o": "other" };
+
+/** Elements and links read from the text alone. A line that is neither fails. */
+function readBack(mermaid: string) {
+  const lines = mermaid.split("\n");
+  expect(lines[0]).toBe("flowchart TB");
+  expect(lines[1]).toMatch(/^ {2}subgraph process\["[^"]*"\]$/);
+  expect(lines[2]).toBe("    direction TB");
+  expect(lines.at(-1)).toBe("  end");
+  const elements = new Map<string, string[]>();
+  const links: Array<{ from: string; to: string; form: string; label: string[] }> = [];
+  for (const line of lines.slice(3, -1)) {
+    const node = /^ {4}(n\d+)(?:\[\[|\(\[|\{\{|\[\/|\[|\{)"([^"]*)"(?:\]\]|\]\)|\}\}|\/\]|\]|\})$/.exec(line);
+    const link = /^ {4}(n\d+) (-->|-\.->|--o)(?:\|"([^"]*)"\|)? (n\d+)$/.exec(line);
+    if (node) {
+      expect(elements.has(node[1]!)).toBe(false);
+      elements.set(node[1]!, said(node[2]!));
+    } else if (link) links.push({ from: elements.get(link[1]!)![0]!, to: elements.get(link[4]!)![0]!, form: ARROW[link[2]!]!, label: link[3] === undefined ? [] : said(link[3]) });
+    else expect.fail(`neither an element nor a link: ${line}`);
+  }
+  return { elements: [...elements.values()].map(([name]) => name!), links };
+}
+
+/** The same from the records, read here without the engine. */
+function fromRecords() {
+  interface Entry { type: string; target: string }
+  interface Way { name: string; when?: string; leads_to: string; otherwise?: boolean }
+  const records = [...text.values()].map((t) => parse(t.split("---\n")[1]!) as { id: string; entity: { name: string; entity_id: string; ways?: Way[] }; relationships?: Entry[] });
+  const byUrn = new Map(records.map((r) => [`urn:mif:${r.id}`, r]));
+  const process = records.find((r) => r.entity.name === "Repair a bicycle")!;
+  const inside = process.relationships!.filter((r) => r.type === "holds-part").map((r) => byUrn.get(r.target)!);
+  const links = inside.flatMap((from) =>
+    (from.relationships ?? []).flatMap((r) => {
+      const to = byUrn.get(r.target);
+      if (!to || !inside.includes(to)) return [];
+      const form = r.type === "goes-to" ? "order" : r.type === "leaves-from" || r.type === "returns-to" ? "exception" : "other";
+      const ways = (from.entity.ways ?? []).filter((w) => w.leads_to === to.entity.entity_id);
+      const label = form === "order" ? ways.map((w) => (w.when ? `${w.name}: ${w.when}` : w.otherwise ? `${w.name}: otherwise` : w.name)) : [r.type];
+      return [{ from: from.entity.name, to: to.entity.name, form, label }];
+    }),
+  );
+  return { elements: inside.map((r) => r.entity.name), links };
+}
+const sorted = (list: unknown[]) => list.map((v) => JSON.stringify(v)).sort();
+
+describe("the text of a process diagram", () => {
+  it("is the expected file", async () => {
+    await expect(processMarkdown(repair())).toMatchFileSnapshot("./fixtures/process-diagram/expected/repair.txt");
+  });
+
+  it("is the same in any order of the files", () => {
+    const expected = processMarkdown(repair());
+    for (const order of [[...files].reverse(), [...files.slice(7), ...files.slice(0, 7)]]) expect(processMarkdown(repair(text, order))).toBe(expected);
+  });
+
+  it("holds every element and relationship of the records, and nothing else", () => {
+    const drawn = readBack(processMermaid(repair()));
+    const stated = fromRecords();
+    expect(stated.elements).toHaveLength(13);
+    expect(stated.links.length).toBeGreaterThan(14);
+    expect(sorted(drawn.elements)).toEqual(sorted(stated.elements));
+    expect(sorted(drawn.links)).toEqual(sorted(stated.links));
+  });
+
+  it("lists each relationship that leads out, and has nothing to say of whole records", () => {
+    const model = repair();
+    expect(model.problems).toEqual([]);
+    expect(model.subprocesses.map((l) => [l.type, l.name, l.path])).toEqual([["explained-in", "Order a part", "order-a-part.md"]]);
+    expect(model.outward.map((l) => [l.type, l.name])).toEqual([
+      ["run-by", "Mechanic"],
+      ["run-by", "Mechanic"],
+      ["needs-tool", "urn:mif:entity:tool:torque-wrench"],
+    ]);
+  });
+
+  it("writes what Mermaid reads as syntax as character codes", () => {
+    for (const label of ['a "b" [c] {d} <e>|f; #g & `h` *i* _j_ 5%% $k$ x@y =', "1. first", "12) next", "- item", "+ item", "https://x.example/a", "end"]) {
+      const written = mermaidText(label);
+      expect(written).not.toMatch(/["[\]{}<>|&`*_$@=]|%%|^[-+]|^\d+[.)]|\/\//);
+      expect(said(written)).toEqual([label]);
+    }
+    expect(mermaidText(" two\n lines ")).toBe("two lines");
+  });
+});
+
+describe("records that do not fit together", () => {
+  const problems = (texts: Map<string, string>) => repair(texts).problems;
+
+  it("names an element, and a target, that is not there", () => {
+    const texts = new Map(text);
+    texts.delete("test-ride.md");
+    const model = repair(texts);
+    expect(model.problems).toEqual([
+      expect.stringMatching(/^'Repair a bicycle' contains urn:mif:\S+, which is not in this bundle\.$/),
+      expect.stringMatching(/^'Both repaired' has the relationship 'goes-to' to urn:mif:\S+, which is not in this bundle\.$/),
+    ]);
+    expect(readBack(processMermaid(model)).elements).toHaveLength(12);
+  });
+
+  it("names a branch without a relationship, and a relationship without a branch", () => {
+    expect(problems(changed("frame-sound.md", "leads_to: refused", "leads_to: handed-over"))).toEqual([
+      "The branch 'Cracked: otherwise' of 'Is the frame sound?' leads to 'Bicycle handed over', and no relationship does.",
+      "'Is the frame sound?' leads to 'Repair refused', and no branch does.",
+    ]);
+  });
+
+  it("names a branch to something that is no element, or has no label", () => {
+    expect(problems(changed("frame-sound.md", "leads_to: refused", "leads_to: nowhere"))).toEqual([
+      "The branch 'Cracked: otherwise' of 'Is the frame sound?' leads to 'nowhere', which is no element of this process.",
+      "'Is the frame sound?' leads to 'Repair refused', and no branch does.",
+    ]);
+    expect(problems(changed("frame-sound.md", "- name: Cracked\n    leads_to", "- leads_to"))[0]).toBe("Branch 2 of 'Is the frame sound?' has no label.");
+  });
+
+  it("draws an element of an unnamed type, and says so", () => {
+    const model = repair(changed("test-ride.md", "entity_type: work-step", "entity_type: outing"));
+    expect(model.problems).toEqual(["'Test ride' has the entity type 'outing', which process_diagram does not name."]);
+    expect(processMermaid(model)).toContain('[/"Test ride<br/>outing"/]');
+  });
+
+  it("draws a relationship that is stated twice once, and says so", () => {
+    const line = /- type: goes-to\n {2}target: \S+\n/.exec(text.get("test-ride.md")!)![0];
+    const model = repair(changed("test-ride.md", line, line + line));
+    expect(model.problems).toEqual(["'Test ride' states the relationship 'goes-to' to 'Do the brakes hold?' more than once."]);
+    expect(model.links).toEqual(repair().links);
+  });
+
+  it("names a record that takes part in the flow and is not contained", () => {
+    const line = new RegExp(`- type: holds-part\\n {2}target: urn:mif:${/id: (\S+)/.exec(text.get("lights.md")!)![1]!}\\n`).exec(text.get("repair.md")!)![0];
+    expect(problems(changed("repair.md", line, ""))).toEqual([
+      "The branch 'Lights' of 'Repair both' leads to 'lights', which is no element of this process.",
+      "'Repair both' has the relationship 'goes-to' to 'Fix the lights <front|rear>; #1 first', which is no element of this process.",
+      "'Fix the lights <front|rear>; #1 first' has the relationship 'goes-to' to 'Both repaired', and is no element of this process.",
+    ]);
+  });
+
+  it("says that a process contains no element", () => {
+    expect(processModel(index(changed("order-a-part.md", "holds-part", "run-by")), names, "order-a-part.md")!.problems).toEqual(["'Order a part' contains no element."]);
+  });
+});
+
+describe("the names of a bundle", () => {
+  const at = "/obsidian_mif/process_diagram";
+  const refused = (block: unknown) => {
+    const { names: none, problems } = processSettings({ process_diagram: block });
+    expect(none).toBeUndefined();
+    return problems.map((p) => `${p.path} ${p.message}`);
+  };
+
+  it("are read from the example that the messages show", () => {
+    expect(namesOf(PROCESS_EXAMPLE)).toEqual({ ...names, details: [] });
+  });
+
+  it("are asked for when the section is not there", () => {
+    for (const block of [undefined, null, {}, { retrieval: {} }]) {
+      expect(processSettings(block)).toEqual({ problems: [{ path: at, message: "is not there, so nothing says which records are a process" }] });
+    }
+  });
+
+  it("are refused when the section is wrong", () => {
+    expect(refused("workflow")).toEqual([`${at} must be a map of names`]);
+    expect(refused({ processes: ["workflow"], contains: [] })).toEqual([`${at}/contains must name at least one type`, `${at}/order must name at least one type`]);
+    const right = { processes: ["a"], contains: ["b"], order: ["c"] };
+    expect(refused({ ...right, steps: "step" })).toEqual([`${at}/steps must be a list of names`]);
+    expect(refused({ ...right, setps: ["step"] })[0]).toMatch(/\/setps is not a key this plugin reads here/);
+    expect(refused({ ...right, steps: ["a"] })).toEqual([`${at}/steps names 'a', which processes names too`]);
+    expect(refused({ ...right, branches: { attribute: "ways", label: 3, where: "x" } })).toEqual([
+      `${at}/branches/label must be a name`,
+      `${at}/branches/where is not a key this plugin reads here; it reads attribute, label, target, condition, default`,
+      `${at}/branches/target is missing`,
+    ]);
+  });
+
+  it("are told when no record has them", () => {
+    expect(unusedNames(index(text), names)).toEqual([]);
+    expect(unusedNames(index(text), { ...names, steps: ["work-stpe"], order: ["goes-too"] })).toEqual([
+      "process_diagram/steps names the entity type 'work-stpe', and no record of this bundle has it.",
+      "process_diagram/order names the relationship type 'goes-too', and no record of this bundle has it.",
+    ]);
+  });
+
+  it("find the process of a record", () => {
+    const i = index(text);
+    expect(processPaths(i, names)).toEqual(["order-a-part.md", "repair.md"]);
+    expect(processesOf(i, names, "repair.md")).toEqual(["repair.md"]);
+    expect(processesOf(i, names, "lights.md")).toEqual(["repair.md"]);
+    expect(processesOf(i, names, "mechanic.md")).toEqual([]);
+  });
+});
