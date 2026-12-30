@@ -63,7 +63,12 @@ export interface OutwardLink {
   /** Bundle path of the target, when it is in the bundle. */
   path?: string;
   name: string;
+  /** The branches of a shared decision that take it into another process. */
+  branches?: string[];
 }
+
+/** The branches of an outward relationship, as text behind its target. */
+export const branchNote = (l: OutwardLink): string => (l.branches?.length ? ` (${l.branches.join(" / ")})` : "");
 
 export interface ProcessModel {
   path: string;
@@ -314,8 +319,19 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   };
 
   // Two processes may share an element: a relationship between two elements of another process belongs there.
-  const holders = (at: string) => (index.incoming.get(at) ?? []).filter((e) => names.contains.includes(e.type) && e.from !== path).map((e) => e.from);
+  const holders = (at: string) =>
+    (index.incoming.get(at) ?? []).filter((e) => names.contains.includes(e.type) && e.from !== path && names.processes.includes(typeOf(index.concepts.get(e.from)) ?? "")).map((e) => e.from);
   const elsewhere = (e: Edge) => e.resolved !== undefined && holders(e.from).some((p) => holders(e.resolved!).includes(p));
+  const entityIds = new Map<string, string | undefined>();
+  const entityIdOf = (at: string) => {
+    if (!entityIds.has(at)) {
+      const id = writtenEntity(index.concepts.get(at)!).entity_id;
+      entityIds.set(at, isName(id) ? id.trim() : undefined);
+    }
+    return entityIds.get(at);
+  };
+  // So does a branch of a shared decision that follows such a relationship.
+  const branchElsewhere = (at: string, entityId: string) => outgoing(at).find((e) => names.order.includes(e.type) && elsewhere(e) && entityIdOf(e.resolved!) === entityId)?.resolved;
 
   // Its elements, in the order in which the process names them.
   const held: string[] = [];
@@ -331,10 +347,11 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   // Each decision's branches, by the element that each leads to.
   const taken = new Map<string, Map<string, string[]>>();
   const lost = new Map<string, Branch[]>();
+  const away = new Map<string, Map<string, string[]>>();
   const byEntityId = new Map<string, string[]>();
   for (const at of held) {
-    const id = writtenEntity(index.concepts.get(at)!).entity_id;
-    if (isName(id)) byEntityId.set(id.trim(), [...(byEntityId.get(id.trim()) ?? []), at]);
+    const id = entityIdOf(at);
+    if (id !== undefined) byEntityId.set(id, [...(byEntityId.get(id) ?? []), at]);
   }
   const roles = new Map(held.map((at) => [at, roleOf(typeOf(index.concepts.get(at)), names)]));
   for (const at of held) {
@@ -345,7 +362,11 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
       if (found.length === 1) to.set(found[0]!, [...(to.get(found[0]!) ?? []), branch.text]);
       else {
         lost.set(at, [...(lost.get(at) ?? []), branch]);
-        problems.push(`The branch '${branch.text}' of '${nameOf(index.concepts.get(at)!)}' leads to '${branch.target}', which is the entity_id of ${found.length ? "more than one element" : "no element of this process"}.`);
+        const other = found.length ? undefined : branchElsewhere(at, branch.target);
+        if (other !== undefined) {
+          const outside = away.get(at) ?? new Map<string, string[]>();
+          away.set(at, outside.set(other, [...(outside.get(other) ?? []), branch.text]));
+        } else problems.push(`The branch '${branch.text}' of '${nameOf(index.concepts.get(at)!)}' leads to '${branch.target}', which is the entity_id of ${found.length ? "more than one element" : "no element of this process"}.`);
       }
     }
     taken.set(at, to);
@@ -399,6 +420,8 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
   function leadsOut(e: Edge, from?: string): void {
     const c = e.resolved ? index.concepts.get(e.resolved) : undefined;
     const link: OutwardLink = { ...(from ? { from } : {}), type: e.type, target: e.target, ...(c ? { path: c.path } : {}), name: c ? nameOf(c) : e.target };
+    const branches = c && from && names.order.includes(e.type) ? away.get(e.from)?.get(c.path) : undefined;
+    if (branches) link.branches = branches;
     const within = c && (from ? c.path === path : inside.has(c.path));
     (names.describedBy.includes(e.type) ? model.subprocesses : within ? model.framed : model.outward).push(link);
     const source = from ? model.elements.find((el) => el.id === from)!.name : model.name;
@@ -518,7 +541,7 @@ const plain = (text: string) =>
 /** The diagram with everything that belongs below it, as Markdown. */
 export function processMarkdown(model: ProcessModel): string {
   const named = new Map(model.elements.map((e) => [e.id, e.name]));
-  const row = (l: OutwardLink) => `- ${plain((l.from && named.get(l.from)) ?? model.name)}: ${plain(l.type)} ${plain(l.name)}`;
+  const row = (l: OutwardLink) => `- ${plain((l.from && named.get(l.from)) ?? model.name)}: ${plain(l.type)} ${plain(`${l.name}${branchNote(l)}`)}`;
   const section = (title: string, lines: string[]) => (lines.length ? ["", `## ${title}`, "", ...lines] : []);
   return [
     `# ${plain(model.name)}`,

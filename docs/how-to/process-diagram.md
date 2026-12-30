@@ -2,7 +2,7 @@
 id: 48127da4-d547-4cb6-b1b2-faa48a9f75d3
 type: procedural
 created: 2026-12-30T10:46:43Z
-modified: 2026-12-30T10:46:43Z
+modified: 2026-12-30T15:27:37Z
 namespace: _procedural/learning
 title: Draw a process from its records
 tags:
@@ -163,9 +163,12 @@ To correct records:
 3. Return to the diagram and select **Refresh**. A diagram does not change by
    itself.
 
-Two processes may share an element. The relationships it has in the other
-process are not named here. A branch of a shared decision can be: leave it as it
-is if it leads to an element of the other process.
+Two processes may share an element. A relationship between two elements of the
+other process is not named here, and neither is a branch that follows it. If one
+leads from a shared element to an element that only the other process contains,
+look under **Relationships that lead out of the process**: the list shows it, with
+the branch in brackets. This can also be an element that you forgot to contain in
+this process.
 
 If conditions, the word "otherwise", details below a name, dotted arrows, or
 boxes with double sides are missing, compare the names in the configuration with

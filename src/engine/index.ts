@@ -126,7 +126,7 @@ export {
   type ExpansionSource, type Fused, type KeywordDoc, type KeywordHit, type KeywordIndex, type KeywordPassage, type Related, type RelatedDirection, type RelatedEdge, type RelatedTitle,
 } from "./retrieve";
 export {
-  hasProcessSettings, mermaidText, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
+  branchNote, hasProcessSettings, mermaidText, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
   type ElementRole, type OutwardLink, type ProcessElement, type ProcessLink, type ProcessModel, type ProcessNames, type ProcessSettings,
 } from "./process-diagram";
 export { graphOf, layout, radialLayout, typeCounts, type Graph, type GraphEdge, type GraphNode } from "./graph";
