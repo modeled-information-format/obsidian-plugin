@@ -2,7 +2,7 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-24T12:15:00Z
+modified: 2026-12-30T10:46:43Z
 namespace: _semantic/reference
 title: MIF for Obsidian
 tags:
@@ -124,6 +124,9 @@ and caches it. Embeddings are stored in each bundle's `.mif/vectors.db`, with a 
   show the ontology chain as the bundle uses it, from the action box's
   **Ontology** tab, as a modal or in a tab
   ([how-to](docs/how-to/ontologies-and-entities.md#see-how-the-bundle-uses-its-ontology)).
+- **Process diagram:** a process drawn from its records, with the condition
+  on each branch, once the bundle's configuration names the types of its
+  ontology ([how-to](docs/how-to/process-diagram.md)).
 - **Expanded diagrams:** every drawn Mermaid diagram has an **Expand
   diagram** button that opens it in a dialog close to the size of the
   window, to zoom (scroll, `+`, `-`), move (drag, arrow keys), fit (`0`),

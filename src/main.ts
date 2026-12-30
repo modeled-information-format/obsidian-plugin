@@ -38,6 +38,7 @@ import { EMBEDDED_MCP, ensureMcpFile, type UnpackNode } from "./mcpUnpack";
 import { reviewBanners, ReviewNotice } from "./reviewNotice";
 import { confirmReject, PromoteModal, REVIEW_VIEW, ReviewView } from "./reviewView";
 import { watchDiagrams } from "./diagramView";
+import { openProcessDiagramTab, PROCESS_DIAGRAM_VIEW, ProcessDiagramModal, ProcessDiagramView } from "./processDiagramView";
 import { ONTOLOGY_ATLAS_VIEW, ONTOLOGY_DIAGRAMS_VIEW, ONTOLOGY_HEALTH_VIEW, ONTOLOGY_LENS_VIEW, ONTOLOGY_VIEWS, OntologyTabView, OntologyViewsControls } from "./ontologyViewsHost";
 
 export default class MifPlugin extends Plugin {
@@ -112,6 +113,9 @@ export default class MifPlugin extends Plugin {
     };
     this.ontologyViews = new OntologyViewsControls(ontologyHost);
     for (const spec of ONTOLOGY_VIEWS) view(spec.type, (leaf) => new OntologyTabView(leaf, spec, ontologyHost, this.ontologyViews));
+    view(PROCESS_DIAGRAM_VIEW, (leaf) => new ProcessDiagramView(leaf, ontologyHost));
+    this.addCommand({ id: "open-process-diagram", name: "Open process diagram", callback: () => new ProcessDiagramModal(ontologyHost).open() });
+    this.addCommand({ id: "open-process-diagram-tab", name: "Open process diagram in a tab", callback: () => void openProcessDiagramTab(ontologyHost) });
     this.cli = new MifCli(this.app, this.manager, () => this.settings);
     this.cli.pluginVersion = this.manifest.version;
     this.evaluation = new Evaluation(this.app, this.manager, this.cli, () => this.manifest.version);

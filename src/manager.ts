@@ -23,6 +23,7 @@ import {
   applyTextFix,
   citationMirrorDiagnostics,
   hasCitationSection,
+  hasProcessSettings,
   syncCitations,
   buildIndex,
   buildRegistry,
@@ -58,6 +59,7 @@ import {
   keywordPassage,
   keywordRank,
   openingText,
+  processSettings,
   titleOf,
   type KeywordIndex,
   type KeywordPassage,
@@ -314,6 +316,8 @@ export class MifManager extends Events {
           info.configIssues.push(...info.registry.errors);
           // After the registry: a wrong retrieval setting is reported, and does not undo the bundle's relationship types.
           info.configIssues.push(...resolveRetrieval(this.settings(), info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
+          // Only a section that is there can be wrong: a bundle without processes needs none.
+          if (hasProcessSettings(info.vaultBlock)) info.configIssues.push(...processSettings(info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
         } catch (err) {
           info.configIssues = [`${configPath}: ${(err as Error).message}`];
         }

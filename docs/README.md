@@ -2,7 +2,7 @@
 id: 7293619c-c184-5265-af9f-043fd575672f
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-30T10:46:43Z
 namespace: _semantic/reference
 title: Documentation
 tags:
@@ -30,6 +30,8 @@ relationships:
   target: how-to/relationships.md
 - type: relates-to
   target: how-to/ontologies-and-entities.md
+- type: relates-to
+  target: how-to/process-diagram.md
 - type: relates-to
   target: how-to/freshness.md
 - type: relates-to
@@ -118,6 +120,7 @@ them as they are.
 - [Fix what the diagnostics report](how-to/fix-problems.md)
 - [Work with relationships](how-to/relationships.md)
 - [Use ontologies, namespaces, and entities](how-to/ontologies-and-entities.md)
+- [Draw a process from its records](how-to/process-diagram.md)
 - [Track freshness and validity](how-to/freshness.md)
 - [Cite sources and compress long concepts](how-to/citations-and-compression.md)
 - [Export JSON-LD and query MIF data](how-to/export-and-query.md)
@@ -158,6 +161,7 @@ them as they are.
 - relates-to [Fix what the diagnostics report](how-to/fix-problems.md)
 - relates-to [Work with relationships](how-to/relationships.md)
 - relates-to [Use ontologies, namespaces, and entities](how-to/ontologies-and-entities.md)
+- relates-to [Draw a process from its records](how-to/process-diagram.md)
 - relates-to [Track freshness and validity](how-to/freshness.md)
 - relates-to [Cite sources and compress long concepts](how-to/citations-and-compression.md)
 - relates-to [Export JSON-LD and query MIF data](how-to/export-and-query.md)

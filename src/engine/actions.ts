@@ -99,6 +99,8 @@ export const COMMAND_ACTIONS: readonly Action[] = [
   command("Ontology", "open-ontology-atlas-tab", "Ontology atlas in a tab", "map"),
   command("Ontology", "open-ontology-lens-tab", "Ontology lens in a tab", "focus"),
   command("Ontology", "open-ontology-diagrams-tab", "Ontology diagrams in a tab", "workflow"),
+  command("Ontology", "open-process-diagram", "Process diagram", "git-fork"),
+  command("Ontology", "open-process-diagram-tab", "Process diagram in a tab", "git-fork"),
 ];
 
 const TYPE_ICON: Record<BaseType, string> = { semantic: "lightbulb", episodic: "calendar-clock", procedural: "list-ordered" };

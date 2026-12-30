@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:45:18Z
+modified: 2026-12-30T10:46:43Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -410,3 +410,35 @@ not there, and reloads. It changes nothing else in the file. It writes
 `embeddingModel` only when a model is known: the expected model is set, or
 the bundle's notes name a single model in their `embedding` blocks. See
 [Commands](commands.md).
+
+## Names for the process diagram
+
+The [process diagram](../how-to/process-diagram.md) is drawn from records whose
+types your ontology names. The section `process_diagram` under `obsidian_mif`
+in `<bundle>/.mif/config.yaml` says which names those are. This device has no
+setting for it.
+
+| Key | Holds | Needed |
+|---|---|---|
+| `processes` | Entity types of a process record | Yes |
+| `contains` | Relationship types from a process to its elements | Yes |
+| `order` | Relationship types from an element to the one that comes next | Yes |
+| `steps`, `decisions`, `events`, `exceptions` | Entity types of each kind of element | No. An element of any other type is drawn in a form of its own, and named below the diagram |
+| `exception_links` | Relationship types between an exception and other elements | No |
+| `described_by` | Relationship types from a step to the process that describes it | No |
+| `details` | Entity attributes whose value stands below an element's name | No |
+| `branches` | Where a decision states its branches, as in the next table | No |
+
+Each key except `branches` holds a list of names. A type can be in one list
+only.
+
+| Key in `branches` | Holds | Needed |
+|---|---|---|
+| `attribute` | The entity attribute with the list of branches | Yes |
+| `label` | The key of a branch's label | Yes |
+| `target` | The key that holds the `entity_id` of the element the branch leads to | Yes |
+| `condition` | The key of a branch's condition, in words | No |
+| `default` | The key that is `true` for the branch to take when no other fits | No |
+
+A section with a mistake draws no diagram. The diagram's window and the bundle
+report name each mistake.
