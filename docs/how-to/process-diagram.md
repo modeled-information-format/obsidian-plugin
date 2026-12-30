@@ -147,8 +147,12 @@ A decision that lists no branches is not named, because a decision that joins
 branches has none.
 
 First decide whether the records or the configuration is wrong. If the list names
-every branch, or every element of one type, correct the configuration and leave
-the records as they are.
+many branches, or many elements of one type, compare the names in the
+configuration with those in your records:
+
+- If they differ, correct the side that has the mistake.
+- If they agree, the records are wrong. For example, the elements have no
+  `entity_id`, or the process contains another process as an element.
 
 To correct records:
 

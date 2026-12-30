@@ -465,5 +465,5 @@ same.
   `details`, or `default` is not listed, because a process can do without
   these.
 
-If every branch, or every element of one type, is named under **What does not fit
-together**, correct the configuration and not the records.
+To decide whether the configuration or the records are wrong, see
+[Correct what does not fit together](../how-to/process-diagram.md#correct-what-does-not-fit-together).
