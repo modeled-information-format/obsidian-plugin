@@ -11,7 +11,7 @@
 import { MarkdownView, Notice, TFile, type App, type Plugin } from "obsidian";
 
 import { digest, isNestedValue, NESTED_KEYS, scalarText, topLevelModel, type Diagnostic } from "./engine";
-import { renderField, type FieldFormHost } from "./fieldForm";
+import { ListItemModal, renderField, type FieldFormHost } from "./fieldForm";
 import type { MifManager } from "./manager";
 import type { NestedMode } from "./settings";
 
@@ -223,7 +223,7 @@ export class NestedProperties {
     const put = (current: unknown) => {
       body.empty();
       if (concept && ctx.key === "relationships") this.relationships(body, concept.file);
-      else if (concept && NESTED_KEYS.includes(ctx.key)) this.form(body, concept.file, ctx.key, current, this.host.manager.get(concept.file.path)?.diagnostics ?? concept.diagnostics);
+      else if (concept && NESTED_KEYS.includes(ctx.key)) this.form(body, concept.file, ctx.key, current, this.host.manager.get(concept.file.path)?.diagnostics ?? concept.diagnostics, () => put(this.host.manager.get(concept.file.path)?.frontmatter?.[ctx.key] ?? current));
       else tree(body, current);
       this.rows.set(details, { shape: shape(current), redraw: put });
     };
@@ -245,12 +245,17 @@ export class NestedProperties {
     }
   }
 
-  private form(body: HTMLElement, file: TFile, key: string, value: unknown, diagnostics: Diagnostic[]): void {
+  /** `refused` draws the fields again, with what the note still holds. */
+  private form(body: HTMLElement, file: TFile, key: string, value: unknown, diagnostics: Diagnostic[], refused: () => void): void {
+    const { manager } = this.host;
     const host: FieldFormHost = {
       commit: async (path, next) => {
-        const ok = await this.host.manager.editField(file, path, next);
-        if (!ok) new Notice("MIF: the change was not saved.");
+        const ok = await manager.editField(file, path, next);
+        if (ok) return;
+        new Notice("MIF: the change was not saved.");
+        refused();
       },
+      ...(manager.fillsInFirst ? { add: (path, model, template) => new ListItemModal(this.host.app, model, template, (item) => manager.addItem(file, path, item)).open() } : {}),
     };
     renderField(host, body, topLevelModel(key), [key], value, diagnostics);
   }

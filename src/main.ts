@@ -3,10 +3,10 @@
 import { FileSystemAdapter, MarkdownRenderChild, MarkdownView, normalizePath, Notice, Platform, Plugin, TFile, type App, type Command, type WorkspaceLeaf } from "obsidian";
 
 import { ActionModal } from "./actionModal";
-import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, newOntologyReference, promoteToConcept, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
+import { accessCleanLines, blockCleanLines, comparisonMarkdown, evaluationMarkdown, modelText, recordedModel, retrievalWriteLines, verificationLines, COMMAND_ACTIONS, RESERVED_FILENAMES, compressionState, hasCitationSection, newConceptText, newOntologyReference, promoteToConcept, rulesOf, targetStyle, typeActions, updateFrontmatter, visibleNamespaces, visibleTypes, type BaseScope, type BaseType, type ConceptRef, type Corpus, type OntologyDef } from "./engine";
 import { isFirstBodySection, renderCompressed } from "./compressionView";
 import { MifManager } from "./manager";
-import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, slugify, type NewConceptInput, type OntologyHints } from "./modals";
+import { BundlePicker, ConfirmModal, ConvertModal, NewConceptModal, ReportModal, requiredAttributes, slugify, type NewConceptInput, type OntologyHints } from "./modals";
 import { DEFAULT_SETTINGS, loadSettings, type MifSettings } from "./settings";
 import { MifSettingTab } from "./settingTab";
 import { runFidelitySpike } from "./spikes/fidelity";
@@ -1056,15 +1056,18 @@ export default class MifPlugin extends Plugin {
       },
       entityTypes: (ontology, type) =>
         corpus.has(ontology) ? [...visibleTypes(ontology, corpus).values()].filter((t) => t.base === type).map((t) => t.name).sort() : [],
+      required: (ontology, entityType) => {
+        return requiredAttributes(rulesOf(corpus).composed(ontology, entityType));
+      },
     };
     const similar = async (title: string) =>
       (await this.cli.duplicatesOf(root, title)).map((h) => ({ title: h.title ?? h.path ?? h.id, path: h.path, cosine: h.cosine ?? 0 }));
     new NewConceptModal(this.app, root, (input) => this.createConcept(input), hints, similar, preset).open();
   }
 
-  private async createConcept(input: NewConceptInput): Promise<void> {
+  /** Create the concept and open it; false when strict mode does not save it. */
+  private async createConcept(input: NewConceptInput): Promise<boolean> {
     const folder = normalizePath(input.folder || "/");
-    if (folder !== "/" && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
     const base = `${folder === "/" ? "" : `${folder}/`}${slugify(input.title)}`;
     let path = `${base}.md`;
     for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${base}-${n}.md`;
@@ -1079,12 +1082,20 @@ export default class MifPlugin extends Plugin {
       const root = this.manager.rootFor(`${base}.md`) ?? "";
       const loaded = this.manager.bundleInfo(root)?.corpus.has(input.ontology) ?? false;
       const extra: Record<string, unknown> = { ontology: newOntologyReference(input.ontology, loaded) };
-      if (input.entityType) extra.entity = { name: input.title, entity_type: input.entityType };
+      if (input.entityType) extra.entity = { name: input.title, entity_type: input.entityType, ...input.attributes };
       text = updateFrontmatter(text, extra);
     }
+    await this.manager.fetchNamed(path, text);
+    const refused = this.manager.refusal(path, text);
+    if (refused) {
+      new Notice(`MIF: not created — ${refused}`);
+      return false;
+    }
+    if (folder !== "/" && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
     const file = await this.app.vault.create(path, text);
     await this.app.workspace.getLeaf(false).openFile(file);
     if (this.manager.rootFor(path) === null) new Notice(`MIF: ${path} is outside every MIF bundle, so it won't be validated.`);
+    return true;
   }
 
   /** The active note's bundle; otherwise (no note, or a .base / canvas open) the first bundle. */
@@ -1400,8 +1411,7 @@ export default class MifPlugin extends Plugin {
     const concepts = [...bundleIndex.concepts.values()].sort((a, b) => a.path.localeCompare(b.path));
     new RelationshipModal(this.app, types, concepts, bundlePath, draft, async (type, target, strength) => {
       const rel = { type, target, strength };
-      if (index === undefined) await this.manager.addRelationship(file, rel);
-      else await this.manager.updateRelationship(file, index, rel);
+      return index === undefined ? this.manager.addRelationship(file, rel) : this.manager.updateRelationship(file, index, rel);
     }).open();
   }
 
@@ -1413,6 +1423,7 @@ export default class MifPlugin extends Plugin {
         promoteToConcept(text, { type, id: crypto.randomUUID(), created: new Date(file.stat.ctime) }),
       );
       if (ok) await this.manager.analyzeFile(file);
+      return ok;
     }).open();
   }
 }

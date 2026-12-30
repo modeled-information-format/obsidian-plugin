@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T14:12:37Z
+modified: 2026-12-30T15:35:10Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -76,6 +76,7 @@ The names that the process diagram needs are only in that file; see
 | Notes whose frontmatter stays open | `frontmatterKeptOpen` | none | Concepts that are never folded, whatever the setting above says. Set with the command **Keep this note's frontmatter open**; follows a note when it is renamed |
 | Ignore expired (bundle report) | `reportIgnoreExpired` | off | Leave the warnings of expired concepts out of the bundle report; their errors still count. Set with the checkbox in the report |
 | Linked folders outside the vault | `linkedFolders` | none | Absolute paths, one per line (desktop). A bundle that `linked_bundles` in `.mif/config.yaml` names outside the vault is read only if it is in one of these folders |
+| Strict mode | `strictMode` | off | Do not save a record that has errors: see [Strict mode](#strict-mode) |
 | Check figures and dates against linked concepts | `claimDiagnostics` | off | Report `claim-figure-unstated` and `claim-date-unstated`: a line that links a concept and states a figure or date that concept does not state. Off by default, because a link is often a cross-reference and not a source. The MCP tool `mif_vault_check_claims` runs the same check on request whatever this is set to |
 | Track access | `accessTracking` | off | Count how often and how lately each concept is read: when you open it in Obsidian, and when an MCP client reads it with `mif_vault_get_concept` or as a resource. A search hit or a listing is not a read. At most one read an hour is counted per concept. The counts are kept on this device in each bundle's `.mif/local/access.json`, in a folder git ignores; no note is written. Off records nothing and creates nothing. See [Files the plugin writes](files.md) |
 | Access keeps concepts fresh | `accessReinforcesFreshness` | on | A concept with a decay model decays from the last read recorded on this device, as it does from `temporal.lastAccessed` in the note; the later of the two counts. Off: recorded reads never change freshness. `temporal.lastAccessed` already in a note is read either way |
@@ -239,6 +240,40 @@ command, and the plugin loads no model and makes no network call of its
 own. Adding one would mean a model download and a new dependency, so there
 is no reranking setting. It becomes possible if mif-cli gains a rerank
 command that runs on the device.
+
+## Strict mode
+
+With `strictMode` on, the plugin does not save a record that would have an
+error in [Diagnostic codes](diagnostics.md). It names the errors and leaves the
+note as it is.
+
+- **What it covers:** the commands, dialogs, and panels that change or create a
+  concept, quick fixes, bulk changes to relationships, and the write tools of
+  MCP clients.
+- **Repairs:** a change that removes at least one error and adds none is saved,
+  so that a record with several errors can be repaired one at a time. Some
+  errors hide others, such as an ontology that is not loaded. A repair that only
+  shows what was hidden is saved too.
+- **New list entries:** **Add citation** and the other **Add** buttons of the
+  properties open a dialog, so that you fill in an entry before it is saved.
+- **Stricter checks:** `undeclared-attribute` and `undeclared-namespace` are
+  errors and not warnings.
+- **Ontologies:** if a change names an ontology that is not on this device, and
+  **Download ontologies from mif-spec.dev** is on, the plugin downloads it
+  first. Otherwise it refuses the change.
+
+Strict mode does not hold back:
+
+- what you type in the editor or in Obsidian's own properties;
+- what the plugin keeps up to date by itself: the `modified` date, the mirrored
+  sections in Sync mode, the `embedding` block, the relationship targets after a
+  move, and the end date of a concept that another one supersedes;
+- undoing a bulk change to relationships, which puts back what was there;
+- the relationships of other concepts that are pointed at another concept,
+  because an MCP client superseded or merged the one they led to, or because you
+  rejected a concept that superseded an older one;
+- a change that leaves the record itself without errors, but not another record
+  that links to it. The other record then shows the error.
 
 ## Ontologies to load
 

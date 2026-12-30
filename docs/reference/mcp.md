@@ -2,7 +2,7 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-30T15:35:10Z
 namespace: _semantic/reference
 title: MCP server
 tags:
@@ -515,6 +515,9 @@ id that two notes carry is never resolved to one of them: both are named.
   not written to; the tool says so.
 - A change that would add a schema error is refused, and the error is
   returned.
+- With [strict mode](settings.md#strict-mode) on, a new concept with any error
+  is refused, and so is a change that leaves errors, unless it repairs one and
+  adds none. The reason is returned.
 - The mirrored `## Relationships` and `## Citations` sections are rebuilt
   from the frontmatter; a tool cannot write them.
 - A concept an agent writes is marked `sourceType: agent_inferred`. One it

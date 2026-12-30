@@ -44,6 +44,7 @@ import {
   syncMirror,
   titleForTarget,
   toBundleConcept,
+  toLf,
   updateFrontmatter,
   updateRelationship,
   validateBundleConfig,
@@ -111,6 +112,7 @@ import {
   bundleProblemText,
   checkBundleOntologies,
   describedEntity,
+  checkConceptRelationships,
   entityClaim,
   linkedBundle,
   linkedBundleEntries,
@@ -234,6 +236,22 @@ const describeLegacy = (s: LegacySigns) =>
 
 const linkedOf = (info: BundleInfo): LinkedBundle[] => (info.linkedIndex ??= info.linked.map((s) => linkedBundle(s.name, s.root, s.concepts, s.files)));
 
+/** `general` without what `own` says too: one problem of one relationship is reported once, by the check that knows more. */
+function withoutRepeats(general: readonly Diagnostic[], own: readonly Diagnostic[]): Diagnostic[] {
+  const said = (code: string, d: Diagnostic) => own.some((o) => o.code === code && o.path[1] === d.path[1]);
+  return general.filter((d) => !(d.code === "broken-target" && said("missing-target", d)) && !(d.code === "undeclared-type" && said("undeclared-relationship", d)));
+}
+
+/**
+ * What an error is about: its code and its place, without the position of a
+ * list entry, which moves when an entry before it is removed. The message is
+ * left out: it names other fields, such as a title, that a repair may change.
+ */
+const errorKey = (d: Diagnostic): string => [d.code, ...d.path.map((k) => (/^\d+$/.test(String(k)) ? "#" : String(k)))].join("\n");
+
+/** Errors that end the ontology check of a concept, so that others show only once they are repaired. */
+const ENDS_CHECK: ReadonlySet<string> = new Set(["ontology-not-found", "unknown-type"]);
+
 export class MifManager extends Events {
   private readonly files = new Map<string, FileState>();
   private bundles = new Map<string, BundleInfo>();
@@ -242,7 +260,11 @@ export class MifManager extends Events {
   /** Values Obsidian rewrote out from under MIF (Spike B), per file. */
   private readonly rewrites = new Map<string, Diagnostic[]>();
   /** Files the user has typed into since their last save (Sync mode). */
-  private readonly dirty = new Set<string>();
+  /** Notes with an edit that is not stamped yet, by the number of the last one. */
+  private readonly dirty = new Map<string, number>();
+  private edits = 0;
+  /** Whether a note has changed since the indexes were built. */
+  private indexBehind = false;
   private readonly stampTimers = new Map<string, number>();
   /** Files whose stamp waits until the user stops editing them (Sync mode). */
   private readonly pendingStamps = new Set<string>();
@@ -544,7 +566,7 @@ export class MifManager extends Events {
     if (got.length) this.refreshCorpora();
   }
 
-  private semanticFor(state: FileState, path: string): SemanticReport | undefined {
+  private semanticFor(state: Pick<FileState, "root" | "concept">, path: string): SemanticReport | undefined {
     const info = this.bundles.get(state.root);
     if (!info || !state.concept) return undefined;
     return semanticDiagnostics(state.concept.frontmatter, state.concept.body, path, {
@@ -552,6 +574,7 @@ export class MifManager extends Events {
       reservedPrefixes: info.reservedPrefixes,
       sharedAgreements: info.sharedAgreements,
       entities: info.entities,
+      strict: this.settings().strictMode,
       downloadable: this.store ? new Set([...this.store.catalogIds()].filter((id) => !info.corpus.has(id))) : new Set(),
       defaultOntology: this.settings().defaultOntology || undefined,
       ...(info.ontologies?.scope === "vault" && this.store ? { leftOut: new Map(info.ontologies.leftOut.flatMap((id) => (this.store!.cached().has(id) ? [[id, this.store!.cached().get(id)!] as const] : []))) } : {}),
@@ -1192,6 +1215,7 @@ export class MifManager extends Events {
   }
 
   private scheduleIndex(): void {
+    this.indexBehind = true;
     window.clearTimeout(this.indexTimer);
     // In a large bundle a rebuild takes seconds, and something may change all the time (a background ingest): it never takes more than a share of the time.
     this.indexTimer = window.setTimeout(() => this.rebuildIndexes(), Math.max(150, this.rebuildTook * 4));
@@ -1200,6 +1224,7 @@ export class MifManager extends Events {
   /** Rebuild every bundle's relationship index and its bundle-wide checks. */
   rebuildIndexes(): void {
     window.clearTimeout(this.indexTimer);
+    this.indexBehind = false;
     const started = performance.now();
     this.followDeclared();
     const diags = new Map<string, Diagnostic[]>();
@@ -1215,16 +1240,13 @@ export class MifManager extends Events {
       info.index = buildIndex(concepts, info.registry, files);
       info.described = new Set(concepts.flatMap((c) => describedEntity(c.frontmatter) ?? []));
       const linked = linkedOf(info);
-      const found = checkBundleOntologies({ index: info.index, rules: rulesOf(info.corpus), entities: info.entityClaims, linked, strict: false });
+      const found = checkBundleOntologies({ index: info.index, rules: rulesOf(info.corpus), entities: info.entityClaims, linked, strict: this.settings().strictMode });
       // A bundle without concepts or ontologies is not wrong here; a concept that names an ontology says itself that it is not loaded.
       info.ontologyProblems = found.bundle.filter((p) => p.code !== "no-records" && p.code !== "no-ontologies");
       const general = bundleDiagnostics(info.index, { claims: this.settings().claimDiagnostics, linked: (id) => linked.some((b) => b.byId.has(id)) });
       for (const bundlePath of new Set([...general.keys(), ...found.concepts.keys()])) {
         const own = found.concepts.get(bundlePath) ?? [];
-        // One problem of one relationship is reported once, by the check that knows more.
-        const said = (code: string, d: Diagnostic) => own.some((o) => o.code === code && o.path[1] === d.path[1]);
-        const rest = (general.get(bundlePath) ?? []).filter((d) => !(d.code === "broken-target" && said("missing-target", d)) && !(d.code === "undeclared-type" && said("undeclared-relationship", d)));
-        diags.set(this.toVaultPath(info.root, bundlePath), [...rest, ...own]);
+        diags.set(this.toVaultPath(info.root, bundlePath), [...withoutRepeats(general.get(bundlePath) ?? [], own), ...own]);
       }
     }
     this.bundleDiags = diags;
@@ -1278,19 +1300,32 @@ export class MifManager extends Events {
    * read back: a mismatch is reported, never silent. A background write
    * (Sync mode's stamp) reports refusals and mismatches to the debug log
    * only, and its caller retries; a write the user started shows a notice.
+   * With strict mode on, a write the user started is refused if it leaves
+   * the record with errors. `follow` marks a write that only follows from
+   * another one, or from a move: it is not checked, and neither is a
+   * background write, whose caller asks `refusal` where the text is new.
+   * `refused` takes the reason in place of the notice.
    */
-  async write(file: TFile, edit: (text: string) => string, opts: { background?: boolean } = {}): Promise<boolean> {
+  async write(file: TFile, edit: (text: string) => string, opts: { background?: boolean; follow?: boolean; refused?: (why: string) => void } = {}): Promise<boolean> {
+    const checked = !opts.background && !opts.follow && this.settings().strictMode;
     let expected: string | undefined;
     try {
+      if (checked) {
+        const now = await this.app.vault.read(file);
+        await this.fetchNamed(file.path, edit(now), now);
+      }
       await this.app.vault.process(file, (text) => {
         const out = edit(text);
+        const refused = checked ? this.refusal(file.path, out, text) : undefined;
+        if (refused) throw new WriteError(refused);
         expected = out;
         this.ownWrites.set(file.path, out);
         return out;
       });
     } catch (err) {
       if (err instanceof WriteError || (err instanceof Error && err.name === "FrontmatterError")) {
-        if (!opts.background) new Notice(`MIF: not saved — ${err.message}`);
+        if (opts.refused) opts.refused(err.message);
+        else if (!opts.background) new Notice(`MIF: not saved — ${err.message}`);
         this.debug("write-refused", { path: file.path, message: err.message, background: !!opts.background });
         return false;
       }
@@ -1305,6 +1340,101 @@ export class MifManager extends Events {
     }
     this.debug("write", { path: file.path, bytes: actual.length });
     return true;
+  }
+
+  /** The errors that the plugin would report for a concept with this text at this path. */
+  private errorsOf(path: string, text: string): Diagnostic[] {
+    const root = this.rootFor(path);
+    const info = root === null ? undefined : this.bundles.get(root);
+    if (root === null || !info) return [];
+    const { diagnostics, isConcept, frontmatter } = analyze(text, { namespaces: info.namespaces });
+    if (!isConcept) return [];
+    const errors = (list: readonly Diagnostic[]) => list.filter((d) => d.severity === "error");
+    const bundlePath = this.toBundlePath(root, path);
+    const concept = toBundleConcept(bundlePath, text);
+    if (!concept) return errors(diagnostics);
+    // With scope "vault", an ontology that this text is the first to name is not loaded yet.
+    const id = (frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+    if (typeof id === "string" && !info.corpus.has(id)) this.selectCorpus(info, [id]);
+    if (!info.index) this.rebuildIndexes();
+    const linked = linkedOf(info);
+    const index = this.currentIndex(root, info.index!);
+    const own = checkConceptRelationships({ index, rules: rulesOf(info.corpus), entities: info.entityClaims, linked, strict: this.settings().strictMode }, concept);
+    const general = bundleDiagnostics(buildIndex([concept], info.registry, index.files)).get(bundlePath) ?? [];
+    return errors([...diagnostics, ...(this.semanticFor({ root, concept }, path)?.diagnostics ?? []), ...withoutRepeats(general, own), ...own]);
+  }
+
+  /** The index with the concepts as they are now; its edges are those of the last rebuild. */
+  private currentIndex(root: string, index: BundleIndex): BundleIndex {
+    if (!this.indexBehind) return index;
+    const concepts = new Map<string, BundleConcept>();
+    const byId = new Map<string, string>();
+    for (const { root: of, concept } of this.files.values()) {
+      if (of !== root || !concept) continue;
+      concepts.set(concept.path, concept);
+      if (typeof concept.frontmatter.id === "string") byId.set(concept.frontmatter.id.toLowerCase(), concept.path);
+    }
+    return { ...index, concepts, byId, files: new Set([...index.files, ...concepts.keys()]) };
+  }
+
+  /**
+   * The errors that `before` holds, with those that one of them kept from
+   * being seen: a repair of that one shows them, and does not add them.
+   */
+  private errorsHeld(path: string, before: string, next: string, found: readonly Diagnostic[]): Diagnostic[] {
+    const held = this.errorsOf(path, before);
+    if (held.some((d) => d.code === "crlf") && !next.includes("\r\n")) return [...held, ...this.errorsHeld(path, toLf(before), next, found)];
+    const gone = (d: Diagnostic) => !found.some((f) => f.code === d.code);
+    const ended = held.filter((d) => ENDS_CHECK.has(d.code) && gone(d));
+    if (ended.length) {
+      const now = analyze(before).frontmatter;
+      const then = analyze(next).frontmatter;
+      const entityType = (then?.entity as { entity_type?: unknown } | undefined)?.entity_type;
+      const id = (then?.ontology as { id?: unknown } | undefined)?.id;
+      if (id !== undefined) {
+        const same = updateFrontmatter(before, { ontology: { ...(now?.ontology as object | undefined), id }, ...(entityType === undefined ? {} : { entity: { ...(now?.entity as object | undefined), entity_type: entityType } }) });
+        held.splice(0, held.length, ...ended, ...this.errorsOf(path, same));
+      }
+    }
+    // Without a projection the schema was not asked at all; its errors on fields that the change left alone were there.
+    if (held.some((d) => d.code === "projection" && gone(d))) {
+      const [now, then] = [analyze(before).frontmatter, analyze(next).frontmatter];
+      const alone = (d: Diagnostic) => JSON.stringify(getIn(now, d.path.slice(0, 1))) === JSON.stringify(getIn(then, d.path.slice(0, 1)));
+      held.push(...found.filter((d) => d.code.startsWith("schema-") && d.path.length > 0 && alone(d)));
+    }
+    return held;
+  }
+
+  /**
+   * Why strict mode does not save `next` at `path`, or undefined when it may
+   * be saved: strict mode is off, the record has no error, or the change
+   * repairs one and adds none. `before` is the text that is there now.
+   */
+  refusal(path: string, next: string, before?: string): string | undefined {
+    if (!this.settings().strictMode || next === before) return undefined;
+    const found = this.errorsOf(path, next);
+    if (!found.length) return undefined;
+    const held = before === undefined ? [] : this.errorsHeld(path, before, next, found).map(errorKey);
+    const kept = [...held];
+    const added = found.filter((d) => {
+      const at = kept.indexOf(errorKey(d));
+      if (at !== -1) kept.splice(at, 1);
+      return at === -1;
+    });
+    if (!added.length && found.length < held.length) return undefined;
+    return `strict mode saves no record with errors, and this one would have ${found.length}: ${[...new Set(found.map((d) => d.message))].join(" ")}`;
+  }
+
+  /** Download the ontology that a text is the first to name, when the setting allows, so that the text can be checked before it is saved. One that `before` names already has been asked for. */
+  async fetchNamed(path: string, text: string, before?: string): Promise<void> {
+    const root = this.rootFor(path);
+    const info = root === null ? undefined : this.bundles.get(root);
+    if (!info || !this.store || !this.settings().strictMode || !this.settings().downloadOntologies) return;
+    const named = (t: string) => (analyze(t).frontmatter?.ontology as { id?: unknown } | undefined)?.id;
+    const id = named(text);
+    if (before !== undefined && named(before) === id) return;
+    if (typeof id !== "string" || !id || info.corpus.has(id) || this.store.cached().has(id)) return;
+    if ((await this.store.download([id])).length) this.refreshCorpora();
   }
 
   async applyFix(file: TFile, fix: ManagedFix): Promise<void> {
@@ -1351,13 +1481,33 @@ export class MifManager extends Events {
     await this.analyzeFile(file);
   }
 
+  /** Whether a new list entry is filled in before it is saved: with strict mode on, an empty one may be refused. */
+  get fillsInFirst(): boolean {
+    return this.settings().strictMode;
+  }
+
+  /** Add an entry at the end of a list in the frontmatter, as the note is now. */
+  addItem(file: TFile, path: Array<string | number>, item: unknown): Promise<boolean> {
+    const list = getIn(this.files.get(file.path)?.analysis.frontmatter, path);
+    return this.editField(file, [...path, Array.isArray(list) ? list.length : 0], item);
+  }
+
   /** Edit one frontmatter path from the Properties panel (a user edit, for Sync mode). */
   async editField(file: TFile, path: Array<string | number>, value: unknown): Promise<boolean> {
+    const edited = this.dirty.has(file.path);
     this.markDirty(file.path);
+    const mark = this.dirty.get(file.path);
+    const before = await this.app.vault.read(file);
     const ok = await this.write(file, (text) => applyEdit(text, path, value));
     await this.analyzeFile(file);
+    if (!ok) {
+      // Nothing was written and nobody typed meanwhile: there is no edit to stamp.
+      if (!edited && this.dirty.get(file.path) === mark && (await this.app.vault.read(file)) === before) this.dirty.delete(file.path);
+      else this.scheduleStamp(file);
+      return false;
+    }
     this.scheduleStamp(file);
-    return ok;
+    return true;
   }
 
   // --- relationships ------------------------------------------------------------
@@ -1386,8 +1536,8 @@ export class MifManager extends Events {
   // --- migration ----------------------------------------------------------------
 
   /** Migrate one MIF 0.1 note in place, then drop a `.memory` infix. */
-  async migrate(file: TFile): Promise<boolean> {
-    const ok = await this.write(file, migrateConcept);
+  async migrate(file: TFile, refused?: (why: string) => void): Promise<boolean> {
+    const ok = await this.write(file, migrateConcept, refused ? { refused } : {});
     if (!ok) return false;
     const target = migratedPath(file.path);
     if (target !== file.path) {
@@ -1543,7 +1693,7 @@ export class MifManager extends Events {
           const out = retarget(text, self, moved);
           changed = out !== text;
           return out;
-        });
+        }, { follow: true });
         if (ok && changed) updated++;
         this.debug("retarget", { path: file.path, changed, mirror: this.mirrorLines(this.ownWrites.get(file.path) ?? "") });
         await this.analyzeFile(file, { quiet: true });
@@ -1570,7 +1720,7 @@ export class MifManager extends Events {
       if (!concept || malformedMirrorLines(concept.body).length === 0) continue;
       this.debug("repair", { path, mirror: this.mirrorLines(text) });
       const titleFor = this.titleFor(path);
-      if (await this.write(file, (t) => syncMirror(t, titleFor))) repaired++;
+      if (await this.write(file, (t) => syncMirror(t, titleFor), { follow: true })) repaired++;
       await this.analyzeFile(file);
     }
     if (repaired) new Notice(`MIF: repaired damaged relationship lines in ${repaired} note${repaired > 1 ? "s" : ""} after the move.`);
@@ -1579,7 +1729,7 @@ export class MifManager extends Events {
   // --- Stamping an edited note (both modes) and keeping its mirrors (Sync mode) ----
 
   markDirty(path: string): void {
-    if (this.rootFor(path) !== null) this.dirty.add(path);
+    if (this.rootFor(path) !== null) this.dirty.set(path, ++this.edits);
   }
 
   /**
@@ -1714,7 +1864,7 @@ export class MifManager extends Events {
     if (!fm) return;
     const current = typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : file.basename;
     new TitleModal(this.app, "Supersede with a new concept", `The new concept supersedes “${current}”: same type and namespace, valid from now. “${current}” stops being valid now.`, current, "Create", async (title) => {
-      await this.createSuperseding(file, title);
+      return (await this.createSuperseding(file, title)) !== undefined;
     }).open();
   }
 
@@ -1733,11 +1883,16 @@ export class MifManager extends Events {
     const nextPath = conceptPath(folder, title, (p) => this.app.vault.getAbstractFileByPath(this.toVaultPath(root, p)) !== null);
     const index = this.indexOfRoot(root);
     const text = supersedingConceptText({ path: oldPath, frontmatter: fm }, { path: nextPath, id: crypto.randomUUID(), now, title, ...(index ? { target: styledTarget(index, nextPath, oldPath, "relative") } : {}) });
+    const refused = this.refusal(this.toVaultPath(root, nextPath), text);
+    if (refused) {
+      new Notice(`MIF: not created — ${refused}`);
+      return undefined;
+    }
     const created = await this.app.vault.create(this.toVaultPath(root, nextPath), text);
     const temporal = fm.temporal && typeof fm.temporal === "object" ? (fm.temporal as Record<string, unknown>) : {};
     const until = typeof temporal.validUntil === "string" ? Date.parse(temporal.validUntil) : NaN;
     if (Number.isNaN(until) || until > now.getTime()) {
-      await this.write(file, (t) => applyEdit(t, ["temporal", "validUntil"], isoSeconds(now)));
+      await this.write(file, (t) => applyEdit(t, ["temporal", "validUntil"], isoSeconds(now)), { follow: true });
     }
     this.debug("supersede", { from: file.path, to: created.path });
     await this.analyzeFile(created, { quiet: true });

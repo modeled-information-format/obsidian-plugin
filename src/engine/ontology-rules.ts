@@ -88,6 +88,12 @@ function ownNamespaces(def: OntologyDef): Map<string, { written: string; entry: 
   return out;
 }
 
+/** Where the definition of an attribute is: in the entity type's own schema, or in a trait. */
+export function attributeDefinition(composed: ComposedType, key: string): AttributeDefinition | undefined {
+  const field = composed.fields.get(key);
+  return field && (field.origin === "entity" ? { root: composed.type.schema, property: key } : { root: field.schema });
+}
+
 export class OntologyRules {
   private readonly held = new Map<string, unknown>();
 
@@ -321,8 +327,7 @@ export class OntologyRules {
       const field = composed.fields.get(key);
       if (conflicts.has(key)) continue;
       if (field) {
-        const definition: AttributeDefinition = field.origin === "entity" ? { root: type.schema, property: key } : { root: field.schema };
-        const problem = valueProblem(definition, value);
+        const problem = valueProblem(attributeDefinition(composed, key)!, value);
         if (!problem) continue;
         const from = field.origin === "entity" ? `'${name}'` : `The trait '${field.origin}' of '${name}'`;
         out.push(problem.checked

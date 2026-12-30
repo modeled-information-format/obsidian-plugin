@@ -5,7 +5,7 @@
 // what an ontology allows.
 
 import type { Diagnostic } from "./analyze";
-import { relationshipLine, type BundleIndex } from "./bundle";
+import { relationshipLine, type BundleConcept, type BundleIndex } from "./bundle";
 import { RESERVED_FILENAMES, type Frontmatter } from "./convert";
 import { ontologyIdOf, problemSeverity, type OntologyProblem, type OntologyRules } from "./ontology-rules";
 import { frontmatterRelationships, relativePathFrom, resolveTarget } from "./relationships";
@@ -190,6 +190,44 @@ function finder(input: BundleOntologyInput, claims: ReadonlyMap<string, Frontmat
   };
 }
 
+/** What claims each entity: a file of its own, or a concept of this bundle that describes it. Linked bundles are not searched for entities. */
+function entityClaims(input: BundleOntologyInput): { claims: Map<string, Frontmatter[]>; files: Map<string, string[]> } {
+  const claims = new Map<string, Frontmatter[]>();
+  const files = new Map<string, string[]>();
+  const claim = (urn: string, fm: Frontmatter, file: string) => {
+    claims.set(urn, [...(claims.get(urn) ?? []), fm]);
+    files.set(urn, [...(files.get(urn) ?? []), file]);
+  };
+  for (const e of input.entities) claim(e.urn, { entity: { entity_type: e.kind } }, e.file);
+  for (const c of input.index.concepts.values()) {
+    const urn = describedEntity(c.frontmatter);
+    if (urn) claim(urn, c.frontmatter, c.path);
+  }
+  return { claims, files };
+}
+
+function relationshipDiagnostics(input: BundleOntologyInput, c: BundleConcept, find: ReturnType<typeof finder>): Diagnostic[] {
+  const { index, rules, strict } = input;
+  return rules.relationshipProblems(c.frontmatter, frontmatterRelationships(c.frontmatter), index.registry.declared, (target) => find(target, c.path)).map((p) => ({
+    severity: problemSeverity(p.code, strict),
+    code: p.code,
+    message: p.message,
+    path: p.path,
+    line: relationshipLine(c, p.path[1] as number),
+    fixes: [],
+  }));
+}
+
+/** What would be wrong with the relationships of a concept if the bundle held it as it is given here. */
+export function checkConceptRelationships(input: BundleOntologyInput, concept: BundleConcept): Diagnostic[] {
+  if (ontologyIdOf(concept.frontmatter) === undefined) return [];
+  const { index } = input;
+  const byId = new Map(index.byId);
+  if (typeof concept.frontmatter.id === "string") byId.set(concept.frontmatter.id.toLowerCase(), concept.path);
+  const held = { ...input, index: { ...index, byId, concepts: new Map(index.concepts).set(concept.path, concept) } };
+  return relationshipDiagnostics(held, concept, finder(held, entityClaims(held).claims));
+}
+
 /** Everything the bundle holds against the ontologies its concepts name, but for what each concept shows on its own (`OntologyRules.conceptProblems`). */
 export function checkBundleOntologies(input: BundleOntologyInput): BundleOntologyReport {
   const { index, rules, strict } = input;
@@ -204,18 +242,7 @@ export function checkBundleOntologies(input: BundleOntologyInput): BundleOntolog
     return report;
   }
 
-  // What claims each entity: a file of its own, or a concept of this bundle that describes it. Linked bundles are not searched for entities.
-  const claims = new Map<string, Frontmatter[]>();
-  const files = new Map<string, string[]>();
-  const claim = (urn: string, fm: Frontmatter, file: string) => {
-    claims.set(urn, [...(claims.get(urn) ?? []), fm]);
-    files.set(urn, [...(files.get(urn) ?? []), file]);
-  };
-  for (const e of input.entities) claim(e.urn, { entity: { entity_type: e.kind } }, e.file);
-  for (const c of index.concepts.values()) {
-    const urn = describedEntity(c.frontmatter);
-    if (urn) claim(urn, c.frontmatter, c.path);
-  }
+  const { claims, files } = entityClaims(input);
   for (const [urn, by] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (by.length > 1) add({ code: "repeated-entity", path: [urn], message: `Several files claim this entity, so no relationship to it is judged: ${[...by].sort().join(", ")}.` });
   }
@@ -226,16 +253,8 @@ export function checkBundleOntologies(input: BundleOntologyInput): BundleOntolog
     const id = ontologyIdOf(c.frontmatter);
     if (id === undefined) continue;
     for (const def of rules.chain(id)) used.add(def.id);
-    const problems = rules.relationshipProblems(c.frontmatter, frontmatterRelationships(c.frontmatter), index.registry.declared, (target) => find(target, c.path));
-    if (!problems.length) continue;
-    report.concepts.set(c.path, problems.map((p) => ({
-      severity: problemSeverity(p.code, strict),
-      code: p.code,
-      message: p.message,
-      path: p.path,
-      line: relationshipLine(c, p.path[1] as number),
-      fixes: [],
-    })));
+    const problems = relationshipDiagnostics(input, c, find);
+    if (problems.length) report.concepts.set(c.path, problems);
   }
   for (const id of [...used].sort()) for (const p of rules.ontologyProblems(id)) add(p, id);
   return report;

@@ -403,6 +403,8 @@ export function addEntityReference(app: App, manager: MifManager, file: TFile): 
     }
     list.push(entityReference({ urn: e.urn, name: e.name, entityType: e.typeName, role: e.role }));
     await manager.applyFix(file, { label: "entities", updates: { entities: list } });
+    const now = manager.get(file.path)?.frontmatter?.entities;
+    if (!Array.isArray(now) || !now.some((r) => (r as { entity?: { "@id"?: string } })?.entity?.["@id"] === e.urn)) new Notice(`MIF: the reference to "${e.name}" was not added. Its entity file is still in the bundle.`);
   });
 }
 
@@ -423,8 +425,9 @@ export function addCitationAuthor(app: App, manager: MifManager, file: TFile, in
       new Notice("MIF: that entity is already an author.");
       return;
     }
-    if (typeof current === "string" && current.trim()) new Notice(`MIF: replaced the plain-text author "${current}".`);
     const next = refs.length ? [...refs, ref] : ref;
-    await manager.editField(file, ["citations", index, "author"], next);
+    const saved = await manager.editField(file, ["citations", index, "author"], next);
+    if (!saved) new Notice(`MIF: "${e.name}" was not added as an author. Its entity file is still in the bundle.`);
+    else if (typeof current === "string" && current.trim()) new Notice(`MIF: replaced the plain-text author "${current}".`);
   });
 }
