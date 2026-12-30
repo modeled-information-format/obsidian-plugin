@@ -119,6 +119,9 @@ export interface ProcessSettings {
   problems: Array<{ path: string; message: string }>;
 }
 
+/** Whether a bundle's configuration has the section at all. */
+export const hasProcessSettings = (vaultBlock: unknown): boolean => isRecord(vaultBlock) && vaultBlock[PROCESS_BLOCK] !== undefined && vaultBlock[PROCESS_BLOCK] !== null;
+
 /** Reads the section from `obsidian_mif` of a bundle's configuration, as it was read. */
 export function processSettings(vaultBlock: unknown): ProcessSettings {
   const at = `/${VAULT_BLOCK}/${PROCESS_BLOCK}`;
@@ -182,34 +185,38 @@ const nameOf = (c: BundleConcept): string => {
   const given = [entityOf(c).name, c.frontmatter.title].find(isName);
   return given?.trim() ?? c.path.split("/").pop()!.replace(/\.md$/, "");
 };
+/** `value` as YAML reads it, with each number and yes or no spelled as in `raw`, where nothing but text was read. */
+function spelled(value: unknown, raw: unknown): unknown {
+  if (Array.isArray(value)) return value.map((v, i) => spelled(v, Array.isArray(raw) ? raw[i] : undefined));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, spelled(v, isRecord(raw) ? raw[k] : undefined)]));
+  if (typeof value !== "number" && typeof value !== "boolean" && typeof value !== "bigint") return value;
+  return typeof raw === "string" ? raw : String(value);
+}
+
 /**
  * The entity with each value as its author wrote it: YAML reads an unquoted
  * Yes as true and 3.0 as 3, and a diagram has to say "Yes" and "3.0".
  */
 function writtenEntity(c: BundleConcept): Record<string, unknown> {
   const block = c.text.split("\n").slice(1, c.bodyLine).join("\n").replace(/^---\s*$[\s\S]*/m, "");
-  const read: unknown = parseDocument(block, { schema: "failsafe", logLevel: "silent" }).toJS();
-  return isRecord(read) && isRecord(read.entity) ? read.entity : {};
+  const raw: unknown = parseDocument(block, { schema: "failsafe", logLevel: "silent" }).toJS();
+  return spelled(entityOf(c), isRecord(raw) ? raw.entity : undefined) as Record<string, unknown>;
 }
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Names in the section that no record of the bundle uses: most likely a slip, and never passed over in silence. */
+/**
+ * Names in the section that no record of the bundle uses, where a process
+ * cannot do without one: most likely a slip. That a bundle has no exception,
+ * or no step that another process describes, is no fault and is not told.
+ */
 export function unusedNames(index: BundleIndex, names: ProcessNames): string[] {
-  const types = new Set<string>();
-  const links = new Set<string>();
-  for (const c of index.concepts.values()) {
-    const type = typeOf(c);
-    if (type) types.add(type);
-  }
-  for (const list of index.outgoing.values()) for (const e of list) links.add(e.type);
-  const out: string[] = [];
-  for (const [key, held, what] of [
-    ["processes", types, "entity type"], ["steps", types, "entity type"], ["decisions", types, "entity type"], ["events", types, "entity type"], ["exceptions", types, "entity type"],
-    ["contains", links, "relationship type"], ["order", links, "relationship type"], ["exception_links", links, "relationship type"], ["described_by", links, "relationship type"],
-  ] as const) {
-    for (const name of names[LISTS[key]]) if (!held.has(name)) out.push(`${PROCESS_BLOCK}/${key} names the ${what} '${name}', and no record of this bundle has it.`);
-  }
-  return out;
+  const types = new Set([...index.concepts.values()].map(typeOf));
+  const links = new Set([...index.outgoing.values()].flatMap((list) => list.map((e) => e.type)));
+  const kinds = ["steps", "decisions", "events", "exceptions"] as const;
+  const noElement = !kinds.some((key) => names[key].some((name) => types.has(name)));
+  const missing = (keys: ReadonlyArray<keyof typeof LISTS>, held: Set<string | undefined>, what: string) =>
+    keys.flatMap((key) => names[LISTS[key]].filter((name) => !held.has(name)).map((name) => `${PROCESS_BLOCK}/${key} names the ${what} '${name}', and no record of this bundle has it.`));
+  return [...missing(noElement ? ["processes", ...kinds] : ["processes"], types, "entity type"), ...missing(["contains", "order"], links, "relationship type")];
 }
 
 /** The process records of a bundle, by path. */
@@ -273,8 +280,10 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
     const seen = new Set<string>();
     const list = (index.outgoing.get(from) ?? []).filter((e) => {
       const name = nameOf(index.concepts.get(from)!);
-      const key = `${e.type}\n${e.resolved ?? e.target}`;
-      if (e.kind === "empty") problems.push(`'${name}' states the relationship '${e.type}' without a target.`);
+      // Two places in one document are two targets.
+      const place = e.target.includes("#") ? e.target.slice(e.target.indexOf("#")) : "";
+      const key = `${e.type}\n${e.resolved ? `${e.resolved}${place}` : e.target}`;
+      if (e.kind === "empty") problems.push(`'${name}' states the relationship '${e.type}' ${place ? `to '${place}', which names no record` : "without a target"}.`);
       else if (seen.has(key)) problems.push(`'${name}' states the relationship '${e.type}' to '${e.resolved ? nameOf(index.concepts.get(e.resolved)!) : e.target}' more than once.`);
       else {
         seen.add(key);
@@ -347,6 +356,10 @@ export function processModel(index: BundleIndex, names: ProcessNames, path: stri
       const to = e.resolved && ids.get(e.resolved);
       if (!to || names.describedBy.includes(e.type)) {
         leadsOut(e, ids.get(at));
+        continue;
+      }
+      if (drawn.some((l) => l.type === e.type && l.to === to)) {
+        problems.push(`'${name}' states the relationship '${e.type}' to '${nameOf(index.concepts.get(e.resolved!)!)}' more than once.`);
         continue;
       }
       const form = names.order.includes(e.type) ? "order" : names.exceptionLinks.includes(e.type) ? "exception" : "other";

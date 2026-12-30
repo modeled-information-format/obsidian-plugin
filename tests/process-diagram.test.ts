@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import {
-  buildIndex, buildRegistry, loadYaml, mermaidText, PROCESS_EXAMPLE, processesOf, processMarkdown, processMermaid, processModel, processPaths, processSettings, toBundleConcept, unusedNames, vaultBlockOf,
+  buildIndex, buildRegistry, hasProcessSettings, loadYaml, mermaidText, PROCESS_EXAMPLE, processesOf, processMarkdown, processMermaid, processModel, processPaths, processSettings, toBundleConcept, unusedNames, vaultBlockOf,
   type BundleConcept, type ProcessNames,
 } from "../src/engine";
 
@@ -178,6 +178,23 @@ describe("records that do not fit together", () => {
     expect(model.elements.find((e) => e.path === "handed-over.md")!.details).toEqual(["No"]);
   });
 
+  it("leaves out an explicit null, and takes a value that YAML merges in", () => {
+    const none = repair(changed("brakes-hold.md", "when: It takes 3 m or more", "when: ~"));
+    expect(none.problems).toEqual([]);
+    expect(none.links.flatMap((l) => l.branches)).toContain("Slip");
+    const texts = changed("brakes-hold.md", "- name: Slip\n    when: It takes 3 m or more\n", "- <<: {name: Slip, when: 4.0}\n");
+    expect(repair(texts).links.flatMap((l) => l.branches)).toContain("Slip: 4");
+  });
+
+  it("tells two places in one document apart, and one between two elements only once", () => {
+    const add = (lines: string) => repair(changed("test-ride.md", "relationships:\n", `relationships:\n${lines}`));
+    const two = add("- type: run-by\n  target: /mechanic.md#a\n- type: run-by\n  target: /mechanic.md#b\n");
+    expect(two.problems).toEqual([]);
+    expect(two.outward).toHaveLength(repair().outward.length + 2);
+    expect(add("- type: goes-to\n  target: /brakes-hold.md#a\n").problems).toEqual(["'Test ride' states the relationship 'goes-to' to 'Do the brakes hold?' more than once."]);
+    expect(add("- type: run-by\n  target: '#a'\n").problems).toEqual(["'Test ride' states the relationship 'run-by' to '#a', which names no record."]);
+  });
+
   it("names a condition that is not text", () => {
     expect(problems(changed("brakes-hold.md", "when: It takes 3 m or more", "when: [3, 4]"))).toEqual(["The condition of the branch 'Slip' of 'Do the brakes hold?' is not text."]);
   });
@@ -230,6 +247,7 @@ describe("the names of a bundle", () => {
   it("are asked for when the section is not there", () => {
     for (const block of [undefined, null, {}, { retrieval: {} }]) {
       expect(processSettings(block)).toEqual({ problems: [{ path: at, message: "is not there, so nothing says which records are a process" }] });
+      expect(hasProcessSettings(block)).toBe(false);
     }
   });
 
@@ -247,12 +265,16 @@ describe("the names of a bundle", () => {
     ]);
   });
 
-  it("are told when no record has them", () => {
-    expect(unusedNames(index(text), names)).toEqual([]);
-    expect(unusedNames(index(text), { ...names, steps: ["work-stpe"], order: ["goes-too"] })).toEqual([
-      "process_diagram/steps names the entity type 'work-stpe', and no record of this bundle has it.",
+  it("are told when no record has them and a process needs them", () => {
+    const i = index(text);
+    expect(unusedNames(i, names)).toEqual([]);
+    expect(unusedNames(i, { ...names, processes: ["workflow", "worfklow"], order: ["goes-too"] })).toEqual([
+      "process_diagram/processes names the entity type 'worfklow', and no record of this bundle has it.",
       "process_diagram/order names the relationship type 'goes-too', and no record of this bundle has it.",
     ]);
+    // A process may well have no exception, no event and no step that another process describes.
+    expect(unusedNames(i, { ...names, events: ["none"], exceptions: ["none"], exceptionLinks: ["none"], describedBy: ["none"] })).toEqual([]);
+    expect(unusedNames(i, { ...names, steps: ["work-stpe"], decisions: [], events: [], exceptions: [] })).toEqual(["process_diagram/steps names the entity type 'work-stpe', and no record of this bundle has it."]);
   });
 
   it("find the process of a record", () => {
