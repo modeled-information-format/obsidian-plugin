@@ -38,6 +38,7 @@ export {
   malformedMirrorLines,
   mirrorDrift,
   linkTarget,
+  pathOutside,
   relativeTarget,
   removeRelationship,
   resolveTarget,
@@ -77,8 +78,8 @@ export {
 } from "./ontology";
 export { ontologyIdOf, OntologyRules, problemSeverity, rulesOf, visibleNamespaces, type OntologyCode, type OntologyProblem } from "./ontology-rules";
 export {
-  bundleProblemText, checkBundleOntologies, entityClaim, isConceptFile, linkedBundle, linkedBundleEntries,
-  type BundleOntologyReport, type BundleProblem, type EntityClaim, type LinkedBundle, type LinkedBundleEntry,
+  bundleProblemText, checkBundleOntologies, describedEntity, entityClaim, isConceptFile, linkedBundle, linkedBundleEntries, linkedTarget,
+  type BundleOntologyReport, type BundleProblem, type EntityClaim, type LinkedBundle, type LinkedBundleEntry, type LinkedTarget,
 } from "./ontology-check";
 export { CORE_ENTITY_TYPES, entityReference, entitySlug, entityUrn, parseEntityFile, referencedEntities, renderEntityFile, ENTITY_URN, type EntityRecord } from "./entities";
 export { LATEST_ONTOLOGY_VERSION, newOntologyReference, semanticDiagnostics, usefulSuggestions, type SemanticContext, type SemanticReport } from "./semantics";

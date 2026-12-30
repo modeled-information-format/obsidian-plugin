@@ -63,6 +63,8 @@ export interface RelationshipDecl {
 }
 
 export interface OntologyDef {
+  /** What is wrong with its file. */
+  problems?: string[];
   id: string;
   version: string;
   description?: string;
@@ -178,6 +180,7 @@ export function parseOntology(text: string, source: string): { def?: OntologyDef
   return {
     errors,
     def: {
+      ...(errors.length ? { problems: errors } : {}),
       id: o.id as string,
       version: scalarText(o.version ?? ""),
       description: typeof o.description === "string" ? o.description : undefined,

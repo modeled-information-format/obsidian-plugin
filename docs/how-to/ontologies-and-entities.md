@@ -2,7 +2,7 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T13:41:06Z
+modified: 2026-12-30T14:12:37Z
 namespace: _procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
@@ -106,9 +106,18 @@ linked_bundles:
 
 `name` is in lowercase with hyphens. `location` is a folder, relative to the
 bundle or absolute. The plugin reads the concepts there and never writes to
-them. A folder inside the vault is followed as its notes change. One outside
-the vault is read on desktop only, and again when you reload the bundle
-configuration. The bundle report names a linked bundle that cannot be read.
+them. It does not look in folders whose name starts with a dot, such as `.trash`.
+A folder inside the vault is followed as its notes change.
+
+A folder outside the vault is read on desktop only, and only if you allow it: add
+the folder, or one that holds it, to **Settings → MIF → Linked folders outside the
+vault**. It is read again when you reload the bundle configuration.
+
+The bundle report names a linked bundle that cannot be read.
+
+Write the target as the concept's `urn:mif:<id>` if you expect files in the
+other bundle to move: the plugin corrects paths only when it is the note with
+the relationship that moves.
 
 ## See how the bundle uses its ontology
 

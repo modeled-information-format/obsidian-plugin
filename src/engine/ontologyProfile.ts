@@ -9,7 +9,7 @@ import type { BundleIndex } from "./bundle";
 import { LinkResolver, statedRelationship } from "./claims";
 import { resolveTarget } from "./relationships";
 import { loadYaml } from "./yaml11";
-import { rulesOf } from "./ontology-rules";
+import { isSymmetric, rulesOf } from "./ontology-rules";
 import { flattenNamespaces, resolveChain, visibleTypes, type Corpus, type EntityTypeDef, type OntologyDef, type RelationshipDecl } from "./ontology";
 
 export const PROFILE_VERSION = 1;
@@ -193,10 +193,9 @@ export function chainSchema(ontologyId: string, corpus: Corpus): ChainSchema {
     for (const t of o.entityTypes) if (typeof t.name === "string" && t.name) types.set(t.name, { ontology: o.id, def: t });
     for (const name of Object.keys(o.relationships ?? {})) {
       const field = (key: string) => rules.relationshipField(ontologyId, name, key).value;
-      const list = (key: string) => (Array.isArray(field(key)) ? (field(key) as unknown[]).filter((x): x is string => typeof x === "string") : []);
       const description = o.relationships![name]!.description ?? rels.get(name)?.description;
       rels.set(name, {
-        ...anyEnds({ ...(description === undefined ? {} : { description }), from: list("from"), to: list("to"), ...(typeof field("symmetric") === "boolean" ? { symmetric: field("symmetric") as boolean } : {}) }),
+        ...anyEnds({ ...(description === undefined ? {} : { description }), from: rules.ends(ontologyId, name, "from"), to: rules.ends(ontologyId, name, "to"), ...(typeof field("symmetric") === "boolean" ? { symmetric: field("symmetric") as boolean } : {}) }),
         ontology: o.id,
       });
     }
@@ -238,8 +237,7 @@ export function declaredLink(schema: ChainSchema, rel: string, from: string, to:
   const d = relationshipDecl(schema, rel);
   if (!d) return null;
   const fits = (a: string, b: string) => admits(schema, d.from, a) && admits(schema, d.to, b);
-  // A symmetric relationship may run against its ends (§10.8.8).
-  return fits(from, to) || (d.symmetric === true && fits(to, from));
+  return fits(from, to) || (isSymmetric(rel, d.symmetric) && fits(to, from));
 }
 
 /** Typed relationships, other than relates-to and those open to any type at both ends, that a link between the two types could use. */
@@ -248,7 +246,7 @@ export function typedOptions(schema: ChainSchema, from: string, to: string): str
   for (const [name, d] of schema.rels) {
     if (RELATES_TO.has(name)) continue;
     if (d.from.includes("*") && d.to.includes("*")) continue;
-    if (admits(schema, d.from, from) && admits(schema, d.to, to)) out.push(name);
+    if (declaredLink(schema, name, from, to)) out.push(name);
   }
   return out.sort();
 }
@@ -428,8 +426,9 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
       });
     }
     for (const [name, r] of Object.entries(o.relationships ?? {})) {
-      const d = anyEnds(r);
-      relationships.push({ name, ontology: o.id, from: d.from, to: d.to, description: d.description ?? "", count: relCount.get(name) ?? 0 });
+      // The ends that hold in the chain, which another of its ontologies may state.
+      const { from, to } = schema.rels.get(name)!;
+      relationships.push({ name, ontology: o.id, from, to, description: r.description ?? "", count: relCount.get(name) ?? 0 });
     }
   }
 

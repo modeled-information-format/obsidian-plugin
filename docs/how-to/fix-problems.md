@@ -2,7 +2,7 @@
 id: eba26493-70d0-5176-926f-23dd9113fc34
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T01:42:37Z
+modified: 2026-12-30T14:12:37Z
 namespace: _procedural/learning
 title: Fix what the diagnostics report
 tags:
@@ -39,10 +39,11 @@ diagnostic shows its severity, message, the line it refers to (click to jump
 there), and quick-fix buttons. Every code is listed in the
 [diagnostics reference](../reference/diagnostics.md).
 
-- **Errors** make the concept fail the MIF schema (status bar `MIF ✗`).
+- **Errors** mean that the concept fails the MIF schema (status bar `MIF ✗`), or
+  that it does not fit the ontology it names, which does not change its level.
 - **Warnings** are real problems that do not change the level.
 - **Info** notes are advisory: suggestions, level gaps, and checks the spec
-  leaves open (ontologies, namespaces, provenance ranges).
+  leaves open (provenance ranges, for example).
 
 ## Check the whole bundle
 

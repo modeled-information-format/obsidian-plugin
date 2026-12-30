@@ -61,8 +61,8 @@ export interface Registry {
   types: Map<string, RelType>;
   /** Inverse token → the forward type it names (for incoming-edge labels). */
   inverses: Map<string, RelType>;
-  /** True once the bundle has a .mif/config.yaml (custom types must be declared). */
-  configPresent: boolean;
+  /** Whether .mif/config.yaml has `relationship_types`: custom types must be declared then, and need not be before. */
+  typesDeclared: boolean;
   /** Every type the configuration declares, and its inverse, as a concept writes them (§8.1.1); null when the configuration cannot be used. */
   declared: Set<string> | null;
   errors: string[];
@@ -108,7 +108,7 @@ export function buildRegistry(config?: { relationship_types?: ConfigEntry[] } | 
   for (const entry of config?.relationship_types ?? []) {
     for (const name of [entry?.name, entry?.inverse]) if (typeof name === "string" && name) declared.add(entry.namespace ? `${entry.namespace}:${kebab(name)}` : kebab(name));
   }
-  return { types, inverses, configPresent: !!config, declared, errors };
+  return { types, inverses, typesDeclared: !!config && Object.hasOwn(config, "relationship_types"), declared, errors };
 }
 
 /** Label for an edge seen from its target: the inverse name when known. */
@@ -436,8 +436,13 @@ export function relativePathFrom(raw: string, from: string): string | undefined 
   } catch {
     // keep as written
   }
+  return joined(from, decoded);
+}
+
+/** A path as it is written in the file at `from`, from the bundle's root. */
+function joined(from: string, written: string): string {
   const out: string[] = [];
-  for (const seg of [...(decoded.startsWith("/") ? [] : from.split("/").slice(0, -1)), ...decoded.split("/")]) {
+  for (const seg of [...(written.startsWith("/") ? [] : from.split("/").slice(0, -1)), ...written.split("/")]) {
     if (seg === "" || seg === ".") continue;
     if (seg === ".." && out.length && out[out.length - 1] !== "..") out.pop();
     else out.push(seg);
@@ -488,11 +493,20 @@ export function relativeTarget(from: string, to: string): string {
   return linkTarget([...fromDir.slice(i).map(() => ".."), ...toParts.slice(i)].join("/"));
 }
 
+const folderOf = (path: string): string => path.split("/").slice(0, -1).join("/");
+
+/** Where a relative target of the concept at `from` leads when it leaves the bundle, as a path from the bundle's root; undefined for every other target. */
+export function pathOutside(raw: string, from: string): string | undefined {
+  const path = raw.trim().startsWith("/") ? undefined : relativePathFrom(raw, from);
+  return path?.startsWith("../") ? path : undefined;
+}
+
 /**
  * Rewrite targets after a rename. `moved` maps old → new bundle paths;
  * `self` is the source's old and new bundle path (it may be the moved file).
  * Path targets keep their style (bundle-absolute stays absolute, relative is
- * recomputed from the source's new folder); urn targets never change. Body
+ * recomputed from the source's new folder, also one that leaves the bundle);
+ * urn targets never change. Body
  * mirror lines pointing at either the old or the new location are updated
  * to match, which also undoes Obsidian's own link-updater rewrite of them.
  */
@@ -503,6 +517,15 @@ export function retarget(text: string, self: { from: string; to: string }, moved
   let out = text;
 
   for (const r of rels) {
+    const outside = folderOf(self.from) === folderOf(self.to) ? undefined : pathOutside(r.target, self.from);
+    if (outside !== undefined) {
+      // Only the way out of the bundle changes; the rest keeps the text it has.
+      const [path, place] = [r.target.trim().split("#")[0]!, /#.*$/.exec(r.target.trim())?.[0] ?? ""];
+      const raw = "../".repeat(self.to.split("/").length - 1) + joined(self.from, path) + place;
+      lineTargets.set(outside, raw);
+      if (raw !== r.target) out = setScalarIn(out, ["relationships", r.index, "target"], raw);
+      continue;
+    }
     const res = resolveTarget(r.target, self.from);
     if (res.kind !== "path") continue;
     const dest = moved.get(res.bundlePath!) ?? res.bundlePath!;
@@ -518,10 +541,11 @@ export function retarget(text: string, self: { from: string; to: string }, moved
   const lines = out.slice(bodyStart).split("\n");
   let bodyChanged = false;
   for (const b of bodyRelationships(lines.join("\n"))) {
-    const candidates = [resolveTarget(b.target, self.from), resolveTarget(b.target, self.to)];
-    for (const c of candidates) {
-      if (c.kind !== "path") continue;
-      const dest = moved.get(c.bundlePath!) ?? c.bundlePath!;
+    for (const at of [self.from, self.to]) {
+      const c = resolveTarget(b.target, at);
+      const path = c.kind === "path" ? c.bundlePath! : pathOutside(b.target, at);
+      if (path === undefined) continue;
+      const dest = moved.get(path) ?? path;
       const raw = lineTargets.get(dest);
       if (raw && raw !== b.target) {
         lines[b.line] = lines[b.line]!.replace(`](${b.target})`, `](${raw})`);

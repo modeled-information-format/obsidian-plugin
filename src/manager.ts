@@ -110,14 +110,19 @@ import {
   type SemanticReport,
   bundleProblemText,
   checkBundleOntologies,
+  describedEntity,
   entityClaim,
   linkedBundle,
   linkedBundleEntries,
+  linkedTarget,
+  pathOutside,
   rulesOf,
   type BundleProblem,
   type EntityClaim,
+  type LinkedBundle,
+  type LinkedTarget,
 } from "./engine";
-import { frontmatterOf, readLinkedBundles, systemDisk, type Disk, type LinkedSource } from "./linkedBundles";
+import { frontmatterOf, isLinkedConcept, readLinkedBundles, systemDisk, type Disk, type LinkedSource } from "./linkedBundles";
 import { AccessStore, type AccessSummary } from "./accessStore";
 import { TitleModal } from "./modals";
 import type { OntologyStore } from "./ontologyStore";
@@ -152,6 +157,10 @@ export interface BundleInfo {
   entityClaims: EntityClaim[];
   /** The bundles it links to, with their concepts as last read. */
   linked: LinkedSource[];
+  /** `linked`, ready to look targets up in; built when it is asked for. */
+  linkedIndex?: LinkedBundle[];
+  /** The entities that its concepts describe themselves, by URN. */
+  described: Set<string>;
   /** What is wrong with the ontologies in use, and entities that several files claim. */
   ontologyProblems: BundleProblem[];
   /** `obsidian_mif` of .mif/config.yaml as it was read, when the file has it: the retrieval settings the bundle carries. */
@@ -222,6 +231,8 @@ const describeLegacy = (s: LegacySigns) =>
     s.snakeCaseFields.length && `0.1 field names in ${s.snakeCaseFields.join(", ")}`,
     s.slugId && "a slug id",
   ].filter(Boolean).join(", ");
+
+const linkedOf = (info: BundleInfo): LinkedBundle[] => (info.linkedIndex ??= info.linked.map((s) => linkedBundle(s.name, s.root, s.concepts, s.files)));
 
 export class MifManager extends Events {
   private readonly files = new Map<string, FileState>();
@@ -310,7 +321,19 @@ export class MifManager extends Events {
 
   /** What is wrong with a bundle's ontologies and entities, one line each. */
   ontologyIssues(root: string): Array<{ severity: "error" | "warning"; text: string }> {
-    return (this.bundles.get(root)?.ontologyProblems ?? []).map((p) => ({ severity: p.severity, text: `${root ? `${root}: ` : ""}${bundleProblemText(p)}` }));
+    const info = this.bundles.get(root);
+    if (!info) return [];
+    const at = root ? `${root}: ` : "";
+    // A file of the bundle's own is named with its configuration; one from the cache only where a concept uses it.
+    const used = new Set([...this.declaredOntologies(root)].flatMap((id) => rulesOf(info.corpus).chain(id)));
+    const files = [...used].filter((d) => !info.localOntologies.includes(d)).flatMap((d) => d.problems ?? []);
+    return [...files.map((p) => ({ severity: "error" as const, text: `${at}${p}` })), ...info.ontologyProblems.map((p) => ({ severity: p.severity, text: `${at}${bundleProblemText(p)}` }))];
+  }
+
+  /** What the target of a relationship leads to in a bundle that this one links to. */
+  linkedTargetOf(root: string, target: string, from: string): LinkedTarget | undefined {
+    const info = this.bundles.get(root);
+    return info && linkedTarget(linkedOf(info), target, from);
   }
 
   async loadBundles(): Promise<void> {
@@ -321,7 +344,7 @@ export class MifManager extends Events {
       const configPath = `${root ? `${root}/` : ""}.mif/config.yaml`;
       const info: BundleInfo = {
         root, configIssues: [], registry: buildRegistry(null), localOntologies: [], corpus: new Map(),
-        reservedPrefixes: [], sharedAgreements: new Set(), entities: new Map(), entityClaims: [], linked: [], ontologyProblems: [],
+        reservedPrefixes: [], sharedAgreements: new Set(), entities: new Map(), entityClaims: [], linked: [], described: new Set(), ontologyProblems: [],
       };
       // .mif/ is a dot-folder Obsidian does not index, so read through the adapter.
       if (await this.app.vault.adapter.exists(configPath)) {
@@ -343,7 +366,7 @@ export class MifManager extends Events {
           if (!usable) info.registry.declared = null;
           info.configIssues.push(...info.registry.errors, ...links.repeated.map((m) => `${configPath}${m}`));
           if (usable && links.entries.length) {
-            const read = await readLinkedBundles(this.app, root, links.entries, this.disk());
+            const read = await readLinkedBundles(this.app, root, links.entries, this.disk(), this.settings().linkedFolders);
             info.linked = read.sources;
             info.configIssues.push(...read.problems.map((m) => `${configPath}: ${m}`));
           }
@@ -407,6 +430,7 @@ export class MifManager extends Events {
       const { entity, error } = parseEntityFile(text, f);
       if (error) info.configIssues.push(error);
       if (entity) info.entities.set(entity.urn, entity);
+      if (entity && !claim) info.configIssues.push(`${f}: has no usable id and type, so no relationship finds this entity`);
     }
   }
 
@@ -1035,6 +1059,7 @@ export class MifManager extends Events {
   get(path: string): FileAnalysis | undefined {
     const state = this.files.get(path);
     if (!state) return undefined;
+    const described = this.bundles.get(state.root)?.described;
     const legacy = state.legacy
       ? [{
           severity: "warning" as const,
@@ -1052,7 +1077,8 @@ export class MifManager extends Events {
         ...legacy,
         ...state.analysis.diagnostics,
         ...(this.bundleDiags.get(path) ?? []),
-        ...(state.semantic?.diagnostics ?? []),
+        // A concept that describes an entity stands for it: a file of its own would claim it twice.
+        ...(state.semantic?.diagnostics ?? []).filter((d) => d.code !== "entity-unresolved" || !d.fixes.some((f) => described?.has(String(f.data?.urn)))),
         ...(state.analysis.isConcept && state.analysis.frontmatter ? temporalDiagnostics(state.analysis.frontmatter, new Date(), this.thresholds(state.root), this.reinforcement(state.root, state.analysis.frontmatter.id)) : []),
       ],
       path,
@@ -1098,13 +1124,16 @@ export class MifManager extends Events {
   /** Keep the concepts of linked bundles in the vault as they are now; without `text`, the file is gone. */
   private followLinked(path: string, text?: string): boolean {
     let changed = false;
-    for (const { linked } of this.bundles.values()) {
-      for (const source of linked) {
-        if (source.folder === undefined || !path.startsWith(`${source.folder}/`) || !isConceptFile(path)) continue;
-        const fm = text === undefined ? undefined : frontmatterOf(text);
+    for (const info of this.bundles.values()) {
+      for (const source of info.linked) {
+        if (source.folder === undefined || !path.startsWith(`${source.folder}/`)) continue;
         const at = path.slice(source.folder.length + 1);
+        if (text === undefined) source.files.delete(at);
+        else source.files.add(at);
+        const fm = text === undefined || !isLinkedConcept(at) ? undefined : frontmatterOf(text);
         if (fm) source.concepts.set(at, fm);
         else source.concepts.delete(at);
+        info.linkedIndex = undefined;
         changed = true;
       }
     }
@@ -1114,7 +1143,7 @@ export class MifManager extends Events {
   async analyzeFile(file: TFile, opts: { quiet?: boolean } = {}): Promise<FileAnalysis | undefined> {
     const root = this.rootFor(file.path);
     const linkedTo = [...this.bundles.values()].some((b) => b.linked.some((s) => s.folder !== undefined && file.path.startsWith(`${s.folder}/`)));
-    if (linkedTo && this.followLinked(file.path, await this.app.vault.cachedRead(file)) && !opts.quiet) this.scheduleIndex();
+    if (linkedTo && this.followLinked(file.path, isConceptFile(file.path) ? await this.app.vault.cachedRead(file) : "") && !opts.quiet) this.scheduleIndex();
     if (root === null) {
       if (this.files.delete(file.path) && !opts.quiet) this.scheduleIndex();
       return undefined;
@@ -1184,7 +1213,8 @@ export class MifManager extends Events {
         .filter((f) => info.root === "" || f.path.startsWith(`${info.root}/`))
         .map((f) => this.toBundlePath(info.root, f.path));
       info.index = buildIndex(concepts, info.registry, files);
-      const linked = info.linked.map((s) => linkedBundle(s.name, s.root, s.concepts));
+      info.described = new Set(concepts.flatMap((c) => describedEntity(c.frontmatter) ?? []));
+      const linked = linkedOf(info);
       const found = checkBundleOntologies({ index: info.index, rules: rulesOf(info.corpus), entities: info.entityClaims, linked, strict: false });
       // A bundle without concepts or ontologies is not wrong here; a concept that names an ontology says itself that it is not loaded.
       info.ontologyProblems = found.bundle.filter((p) => p.code !== "no-records" && p.code !== "no-ontologies");
@@ -1501,6 +1531,7 @@ export class MifManager extends Events {
         const self = { from: concept.path, to: moved.get(concept.path) ?? concept.path };
         const affected = frontmatterRelationships(concept.frontmatter).some((r) => {
           const res = resolveTarget(r.target, self.from);
+          if (self.from !== self.to && pathOutside(r.target, self.from) !== undefined) return true;
           if (res.kind !== "path") return false;
           return moved.has(res.bundlePath!) || (self.from !== self.to && !r.target.startsWith("/"));
         });

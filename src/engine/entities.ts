@@ -28,7 +28,7 @@ export const ENTITY_URN = /^urn:mif:entity:([a-z0-9][a-z0-9-]*):([a-z0-9][a-z0-9
 
 /** Lower-case kebab slug for names and type folders. */
 export const entitySlug = (s: string) =>
-  s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z])([A-Z][a-z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
 export const entityUrn = (typeSegment: string, slug: string) => `urn:mif:entity:${typeSegment}:${slug}`;
 

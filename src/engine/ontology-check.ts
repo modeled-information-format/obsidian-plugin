@@ -66,15 +66,45 @@ export interface LinkedBundle {
   /** Its concepts, by their path in it. */
   concepts: Map<string, Frontmatter>;
   byId: Map<string, string>;
+  /** Every file in it, by path. */
+  files: ReadonlySet<string>;
 }
 
-export function linkedBundle(name: string, root: string | undefined, concepts: Iterable<[string, Frontmatter]>): LinkedBundle {
-  const out: LinkedBundle = { name, ...(root === undefined ? {} : { root }), concepts: new Map(), byId: new Map() };
+export function linkedBundle(name: string, root: string | undefined, concepts: Iterable<[string, Frontmatter]>, files: Iterable<string> = []): LinkedBundle {
+  const out: LinkedBundle = { name, ...(root === undefined ? {} : { root }), concepts: new Map(), byId: new Map(), files: new Set(files) };
   for (const [path, fm] of concepts) {
     out.concepts.set(path, fm);
     if (typeof fm.id === "string" && fm.id && !out.byId.has(fm.id.toLowerCase())) out.byId.set(fm.id.toLowerCase(), path);
   }
   return out;
+}
+
+/** What a target leads to in a linked bundle. Without `frontmatter`, it is a file or folder that is no concept. */
+export interface LinkedTarget {
+  bundle: string;
+  path: string;
+  frontmatter?: Frontmatter;
+}
+
+/** What the target of a relationship of the concept at `from` leads to in the bundles that its own links to, in the order declared. */
+export function linkedTarget(linked: readonly LinkedBundle[], raw: string, from: string): LinkedTarget | undefined {
+  const res = resolveTarget(raw, from);
+  if (res.kind === "concept-urn") {
+    const holder = linked.find((b) => b.byId.has(res.id!));
+    const path = holder?.byId.get(res.id!);
+    return holder && { bundle: holder.name, path: path!, frontmatter: holder.concepts.get(path!)! };
+  }
+  if (res.kind !== "path" && res.kind !== "external") return undefined;
+  const at = relativePathFrom(raw, from);
+  if (at === undefined) return undefined;
+  for (const b of linked) {
+    if (b.root === undefined || (at !== b.root && !at.startsWith(`${b.root}/`))) continue;
+    const path = at.slice(b.root.length + 1);
+    const frontmatter = b.concepts.get(path);
+    if (frontmatter) return { bundle: b.name, path, frontmatter };
+    if (b.files.has(path) || [...b.files].some((f) => path === "" || f.startsWith(`${path}/`))) return { bundle: b.name, path };
+  }
+  return undefined;
 }
 
 /** The `linked_bundles` of a bundle's configuration. A problem in its form makes the configuration unusable; a name that is there twice does not. */
@@ -138,28 +168,25 @@ function finder(input: BundleOntologyInput, claims: ReadonlyMap<string, Frontmat
       return by && (by.length === 1 ? by[0] : {});
     }
     const res = resolveTarget(target, from);
+    /** A file that is no concept, or a folder, is there, and is not judged. */
+    const elsewhere = () => {
+      const there = linkedTarget(linked, target, from);
+      return there && (there.frontmatter ?? {});
+    };
     if (res.kind === "concept-urn") {
       const own = index.byId.get(res.id!);
-      if (own !== undefined) return index.concepts.get(own)!.frontmatter;
-      const holder = linked.find((b) => b.byId.has(res.id!));
-      return holder ? holder.concepts.get(holder.byId.get(res.id!)!) : absent;
+      return own === undefined ? (elsewhere() ?? absent) : index.concepts.get(own)!.frontmatter;
     }
     if (res.kind === "other-urn") return target.startsWith("urn:mif:") && !RESERVED_URNS.some((p) => target.startsWith(p)) ? undefined : {};
     if (res.kind === "path") {
       const path = res.bundlePath!;
       const concept = index.concepts.get(path);
       if (concept) return concept.frontmatter;
-      const inside = linked.find((b) => b.root !== undefined && !b.root.startsWith("..") && path.startsWith(`${b.root}/`))?.concepts;
-      const other = inside?.get(path.slice(linked.find((b) => b.concepts === inside)!.root!.length + 1));
-      if (other) return other;
-      // A file that is no concept, a folder, and the bundle's own .mif are there, and are not judged.
-      return index.files.has(path) || path === "" || path.startsWith(".mif/") || [...index.files].some((f) => f.startsWith(`${path}/`)) ? {} : undefined;
+      if (index.files.has(path) || path === "" || path.startsWith(".mif/") || [...index.files].some((f) => f.startsWith(`${path}/`))) return elsewhere() ?? {};
+      return elsewhere();
     }
     // A path that leaves the bundle: only a bundle that it links to is read.
-    const outside = relativePathFrom(target, from);
-    if (outside === undefined) return {};
-    const holder = linked.find((b) => b.root !== undefined && outside.startsWith(`${b.root}/`));
-    return holder?.concepts.get(outside.slice(holder.root!.length + 1)) ?? absent;
+    return relativePathFrom(target, from) === undefined ? {} : (elsewhere() ?? absent);
   };
 }
 

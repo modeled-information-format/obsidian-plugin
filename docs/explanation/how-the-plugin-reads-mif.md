@@ -2,7 +2,7 @@
 id: 655d8ae7-596f-508d-9419-4153042b4db3
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T13:41:06Z
+modified: 2026-12-30T14:12:37Z
 namespace: _semantic/architecture
 title: How the plugin reads MIF
 tags:
@@ -108,7 +108,8 @@ match as certain, and no threshold leaves one out.
 
 The JSON Schemas that ontologies write are read by an interpreter, because
 the plugin creates no code while it runs. Only the schema of an attribute is
-checked. A keyword beside `properties`, such as `additionalProperties` or
+checked. `format` limits a value, as in MIF's own check: a `date-time` needs a
+time zone, for example. A keyword beside `properties`, such as `additionalProperties` or
 `if`, has no effect, as in MIF's own check.
 
 ## What a document states, and what is only alike

@@ -76,7 +76,7 @@ disagree.
 |---|---|---|---|
 | `mirror-drift` | error | Frontmatter `relationships` and the `## Relationships` body section disagree | Regenerate the body; add body-only lines to frontmatter |
 | `mirror-malformed` | error | A damaged line in `## Relationships` | Regenerate the body |
-| `undeclared-type` | error | A namespaced relationship type the bundle's config does not declare | — |
+| `undeclared-type` | error | A namespaced relationship type that the bundle's `.mif/config.yaml` does not declare, once it has `relationship_types` | — |
 | `relationship-metadata` | error | Relationship `metadata` does not match the type's declared properties | — |
 | `broken-target` | warning | A `urn:mif:<uuid>` target that matches no concept in the bundle or a bundle it links to | — |
 | `broken-link` | warning | A markdown link in the body — including a `## Relationships` line, so a missing path target — to a `.md` file that does not exist | — |

@@ -45,6 +45,8 @@ const BASE_ROOTS = new Set(["semantic", "episodic", "procedural"]);
 const ENTITY_KEYS = new Set(["name", "entity_type", "entity_id"]);
 const CORE = new Set(CORE_TYPES.map((t) => t.token));
 const SYMMETRIC_CORE = new Set(["relates-to", "conflicts-with"]);
+/** Whether a relationship may run against its ends (§10.8.8). `stated`: the `symmetric` of its definition. */
+export const isSymmetric = (type: string, stated: unknown): boolean => SYMMETRIC_CORE.has(type) || stated === true;
 const RELATIONSHIP_NAME = /^([a-z0-9][a-z0-9-]*:)?[a-z0-9][a-z0-9-]*$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -207,6 +209,13 @@ export class OntologyRules {
     });
   }
 
+  /** The entity types that one end of a relationship allows in the chain, in the order that the ontology stating them has; empty for any. */
+  ends(id: string, name: string, field: "from" | "to"): string[] {
+    const allowed = strings(this.relationshipField(id, name, field).value);
+    const as = this.chain(id).map((d) => strings(has(stated(d), name) ? stated(d)[name]![field] : undefined)).reverse();
+    return as.find((list) => sameValue([...list].sort(), [...allowed].sort())) ?? allowed;
+  }
+
   /** The entity type and all that it is a subtype of (§7.3.1). */
   private kinds(id: string, entityType: string): Set<string> {
     const types = this.types(id);
@@ -366,7 +375,7 @@ export class OntologyRules {
       if (!this.canJudge(id, own, name)) return true;
       return allowed.some((a) => this.kinds(id, name).has(a) || this.kinds(own, name).has(a));
     };
-    const symmetric = SYMMETRIC_CORE.has(r.type) || this.relationshipField(id, r.type, "symmetric").value === true;
+    const symmetric = isSymmetric(r.type, this.relationshipField(id, r.type, "symmetric").value);
     if (symmetric && fits(fm, "to") && fits(found, "from")) return [];
     const list = (field: "from" | "to") => strings(this.relationshipField(id, r.type, field).value).join(", ");
     const out: Array<{ code: OntologyCode; message: string }> = [];

@@ -15,6 +15,7 @@ import {
   resolveTarget,
   type PropertyDeclaration,
   type Registry,
+  type RelType,
   type TargetKind,
 } from "./relationships";
 import { citationMismatches, ClaimChecker } from "./claims";
@@ -200,6 +201,12 @@ export interface BundleCheckOptions {
   linked?: (id: string) => boolean;
 }
 
+/** The declaration of a type that is the inverse of another (§8.1.1), with that type's properties. The inverse of two types has none that hold. */
+function inverseType(registry: Registry, token: string): RelType | undefined {
+  const of = [...registry.types.values()].filter((t) => t.inverse === token && t.inverse !== t.token);
+  return of.length > 1 ? { ...of[0]!, properties: undefined } : of[0];
+}
+
 export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions = {}): Map<string, Diagnostic[]> {
   const out = new Map<string, Diagnostic[]>();
   const add = (path: string, d: Diagnostic) => out.set(path, [...(out.get(path) ?? []), d]);
@@ -240,9 +247,9 @@ export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions =
     }
 
     for (const edge of index.outgoing.get(c.path) ?? []) {
-      // (7) custom types must be declared once the bundle has a config
-      if (registry.configPresent && edge.type.includes(":")) {
-        const declared = registry.types.get(edge.type);
+      // (7) custom types must be declared once the bundle's config declares relationship_types
+      if (registry.typesDeclared && edge.type.includes(":")) {
+        const declared = registry.types.get(edge.type) ?? inverseType(registry, edge.type);
         if (!declared) {
           add(c.path, {
             severity: "error",
@@ -267,8 +274,8 @@ export function bundleDiagnostics(index: BundleIndex, opts: BundleCheckOptions =
           }
         }
       }
-      // urn:mif:<uuid> targets that match no concept here, or in a bundle this one links to
-      if (edge.kind === "concept-urn" && !edge.resolved && !opts.linked?.(edge.target.trim().slice("urn:mif:".length).toLowerCase())) {
+      // urn:mif:<uuid> targets that match no concept here, or in a bundle this one links to; a configuration that cannot be used may link to any
+      if (edge.kind === "concept-urn" && !edge.resolved && registry.declared !== null && !opts.linked?.(edge.target.trim().slice("urn:mif:".length).toLowerCase())) {
         add(c.path, {
           severity: "warning",
           code: "broken-target",
