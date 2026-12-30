@@ -92,14 +92,19 @@ describe("a new entity file", () => {
 
   it("is not saved in strict mode when it describes another entity, and the reason is told", async () => {
     expect([...(await fix(true, "Organization")).keys()]).toEqual([]);
-    expect(notices).toEqual([`MIF: not saved — strict mode saves no entity file with errors, and the one for ${URN} would have one: its id and type describe urn:mif:entity:organization:ada.`]);
+    expect(notices).toEqual([`MIF: not saved — strict mode saves no entity file with errors, and the one for ${URN} would have one: its id and type describe urn:mif:entity:organization:ada. Correct the id or the entityType of the reference.`]);
   });
 
-  it("is not saved in strict mode without a usable type", async () => {
+  it.each([
+    ["Step2", "type: step-2"],
+    ["step-2", "type: step-2"],
+    [" ", "type: step-2"],
+    [undefined, "type: step-2"],
+  ])("gets the type of its id in strict mode when the name of the type, %j, is only spelled otherwise", async (typeName, line) => {
     const { dot, manager } = await open(true);
-    expect(await manager.createEntity("", URN, "Ada", " ")).toBe(false);
-    expect([...dot.keys()]).toEqual([]);
-    expect(notices[0]).toContain("it has no usable id and type");
+    expect(await manager.createEntity("", "urn:mif:entity:step-2:weigh", "Weigh", typeName)).toBe(true);
+    expect(dot.get(".mif/entities/step-2/weigh.yaml")).toContain(line);
+    expect(notices).toEqual([]);
   });
 
   it("is saved without strict mode, faulty or not", async () => {

@@ -1063,8 +1063,10 @@ export class MifManager extends Events {
     if (!typeSegment || !slug) return undefined;
     const dir = `${root ? `${root}/` : ""}.mif/entities/${typeSegment}`;
     const pascal = typeName ?? typeSegment.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
-    // Not every name reads back: Step2 is step2, and not step-2. Strict mode then writes the type as the id has it.
-    const type = typeName === undefined && this.strict && entityTypeToken(pascal) !== typeSegment ? typeSegment : pascal;
+    // Not every name of a type reads back: Step2 is step2, and not step-2. Strict mode then writes the type as the id has it.
+    const read = entityTypeToken(pascal);
+    const sameType = !read || read.replaceAll("-", "") === typeSegment.replaceAll("-", "");
+    const type = this.strict && read !== typeSegment && sameType ? typeSegment : pascal;
     return { dir, path: `${dir}/${slug}.yaml`, text: renderEntityFile({ typeName: type, name: name ?? slug, slug }) };
   }
 
@@ -1080,7 +1082,7 @@ export class MifManager extends Events {
     if (!(await adapter.exists(path))) {
       const fault = this.strict ? entityFileFault(text, path, urn) : undefined;
       if (fault) {
-        new Notice(`MIF: not saved — strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}.`, 10000);
+        new Notice(`MIF: not saved — strict mode saves no entity file with errors, and the one for ${urn} would have one: ${fault}. Correct the id or the entityType of the reference.`, 10000);
         return false;
       }
       for (const d of [`${root ? `${root}/` : ""}.mif`, `${root ? `${root}/` : ""}.mif/entities`, dir]) if (!(await adapter.exists(d))) await adapter.mkdir(d);
