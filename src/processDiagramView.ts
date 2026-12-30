@@ -7,7 +7,7 @@ import { Component, ItemView, MarkdownRenderer, Modal, Notice, TFile, type App, 
 
 import {
   PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
-  type OutwardLink, type ProcessModel,
+  type BundleIndex, type OutwardLink, type ProcessModel, type ProcessNames,
 } from "./engine";
 import type { MifManager } from "./manager";
 
@@ -38,13 +38,53 @@ export function activeProcess(host: ProcessDiagramHost): ProcessTarget {
   return process === undefined ? { root } : { root, process };
 }
 
+/** What there is to show: a process, or why there is none. */
+interface Look {
+  root?: string;
+  /** The processes to choose from: path and name. */
+  choices: Array<[string, string]>;
+  process?: { index: BundleIndex; names: ProcessNames; path: string };
+  why?: string;
+  lines: string[];
+  example?: boolean;
+}
+
+function look(host: ProcessDiagramHost, target: ProcessTarget): Look {
+  const { manager } = host;
+  const asked = target.process === undefined && target.root === undefined ? activeProcess(host) : target;
+  const { root } = asked;
+  const none = (why: string, more: Partial<Look> = {}): Look => ({ ...(root === undefined ? {} : { root }), choices: [], lines: [], why, ...more });
+  const info = root === undefined ? undefined : manager.bundleInfo(root);
+  if (root !== undefined && !info && manager.bundleRoots().length) return none(`${root ? `The bundle "${root}"` : "The vault bundle"} is no longer set up. Open the diagram again from a note of another bundle.`);
+  if (root === undefined || !info) return none("Set up a MIF bundle first.");
+  if (!info.index || manager.scanning) return none("The notes are still being read.");
+  const { index } = info;
+  const { names, problems } = processSettings(info.vaultBlock);
+  if (!names) {
+    const config = manager.configPath(root);
+    return none(`The configuration of this bundle does not say how a process is recorded. Correct ${config}, then choose Refresh.`, {
+      // The file's other problems too: one that cannot be read has no section either.
+      lines: [...new Set([...problems.map((p) => `${config}${p.path}: ${p.message}`), ...info.configIssues])],
+      example: true,
+    });
+  }
+  const lines = unusedNames(index, names);
+  const paths = processPaths(index, names);
+  const path = asked.process ?? (asked.root === host.activeRoot() ? activeProcess(host).process : undefined) ?? paths[0];
+  if (path === undefined) return none("No record of this bundle is a process.", { lines });
+  const choices = paths.map((p): [string, string] => [p, recordName(index.concepts.get(p)!)]);
+  // Another process in its place would pass for the one asked for.
+  if (!paths.includes(path)) return none(`${path} is not a process of this bundle now. Choose another one above, or correct the record.`, { choices, lines });
+  return { root, choices, lines, process: { index, names, path } };
+}
+
 /** What a modal and a tab have in common. */
 class Surface {
   target: ProcessTarget = {};
   /** The drawing under way: a later one makes an earlier one stop. */
   private turn = 0;
-  /** A diagram is on the screen. Until then, each change to the notes or the configuration is a reason to try again. */
-  private drawn = false;
+  /** What is on the screen in place of a diagram, or undefined when a diagram is. */
+  private instead?: string;
   constructor(
     private readonly host: ProcessDiagramHost,
     private readonly el: HTMLElement,
@@ -53,10 +93,16 @@ class Surface {
     private readonly modal?: { close: () => void; openTab: (target: ProcessTarget) => void },
   ) {}
 
-  /** Draws, and tries again while there is nothing to draw: a tab restored at startup is there before the notes are read. */
+  /**
+   * Draws, and tries again while there is nothing to draw: a tab restored at
+   * startup is there before the notes are read. What would only say the same
+   * again is left alone, so that a choice being made is not disturbed.
+   */
   async start(): Promise<void> {
     this.component.registerEvent(this.host.manager.on("changed", () => {
-      if (!this.drawn) void this.render();
+      if (this.instead === undefined) return;
+      const now = look(this.host, this.target);
+      if (now.process || JSON.stringify(now) !== this.instead) void this.render();
     }));
     await this.render();
   }
@@ -72,8 +118,10 @@ class Surface {
 
   async render(): Promise<void> {
     const turn = ++this.turn;
-    this.drawn = false;
     const { el, host, modal } = this;
+    const now = look(host, this.target);
+    const { root, choices, process, why, lines, example } = now;
+    this.instead = process ? undefined : JSON.stringify(now);
     el.empty();
     el.addClass("mif-ov-host");
     const bar = el.createDiv({ cls: "mif-ov-bar" });
@@ -96,41 +144,11 @@ class Surface {
     const body = el.createDiv({ cls: "mif-ov-markdown" });
     const say = (text: string) => body.createEl("p", { cls: "mif-muted", text });
 
-    const root = this.target.root ?? host.activeRoot();
-    const info = root === undefined ? undefined : host.manager.bundleInfo(root);
-    if (root !== undefined && !info && host.manager.bundleRoots().length) {
-      say(`The bundle "${root}" is no longer set up. Open the diagram again from a note of another bundle.`);
-      return;
-    }
-    if (root === undefined || !info?.index) {
-      say(info ? "The notes are still being read." : "Set up a MIF bundle first.");
-      return;
-    }
-    const { index } = info;
-    const { names, problems } = processSettings(info.vaultBlock);
-    if (!names) {
-      say(`The configuration of this bundle does not say how a process is recorded. Correct ${host.manager.configPath(root)}, then choose Refresh.`);
-      const config = host.manager.configPath(root);
-      // The file's other problems too: one that cannot be read has no section either.
-      list(body, undefined, [...new Set([...problems.map((p) => `${config}${p.path}: ${p.message}`), ...info.configIssues])]);
-      say("An example with invented names. Put the names of your own ontology in their place:");
-      body.createEl("pre").createEl("code", { text: PROCESS_EXAMPLE });
-      return;
-    }
-    const unused = unusedNames(index, names);
-    const paths = processPaths(index, names);
-    if (!paths.length) {
-      say("No record of this bundle is a process.");
-      list(body, undefined, unused);
-      return;
-    }
-    const wanted = this.target.process ?? paths[0]!;
-    const found = paths.includes(wanted);
-    if (paths.length > 1 || !found) {
+    if (choices.length > (process ? 1 : 0)) {
       const pick = bar.createEl("select", { cls: "dropdown" });
       pick.setAttribute("aria-label", "Process");
-      for (const p of paths) pick.createEl("option", { text: recordName(index.concepts.get(p)!) }).value = p;
-      if (found) pick.value = wanted;
+      for (const [path, name] of choices) pick.createEl("option", { text: name }).value = path;
+      if (process) pick.value = process.path;
       else pick.selectedIndex = -1;
       pick.addEventListener("change", () => {
         this.target = { root, process: pick.value };
@@ -138,22 +156,24 @@ class Surface {
         void this.render();
       });
     }
-    // Another process in its place would pass for the one asked for.
-    if (!found) {
-      say(`${wanted} is not a process of this bundle now. Choose another one above, or correct the record.`);
-      list(body, undefined, unused);
+    if (!process || root === undefined) {
+      say(why ?? "");
+      list(body, undefined, lines);
+      if (example) {
+        say("An example with invented names. Put the names of your own ontology in their place:");
+        body.createEl("pre").createEl("code", { text: PROCESS_EXAMPLE });
+      }
       return;
     }
-    this.target = { root, process: wanted };
-    this.drawn = true;
-    const model = processModel(index, names, wanted)!;
+    this.target = { root, process: process.path };
+    const model = processModel(process.index, process.names, process.path)!;
     button("Copy as Markdown", "Copy the diagram and the lists below it as Markdown", () => void copy(processMarkdown(model)));
 
     const drawing = body.createDiv({ cls: "markdown-rendered" });
     await MarkdownRenderer.render(host.app, `\`\`\`mermaid\n${processMermaid(model)}\n\`\`\``, drawing, "", this.component);
     if (turn !== this.turn) return;
     list(body, "What does not fit together", model.problems);
-    list(body, "Names in the configuration that no record has", unused);
+    list(body, "Names in the configuration that no record has", lines);
     list(body, "What the forms mean", processLegend(model));
     this.links(body, root, model, "Described by another process", model.subprocesses);
     this.links(body, root, model, "Relationships between the process and its elements", model.framed);

@@ -17,7 +17,7 @@ const files = readdirSync(DIR).filter((f) => f.endsWith(".md"));
 const block = vaultBlockOf(loadYaml(readFileSync(join(DIR, ".mif", "config.yaml"), "utf8")));
 const expected = readFileSync(join(DIR, "expected", "repair.txt"), "utf8");
 
-async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boolean } = {}) {
+async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boolean; scanning?: boolean } = {}) {
   const m = await import("../src/processDiagramView");
   const index = buildIndex(files.map((f) => toBundleConcept(f, readFileSync(join(DIR, f), "utf8"))!), buildRegistry(null), files);
   const info: { index?: typeof index; [key: string]: unknown } = { root: "vault", configIssues: [] as string[], index, vaultBlock: "vaultBlock" in opts ? opts.vaultBlock : block };
@@ -56,6 +56,7 @@ async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boo
     app,
     manager: {
       bundleInfo: (root: string) => (opts.bundle === false || root !== "vault" ? undefined : info),
+      scanning: opts.scanning ?? false,
       on: (_name: string, fn: () => void) => changed.push(fn),
       bundleRoots: () => (opts.bundle === false ? [] : ["vault"]),
       rootFor: (p: string) => (p.startsWith("vault/") ? "vault" : null),
@@ -187,6 +188,26 @@ describe("the process diagram in Obsidian", () => {
     for (const fn of s.changed) fn();
     await settle();
     expect(rendered).toHaveLength(1);
+  });
+
+  it("waits for the end of a scan, and then opens the process of the active note", async () => {
+    const s = await modal({ active: "lights.md", scanning: true });
+    expect(s.el.textContent).toContain("The notes are still being read.");
+    s.manager.scanning = false;
+    for (const fn of s.changed) fn();
+    await settle();
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0]).toContain('subgraph process["Repair a bicycle"]');
+  });
+
+  it("leaves a screen alone while a change to the notes would say the same", async () => {
+    const s = await modal({ vaultBlock: undefined });
+    const example = s.el.querySelector("pre");
+    for (const fn of s.changed) fn();
+    expect(s.el.querySelector("pre")).toBe(example);
+    s.info.configIssues = ["another problem"];
+    for (const fn of s.changed) fn();
+    expect(s.el.textContent).toContain("another problem");
   });
 
   it("keeps a process that is not there now, and saves the one chosen instead", async () => {
