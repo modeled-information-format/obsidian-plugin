@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:45:18Z
+modified: 2026-12-30T10:46:43Z
 namespace: _semantic/reference
 title: Settings
 tags:
@@ -53,6 +53,8 @@ change what search, similarity, freshness, ingest, and access tracking
 return, and which ontologies a bundle loads, can also be set in a bundle's own `.mif/config.yaml`, which travels with the
 vault and wins: see
 [Retrieval settings in the vault configuration file](#retrieval-settings-in-the-vault-configuration-file).
+The names that the process diagram needs are only in that file; see
+[Names for the process diagram](#names-for-the-process-diagram).
 
 | Setting | Key | Default | What it does |
 |---|---|---|---|
@@ -351,7 +353,7 @@ which entity types and relationship types a device offers and checks, and
 which the MCP server describes, so it has to be the same on every device for
 those to agree. See [Ontologies to load](#ontologies-to-load).
 
-No other setting is read from the file. The MCP token and port, the mif-cli
+No other setting of this device is read from the file. The MCP token and port, the mif-cli
 path, the bundle roots and excluded folders, and everything about how
 Obsidian looks stay on the device.
 
@@ -410,3 +412,58 @@ not there, and reloads. It changes nothing else in the file. It writes
 `embeddingModel` only when a model is known: the expected model is set, or
 the bundle's notes name a single model in their `embedding` blocks. See
 [Commands](commands.md).
+
+## Names for the process diagram
+
+The [process diagram](../how-to/process-diagram.md) is drawn from records whose
+types your ontology names. The section `process_diagram` under `obsidian_mif`
+in `<bundle>/.mif/config.yaml` says which names those are. This device has no
+setting for it. After an edit, select **Refresh** in the open diagram.
+If none is open, run **MIF: Reload bundle configuration**.
+
+| Key | Holds | Needed |
+|---|---|---|
+| `processes` | Entity types of a process record | Yes |
+| `contains` | Relationship types from a process to its elements | Yes |
+| `order` | Relationship types from an element to the one that comes next | Yes |
+| `steps`, `decisions`, `events`, `exceptions` | Entity types of each kind of element | No. An element of any other type is drawn in a form of its own, and named below the diagram |
+| `exception_links` | Relationship types between an exception and other elements | No |
+| `described_by` | Relationship types from a step to the process that describes it. A process is not itself an element of another one: use a step that it describes | No |
+| `details` | Entity attributes whose value stands below an element's name. A value that is a list or a map is not shown | No |
+| `branches` | Where a decision states its branches, as in the next table | No |
+
+Each key except `branches` holds a list of names. Name each entity type and each
+relationship type once only, in one list. Write an entity type exactly as the
+records do. For a relationship type, `goesTo`, `goes_to`, and `goes-to` are the
+same.
+
+| Key in `branches` | Holds | Needed |
+|---|---|---|
+| `attribute` | The entity attribute with the list of branches | Yes |
+| `label` | The key of a branch's label | Yes |
+| `target` | The key that holds the `entity_id` of the element the branch leads to | Yes |
+| `condition` | The key of a branch's condition, in words | No |
+| `default` | The key that is `true` for the branch to take when no other fits | No |
+
+### Mistakes in the section
+
+- **A mistake of form** is a key that the plugin does not know, a value of the
+  wrong kind, a missing key, or a type named twice. No diagram is drawn. The
+  diagram's window and the bundle report name each mistake. A section with
+  nothing in it counts as missing: only the diagram's window says so.
+- **A name that no record has** does not stop the diagram. It is listed under
+  **Names in the configuration that no record has** when it is in `processes`,
+  `contains`, `order`, or `attribute` or `condition` of `branches`. Names of
+  elements are listed when no record has any of them. If no record has a type in
+  `processes`, there is no diagram, and the window shows the names instead.
+- **A wrong name in** `steps`, `decisions`, `events`, or `exceptions` shows under
+  **What does not fit together**, for each element of that type, as a type that
+  the section does not name.
+- **A wrong key in** `label` or `target` of `branches` shows under **What does
+  not fit together**, as branches with no label or no target.
+- **A name that finds nothing in** `exception_links`, `described_by`,
+  `details`, or `default` is not listed, because a process can do without
+  these.
+
+To decide whether the configuration or the records are wrong, see
+[Correct what does not fit together](../how-to/process-diagram.md#correct-what-does-not-fit-together).

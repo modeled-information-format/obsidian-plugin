@@ -244,6 +244,10 @@ export class ItemView extends Component {
     this.headerTitle = (this as unknown as { getDisplayText?(): string }).getDisplayText?.() ?? "";
   }
   headerTitle: string;
+  getState(): Record<string, unknown> {
+    return {};
+  }
+  async setState(_state: unknown, _result: unknown): Promise<void> {}
   /** As Obsidian: the leaf calls view.open(), which runs onOpen(). */
   async open(_containerEl?: HTMLElement): Promise<void> {
     await (this as unknown as { onOpen(): Promise<void> }).onOpen();

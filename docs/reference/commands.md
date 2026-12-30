@@ -2,7 +2,7 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-12T00:45:18Z
+modified: 2026-12-30T10:46:43Z
 namespace: _semantic/reference
 title: Commands
 tags:
@@ -105,6 +105,16 @@ there. They read the ontology chain of the active note's bundle.
 | Open ontology diagrams | Mermaid diagrams: a legend, an overview of the typed links in use, and one diagram per ontology |
 | Open ontology diagrams in a tab | The diagrams in a tab |
 
+## Process diagram
+
+The diagram needs the names of the bundle's own types: see
+[Draw a process from its records](../how-to/process-diagram.md).
+
+| Command | Opens |
+|---|---|
+| Open process diagram | The process that the active note is or belongs to, drawn from its records: elements, what comes next, and the condition on each branch. Below it are the relationships that lead out of the process and the records that do not fit together. If the note belongs to several processes, it opens the first by file path; if it belongs to none, the first process of the bundle by file path |
+| Open process diagram in a tab | The same diagram in a tab, which keeps its process when Obsidian restarts. A diagram tab that is already open is used again |
+
 ## Export and checks
 
 | Command | What it does |
@@ -119,7 +129,7 @@ there. They read the ontology chain of the active note's bundle.
 | Command | What it does |
 |---|---|
 | Download all ontologies from the spec catalog | Download and verify every ontology from mif-spec.dev |
-| Reload bundle configuration | Re-read `.mif/config.yaml` (namespaces, relationship types, and the retrieval settings under `obsidian_mif.retrieval`), ontologies, entities, and each bundle's access file. Run it after editing a file under `.mif/`: Obsidian reports no change there. A bundle whose file has just turned **Background ingest** on has its existing vector store caught up |
+| Reload bundle configuration | Re-read `.mif/config.yaml` (namespaces, relationship types, and the retrieval settings and process names under `obsidian_mif`), ontologies, entities, and each bundle's access file. Run it after editing a file under `.mif/`: Obsidian reports no change there. A bundle whose file has just turned **Background ingest** on has its existing vector store caught up |
 | Rescan all bundles | Re-read every note (the bundle report's **Rescan**) |
 | Remove access fields from notes | Take `temporal.accessCount` and `temporal.lastAccessed` out of every concept that carries them, after saying how many and asking. With **Track access** on, each note's values are first merged into the bundle's `.mif/local/access.json` (the larger count, the later time); with it off they are not kept. Where that file cannot be read or written, the bundle's notes are skipped and keep their fields. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged |
 | Remove embedding blocks from notes | Take the `embedding` block out of every concept that carries one, after saying how many and asking. Nothing else in a note changes, a note open for editing is skipped, and a report lists every note as removed, skipped (with the reason), or unchanged. The vector store, its ledger, and the index registry are not touched, and no note reads as changed since ingest because of it. While **Write the embedding reference into notes** is on for a bundle, the next ingest of that bundle you start writes the blocks again: turn it off first to keep them out |
@@ -173,8 +183,9 @@ More than twelve pins are all shown.
 - **Create** also lists every entity type of every loaded ontology, grouped
   by ontology, the ones your concepts use most first. Choosing one opens
   **New concept** with its type, ontology, and entity type filled in.
-- **Ontology** holds the ontology panel, the ontology download, and the
-  four ontology views, each as a modal and in a tab.
+- **Ontology** holds the ontology panel, the ontology download, the four
+  ontology views, and the process diagram. Each view and the diagram opens
+  as a modal or in a tab.
 - **Search** covers every tab, and concepts by title, path, entity type, or
   base type. Enter chooses the first match that can run.
 - **An action that cannot run now** is dimmed. Its tooltip, or pressing it,

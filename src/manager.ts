@@ -23,6 +23,7 @@ import {
   applyTextFix,
   citationMirrorDiagnostics,
   hasCitationSection,
+  hasProcessSettings,
   syncCitations,
   buildIndex,
   buildRegistry,
@@ -58,6 +59,7 @@ import {
   keywordPassage,
   keywordRank,
   openingText,
+  processSettings,
   titleOf,
   type KeywordIndex,
   type KeywordPassage,
@@ -221,6 +223,7 @@ export class MifManager extends Events {
   private readonly pendingEmbeddings = new Map<string, Record<string, unknown>>();
   /** Text of each file the plugin last wrote, to ignore its own modify events. */
   private readonly ownWrites = new Map<string, string>();
+  private scans = 0;
   /** How long the last rebuild of the indexes took, in ms. */
   private rebuildTook = 0;
   private indexTimer = 0;
@@ -314,6 +317,8 @@ export class MifManager extends Events {
           info.configIssues.push(...info.registry.errors);
           // After the registry: a wrong retrieval setting is reported, and does not undo the bundle's relationship types.
           info.configIssues.push(...resolveRetrieval(this.settings(), info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
+          // Only a section that is there can be wrong: a bundle without processes needs none.
+          if (hasProcessSettings(info.vaultBlock)) info.configIssues.push(...processSettings(info.vaultBlock).problems.map((p) => `${configPath}${p.path}: ${p.message}`));
         } catch (err) {
           info.configIssues = [`${configPath}: ${(err as Error).message}`];
         }
@@ -1030,12 +1035,22 @@ export class MifManager extends Events {
     return this.files.size;
   }
 
+  /** Whether a scan is reading the notes: until it ends, an index can hold only some of them. */
+  get scanning(): boolean {
+    return this.scans > 0;
+  }
+
   async scanAll(): Promise<void> {
-    this.files.clear();
-    const files = this.app.vault.getMarkdownFiles().filter((f) => this.rootFor(f.path) !== null);
-    for (let i = 0; i < files.length; i++) {
-      await this.analyzeFile(files[i]!, { quiet: true });
-      if (i % 50 === 49) await new Promise((r) => window.setTimeout(r, 0));
+    this.scans++;
+    try {
+      this.files.clear();
+      const files = this.app.vault.getMarkdownFiles().filter((f) => this.rootFor(f.path) !== null);
+      for (let i = 0; i < files.length; i++) {
+        await this.analyzeFile(files[i]!, { quiet: true });
+        if (i % 50 === 49) await new Promise((r) => window.setTimeout(r, 0));
+      }
+    } finally {
+      this.scans--;
     }
     this.rebuildIndexes();
   }

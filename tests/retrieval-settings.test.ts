@@ -433,6 +433,13 @@ describe("a bundle's retrieval settings in the manager", () => {
     expect(v.manager.similarity("").similar).toBe(0.4);
   });
 
+  it("report a wrong section about processes too, and nothing when a bundle has none", async () => {
+    const at = async (lines: string) => (await setup({ dot: { ".mif/config.yaml": `obsidian_mif:\n${lines}` } })).manager.bundleInfo("")!.configIssues;
+    expect(await at("  process_diagram:\n    processes: [workflow]\n    contains: [holds-part]\n")).toEqual([".mif/config.yaml/obsidian_mif/process_diagram/order: must name at least one type"]);
+    expect(await at("  process_diagram:\n    processes: [workflow]\n    contains: [holds-part]\n    order: [goes-to]\n")).toEqual([]);
+    expect(await at("  retrieval: {}\n")).toEqual([]);
+  });
+
   it("follow the file after a reload, and not before", async () => {
     const v = await setup();
     expect(v.manager.similarity("").duplicate).toBe(0.55);

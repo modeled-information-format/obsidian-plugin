@@ -2,7 +2,7 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-24T11:45:00Z
+modified: 2026-12-30T10:46:43Z
 namespace: _episodic/changelog
 title: Changelog
 tags:
@@ -45,6 +45,10 @@ which list every pull request. Dates are the release's publication date, UTC.
 
 ### Added
 
+- A process diagram: **Open process diagram** draws a process from its
+  records, with the condition on each branch, and names the records that do
+  not fit together. The section `process_diagram` under `obsidian_mif` in
+  `.mif/config.yaml` names the types of the bundle's ontology.
 - A documentation site, built from `docs/` with Astro and Starlight under
   `site/`, and a workflow that deploys it to GitHub Pages.
 - `CONTRIBUTING.md`, this changelog, `.editorconfig`, `.markdownlint.json`,
