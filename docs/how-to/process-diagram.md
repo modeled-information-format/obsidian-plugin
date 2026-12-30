@@ -44,6 +44,32 @@ note.
 - Each record has an `entity.entity_type`.
 - The process record has a relationship to each of its elements, and each
   element has one to the element that comes next.
+- A decision lists its branches in its `entity`, if it has any. Each branch
+  gives the `entity.entity_id` of the element it leads to, and the decision
+  has a relationship to that same element.
+
+This invented decision fits the example configuration below. The records of
+the two elements it leads to have the `entity_id` `both-sides` and
+`refused`:
+
+```yaml
+entity:
+  name: Is the frame sound?
+  entity_type: crossing
+  entity_id: frame-sound
+  ways:
+  - name: Sound
+    when: No crack is visible
+    leads_to: both-sides
+  - name: Cracked
+    leads_to: refused
+    otherwise: true
+relationships:
+- type: goes-to
+  target: both-sides.md
+- type: goes-to
+  target: refused.md
+```
 
 ## Name the types of your ontology
 
@@ -84,11 +110,12 @@ says what each key means and which ones you need.
 ## Open the diagram
 
 1. Open the process record, or the record of any of its elements.
-2. Run **MIF: Open process diagram**. To keep the diagram beside your notes,
+2. Run **MIF: Open process diagram**. To keep the diagram open while you work,
    run **MIF: Open process diagram in a tab** instead.
 
-If the note belongs to no process, the first process of the bundle opens.
-If the bundle has several, choose another one from the list in the bar.
+If the note belongs to several processes, the first one by file path opens. If
+it belongs to none, the first process of the bundle by file path opens. Choose
+another one from the list in the bar.
 
 ## Read the diagram
 
@@ -96,28 +123,41 @@ The frame is the process. **What the forms mean**, below the diagram, explains
 each form that the diagram uses. A branch of a decision shows its label and its
 condition, and the word "otherwise" if it is the default.
 
-The lists below the diagram hold what is not drawn: a process that describes a
-step, and relationships to records outside the process, such as a role or a
-tool. Select a name to open its record.
+The lists below the diagram name the processes that describe a step, and the
+relationships that are not drawn, such as one to a role or a tool. Select the
+name of a record in the bundle to open it.
 
 ## Correct what does not fit together
 
-The plugin draws no guess. It names each gap under **What does not fit
-together**, for example:
+The plugin draws no guess. It names the gaps that it finds under **What does
+not fit together**, for example:
 
 - a relationship to a record that is not in the bundle
-- a branch that no relationship follows, or a relationship from a decision
-  that no branch takes
+- a branch that no relationship follows
+- a relationship from a decision that none of its branches takes
 - an element whose type the configuration does not name
 - a record that leads to an element, but that the process does not contain
 
-Correct the records, then select **Refresh**.
+A decision that lists no branches is not named, because a decision that joins
+branches has none.
+
+1. Select **Open in a tab**, if the diagram is not in a tab yet.
+2. Find each record by the name in the list, and correct it.
+3. Return to the diagram and select **Refresh**. A diagram does not change by
+   itself.
+
+If conditions, dotted arrows, or boxes with double sides are missing, compare
+the names in the configuration with those in your records. Below the diagram,
+**Names in the configuration that no record has** lists some of the names that
+find nothing:
+[Names for the process diagram](../reference/settings.md#names-for-the-process-diagram)
+says which.
 
 ## Use the diagram elsewhere
 
 Select **Copy as Markdown** to copy the diagram, as a Mermaid code block, and
-the lists below it. The same records always give the same text, so you can
-compare two versions of it.
+what the lists say about the records. The same records and configuration always
+give the same text, so you can compare two versions of it.
 
 ## Relationships
 

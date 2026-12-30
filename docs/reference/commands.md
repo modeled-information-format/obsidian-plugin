@@ -112,8 +112,8 @@ The diagram needs the names of the bundle's own types: see
 
 | Command | Opens |
 |---|---|
-| Open process diagram | The process that the active note is or belongs to, drawn from its records: elements, what comes next, and the condition on each branch. Below it are the relationships that lead out of the process and the records that do not fit together. If the note belongs to no process, it opens the first process of the bundle |
-| Open process diagram in a tab | The same diagram in a tab, which keeps its process when Obsidian restarts |
+| Open process diagram | The process that the active note is or belongs to, drawn from its records: elements, what comes next, and the condition on each branch. Below it are the relationships that lead out of the process and the records that do not fit together. If the note belongs to several processes, it opens the first by file path; if it belongs to none, the first process of the bundle by file path |
+| Open process diagram in a tab | The same diagram in a tab, which keeps its process when Obsidian restarts. A diagram tab that is already open is used again |
 
 ## Export and checks
 

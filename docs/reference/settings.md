@@ -351,7 +351,7 @@ which entity types and relationship types a device offers and checks, and
 which the MCP server describes, so it has to be the same on every device for
 those to agree. See [Ontologies to load](#ontologies-to-load).
 
-No other setting is read from the file. The MCP token and port, the mif-cli
+No other setting of this device is read from the file. The MCP token and port, the mif-cli
 path, the bundle roots and excluded folders, and everything about how
 Obsidian looks stay on the device.
 
@@ -429,8 +429,8 @@ setting for it.
 | `details` | Entity attributes whose value stands below an element's name | No |
 | `branches` | Where a decision states its branches, as in the next table | No |
 
-Each key except `branches` holds a list of names. A type can be in one list
-only.
+Each key except `branches` holds a list of names. Name each entity type and each
+relationship type once only, in one list.
 
 | Key in `branches` | Holds | Needed |
 |---|---|---|
@@ -440,5 +440,15 @@ only.
 | `condition` | The key of a branch's condition, in words | No |
 | `default` | The key that is `true` for the branch to take when no other fits | No |
 
-A section with a mistake draws no diagram. The diagram's window and the bundle
-report name each mistake.
+### Mistakes in the section
+
+- **A mistake of form** is a key that the plugin does not know, a value of the
+  wrong kind, a missing key, or a type named twice. No diagram is drawn. The
+  diagram's window and the bundle report name each mistake.
+- **A name that no record has** does not stop the diagram. It is listed under
+  **Names in the configuration that no record has** when it is in `processes`,
+  `contains`, `order`, or `attribute` or `condition` of `branches`. Names of
+  elements are listed when no record has any of them.
+- **A name that finds nothing in** `exception_links`, `described_by`,
+  `details`, or `default` is not listed, because a process can do without
+  these.
