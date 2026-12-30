@@ -6,7 +6,7 @@
 import { Component, ItemView, MarkdownRenderer, Modal, Notice, TFile, type App, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 
 import {
-  PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, titleOf, unusedNames,
+  PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
   type OutwardLink, type ProcessModel,
 } from "./engine";
 import type { MifManager } from "./manager";
@@ -34,7 +34,7 @@ export function activeProcess(host: ProcessDiagramHost): ProcessTarget {
   const { index, vaultBlock } = host.manager.bundleInfo(root) ?? {};
   const { names } = processSettings(vaultBlock);
   const file = host.app.workspace.getActiveFile();
-  const process = index && names && file ? processesOf(index, names, host.manager.toBundlePath(root, file.path))[0] : undefined;
+  const process = index && names && file && host.manager.rootFor(file.path) === root ? processesOf(index, names, host.manager.toBundlePath(root, file.path))[0] : undefined;
   return process === undefined ? { root } : { root, process };
 }
 
@@ -43,6 +43,8 @@ class Surface {
   target: ProcessTarget = {};
   /** The drawing under way: a later one makes an earlier one stop. */
   private turn = 0;
+  /** A diagram is on the screen. Until then, each change to the notes or the configuration is a reason to try again. */
+  private drawn = false;
   constructor(
     private readonly host: ProcessDiagramHost,
     private readonly el: HTMLElement,
@@ -51,13 +53,26 @@ class Surface {
     private readonly modal?: { close: () => void; openTab: (target: ProcessTarget) => void },
   ) {}
 
+  /** Draws, and tries again while there is nothing to draw: a tab restored at startup is there before the notes are read. */
+  async start(): Promise<void> {
+    this.component.registerEvent(this.host.manager.on("changed", () => {
+      if (!this.drawn) void this.render();
+    }));
+    await this.render();
+  }
+
   async refresh(): Promise<void> {
-    await this.host.manager.reloadBundleFiles();
+    try {
+      await this.host.manager.reloadBundleFiles();
+    } catch (err) {
+      new Notice(`MIF: could not read the .mif files: ${(err as Error).message}`);
+    }
     await this.render();
   }
 
   async render(): Promise<void> {
     const turn = ++this.turn;
+    this.drawn = false;
     const { el, host, modal } = this;
     el.empty();
     el.addClass("mif-ov-host");
@@ -83,42 +98,55 @@ class Surface {
 
     const root = this.target.root ?? host.activeRoot();
     const info = root === undefined ? undefined : host.manager.bundleInfo(root);
+    if (root !== undefined && !info && host.manager.bundleRoots().length) {
+      say(`The bundle "${root}" is no longer set up. Open the diagram again from a note of another bundle.`);
+      return;
+    }
     if (root === undefined || !info?.index) {
-      say("Set up a MIF bundle first.");
+      say(info ? "The notes are still being read." : "Set up a MIF bundle first.");
       return;
     }
     const { index } = info;
     const { names, problems } = processSettings(info.vaultBlock);
     if (!names) {
       say(`The configuration of this bundle does not say how a process is recorded. Correct ${host.manager.configPath(root)}, then choose Refresh.`);
-      list(body, undefined, problems.map((p) => `${p.path} ${p.message}`));
+      const config = host.manager.configPath(root);
+      // The file's other problems too: one that cannot be read has no section either.
+      list(body, undefined, [...new Set([...problems.map((p) => `${config}${p.path}: ${p.message}`), ...info.configIssues])]);
       say("An example with invented names. Put the names of your own ontology in their place:");
       body.createEl("pre").createEl("code", { text: PROCESS_EXAMPLE });
       return;
     }
     const unused = unusedNames(index, names);
     const paths = processPaths(index, names);
-    const path = this.target.process !== undefined && paths.includes(this.target.process) ? this.target.process : paths[0];
-    if (path === undefined) {
+    if (!paths.length) {
       say("No record of this bundle is a process.");
       list(body, undefined, unused);
       return;
     }
-    this.target = { root, process: path };
-    if (paths.length > 1) {
+    const wanted = this.target.process ?? paths[0]!;
+    const found = paths.includes(wanted);
+    if (paths.length > 1 || !found) {
       const pick = bar.createEl("select", { cls: "dropdown" });
       pick.setAttribute("aria-label", "Process");
-      for (const p of paths) {
-        const option = pick.createEl("option", { text: titleOf(index.concepts.get(p)) ?? p });
-        option.value = p;
-        option.selected = p === path;
-      }
+      for (const p of paths) pick.createEl("option", { text: recordName(index.concepts.get(p)!) }).value = p;
+      if (found) pick.value = wanted;
+      else pick.selectedIndex = -1;
       pick.addEventListener("change", () => {
         this.target = { root, process: pick.value };
+        if (!modal) void host.app.workspace.requestSaveLayout();
         void this.render();
       });
     }
-    const model = processModel(index, names, path)!;
+    // Another process in its place would pass for the one asked for.
+    if (!found) {
+      say(`${wanted} is not a process of this bundle now. Choose another one above, or correct the record.`);
+      list(body, undefined, unused);
+      return;
+    }
+    this.target = { root, process: wanted };
+    this.drawn = true;
+    const model = processModel(index, names, wanted)!;
     button("Copy as Markdown", "Copy the diagram and the lists below it as Markdown", () => void copy(processMarkdown(model)));
 
     const drawing = body.createDiv({ cls: "markdown-rendered" });
@@ -189,7 +217,7 @@ export class ProcessDiagramModal extends Modal {
   override onOpen(): void {
     this.modalEl.addClass("mif-ov-modal");
     this.component.load();
-    void this.surface.render();
+    void this.surface.start();
   }
   override onClose(): void {
     this.component.unload();
@@ -223,7 +251,7 @@ export class ProcessDiagramView extends ItemView {
     await this.surface.render();
   }
   override async onOpen() {
-    await this.surface.render();
+    await this.surface.start();
   }
 }
 

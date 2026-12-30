@@ -202,6 +202,8 @@ function writtenEntity(c: BundleConcept): Record<string, unknown> {
   const raw: unknown = parseDocument(block, { schema: "failsafe", logLevel: "silent" }).toJS();
   return spelled(entityOf(c), isRecord(raw) ? raw.entity : undefined) as Record<string, unknown>;
 }
+/** What a diagram calls a record. */
+export { nameOf as recordName };
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**

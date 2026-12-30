@@ -20,14 +20,17 @@ const expected = readFileSync(join(DIR, "expected", "repair.txt"), "utf8");
 async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boolean } = {}) {
   const m = await import("../src/processDiagramView");
   const index = buildIndex(files.map((f) => toBundleConcept(f, readFileSync(join(DIR, f), "utf8"))!), buildRegistry(null), files);
-  const info = { root: "vault", index, vaultBlock: "vaultBlock" in opts ? opts.vaultBlock : block };
+  const info: { index?: typeof index; [key: string]: unknown } = { root: "vault", configIssues: [] as string[], index, vaultBlock: "vaultBlock" in opts ? opts.vaultBlock : block };
   const opened: string[] = [];
   const reloads: number[] = [];
+  const saves: number[] = [];
+  const changed: Array<() => void> = [];
   const leaves: Array<{ view: InstanceType<typeof m.ProcessDiagramView>; setViewState(s: { state: unknown }): Promise<void> }> = [];
   const app = {
     vault: { getAbstractFileByPath: (p: string) => (files.includes(p.slice(6)) && p !== "vault/mechanic.md" ? new TFile(p) : null) },
     workspace: {
-      getActiveFile: () => (opts.active ? new TFile(`vault/${opts.active}`) : null),
+      getActiveFile: () => (opts.active ? new TFile(opts.active.includes("/") ? opts.active : `vault/${opts.active}`) : null),
+      requestSaveLayout: async () => void saves.push(1),
       openLinkText: async (p: string) => void opened.push(p),
       getLeavesOfType: () => leaves,
       getLeaf: () => {
@@ -53,6 +56,9 @@ async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boo
     app,
     manager: {
       bundleInfo: (root: string) => (opts.bundle === false || root !== "vault" ? undefined : info),
+      on: (_name: string, fn: () => void) => changed.push(fn),
+      bundleRoots: () => (opts.bundle === false ? [] : ["vault"]),
+      rootFor: (p: string) => (p.startsWith("vault/") ? "vault" : null),
       toBundlePath: (_root: string, p: string) => p.slice(6),
       toVaultPath: (root: string, p: string) => `${root}/${p}`,
       configPath: (root: string) => `${root}/.mif/config.yaml`,
@@ -60,7 +66,7 @@ async function setup(opts: { active?: string; vaultBlock?: unknown; bundle?: boo
     },
     activeRoot: () => "vault",
   };
-  return { m, host: host as never, info, opened, reloads, leaves };
+  return { m, host: host as never, manager: host.manager, info, index, opened, reloads, saves, changed, leaves };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -143,7 +149,7 @@ describe("the process diagram in Obsidian", () => {
     const { el, info, reloads } = await modal({ vaultBlock: undefined, active: "repair.md" });
     expect(rendered).toEqual([]);
     expect(el.textContent).toContain("Correct vault/.mif/config.yaml, then choose Refresh.");
-    expect(el.textContent).toContain("/obsidian_mif/process_diagram is not there");
+    expect(el.textContent).toContain("vault/.mif/config.yaml/obsidian_mif/process_diagram: is not there");
     expect(el.querySelector("pre")!.textContent).toContain("processes: [workflow]");
     info.vaultBlock = block;
     press(el, "Refresh");
@@ -156,6 +162,64 @@ describe("the process diagram in Obsidian", () => {
     const { el } = await modal({ vaultBlock: { process_diagram: { processes: ["worfklow"], contains: ["holds-part"], order: ["goes-to"] } } });
     expect(el.textContent).toContain("No record of this bundle is a process.");
     expect(el.textContent).toContain("process_diagram/processes names the entity type 'worfklow', and no record of this bundle has it.");
+  });
+
+  it("shows the other problems of the configuration when it has no names", async () => {
+    const s = await setup({ vaultBlock: undefined });
+    s.info.configIssues = ["vault/.mif/config.yaml: bad indentation"];
+    const box = new s.m.ProcessDiagramModal(s.host);
+    box.onOpen();
+    await settle();
+    expect(box.contentEl.textContent).toContain("vault/.mif/config.yaml: bad indentation");
+  });
+
+  it("waits in a restored tab for the notes, then draws the process it was left with, once", async () => {
+    const s = await setup();
+    s.info.index = undefined;
+    await s.m.openProcessDiagramTab(s.host, { root: "vault", process: "repair.md" });
+    const { view } = s.leaves[0]!;
+    expect(view.contentEl.textContent).toContain("The notes are still being read.");
+    s.info.index = s.index;
+    for (const fn of s.changed) fn();
+    await settle();
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0]).toContain('subgraph process["Repair a bicycle"]');
+    for (const fn of s.changed) fn();
+    await settle();
+    expect(rendered).toHaveLength(1);
+  });
+
+  it("keeps a process that is not there now, and saves the one chosen instead", async () => {
+    const s = await setup();
+    await s.m.openProcessDiagramTab(s.host, { root: "vault", process: "gone.md" });
+    const { view } = s.leaves[0]!;
+    rendered.length = 0;
+    await view.surface.render();
+    expect(rendered).toEqual([]);
+    expect(view.contentEl.textContent).toContain("gone.md is not a process of this bundle now.");
+    expect(view.getState()).toEqual({ root: "vault", process: "gone.md" });
+    const pick = view.contentEl.querySelector("select")!;
+    pick.value = "repair.md";
+    pick.dispatchEvent(new window.Event("change"));
+    await settle();
+    expect(view.getState()).toEqual({ root: "vault", process: "repair.md" });
+    expect(s.saves).toEqual([1]);
+  });
+
+  it("tells a failed Refresh and stays usable", async () => {
+    const { el, manager } = await modal({ active: "repair.md" });
+    manager.reloadBundleFiles = async () => { throw new Error("no access"); };
+    press(el, "Refresh");
+    await settle();
+    expect(notices).toEqual(["MIF: could not read the .mif files: no access"]);
+    expect(buttons(el).find((b) => b.textContent === "Refresh")!.disabled).toBe(false);
+  });
+
+  it("does not take a note outside the bundle for one inside, and says when a bundle is gone", async () => {
+    const s = await setup({ active: "other/repair.md" });
+    expect(s.m.activeProcess(s.host)).toEqual({ root: "vault" });
+    await s.m.openProcessDiagramTab(s.host, { root: "old" });
+    expect(s.leaves[0]!.view.contentEl.textContent).toContain('The bundle "old" is no longer set up.');
   });
 
   it("asks for a bundle when there is none", async () => {
