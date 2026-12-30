@@ -6,7 +6,7 @@
 import { Component, ItemView, MarkdownRenderer, Modal, Notice, TFile, type App, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 
 import {
-  PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
+  branchNote, PROCESS_EXAMPLE, processesOf, processLegend, processMarkdown, processMermaid, processModel, processPaths, processSettings, recordName, unusedNames,
   type BundleIndex, type OutwardLink, type ProcessModel, type ProcessNames,
 } from "./engine";
 import type { MifManager } from "./manager";
@@ -190,6 +190,7 @@ class Surface {
       this.link(li, root, from.name, from.path);
       li.createSpan({ text: ` ${row.type} ` });
       this.link(li, root, row.name, row.path);
+      if (row.branches?.length) li.createSpan({ text: branchNote(row) });
     }
   }
 
