@@ -50,17 +50,18 @@ function problemsOf(name: string, strict: boolean): string[] {
   return out.sort();
 }
 
-// The plugin shows a namespace without the underscore before its base type, whichever way a case spells it.
-const shown = (place: string) => place.replace(/^namespaces\._(semantic|episodic|procedural)(?=[/.])/, "namespaces.$1");
+// The cases that the plugin does not pass yet. One of them must fail.
+const PENDING = new Set((loadYaml(read(join(__dirname, "ontology-check.pending.yaml"))) as { engine: string[] | null }).engine ?? []);
 
 describe("MIF's shared cases", () => {
   const names = readdirSync(CASES).sort();
-  it("are all here", () => expect(names).toHaveLength(122));
+  it("are all here", () => expect(names).toHaveLength(166));
+  it("has no pending case that is not there", () => expect([...PENDING].filter((n) => !names.includes(n))).toEqual([]));
   for (const name of names) {
     const { problems } = loadYaml(read(join(CASES, name, "expected.yaml"))) as Expected;
     for (const strict of [false, true]) {
-      it(`${name}${strict ? " (strict)" : ""}`, () => {
-        const expected = problems.map((p) => `${p.code} | ${p.record ?? p.ontology ?? "-"} | ${shown(p.place)} | ${strict ? (p.strict ?? p.severity) : p.severity}`).sort();
+      (PENDING.has(name) ? it.fails : it)(`${name}${strict ? " (strict)" : ""}`, () => {
+        const expected = problems.map((p) => `${p.code} | ${p.record ?? p.ontology ?? "-"} | ${p.place} | ${strict ? (p.strict ?? p.severity) : p.severity}`).sort();
         expect(problemsOf(name, strict)).toEqual(expected);
       });
     }

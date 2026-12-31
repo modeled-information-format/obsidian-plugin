@@ -1,0 +1,59 @@
+# MIF's shared cases (tests/fixtures/ontology-check) that the plugin does not pass yet.
+# A case on a list must fail: take it off the list when it passes.
+# engine: tests/ontology-check.test.ts, by default and in strict mode.
+engine:
+  - core-beside-underscore
+  - core-type-changed
+  - core-type-changed-in-config
+  - core-type-changed-in-parent
+  - inverse-conflict-behind-symmetric
+  - inverse-of-symmetric
+  - inverse-of-symmetric-in-child
+  - inverse-of-symmetric-in-config
+  - inverse-of-symmetric-in-parents
+  - metadata-core
+  - metadata-inherited
+  - metadata-none-taken
+  - metadata-parent-not-found
+  - metadata-replaced
+  - metadata-undeclared
+  - metadata-window-none-taken
+  - metadata-wrong-value
+  - phrases-small-words
+  - phrases-symmetric
+  - phrases-symmetric-in-child
+  - phrases-written-differently
+  - strategies-repeated
+  - strategies-unknown
+  - symmetric-in-config
+  - trait-mappings-differ
+  - underscore-name
+# vault: tests/ontology-manager.test.ts.
+vault:
+  - core-beside-underscore
+  - core-type-changed
+  - core-type-changed-in-config
+  - core-type-changed-in-parent
+  - inverse-conflict-behind-symmetric
+  - inverse-of-symmetric
+  - inverse-of-symmetric-in-child
+  - inverse-of-symmetric-in-config
+  - inverse-of-symmetric-in-parents
+  - metadata-core
+  - metadata-inherited
+  - metadata-none-taken
+  - metadata-parent-not-found
+  - metadata-replaced
+  - metadata-undeclared
+  - metadata-window-none-taken
+  - metadata-wrong-value
+  - phrases-small-words
+  - phrases-symmetric
+  - phrases-symmetric-in-child
+  - phrases-written-differently
+  - strategies-repeated
+  - strategies-unknown
+  - symmetric-in-config
+  - trait-mappings-differ
+  - type-fields-in-config
+  - underscore-name

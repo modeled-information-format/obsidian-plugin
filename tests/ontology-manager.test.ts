@@ -49,15 +49,15 @@ async function open(files: Record<string, string>, bundleRoots: string[], disk?:
 
 const place = (p: Array<string | number>) => p.reduce<string>((at, k) => (typeof k === "number" ? `${at}[${k}]` : at ? `${at}.${k}` : k), "");
 
-// The plugin shows a namespace without the underscore before its base type, whichever way a case spells it.
-const shown = (place: string) => place.replace(/^namespaces\._(semantic|episodic|procedural)(?=[/.])/, "namespaces.$1");
+// The cases that the plugin does not pass yet in a vault. One of them must fail.
+const PENDING = new Set((loadYaml(readFileSync(path.join(__dirname, "ontology-check.pending.yaml"), "utf8")) as { vault: string[] | null }).vault ?? []);
 
 describe("MIF's shared cases in a vault", () => {
   interface Expected {
     problems: Array<{ code: string; record?: string; ontology?: string; place: string; severity: string }>;
   }
   for (const name of readdirSync(CASES).sort()) {
-    it(name, async () => {
+    (PENDING.has(name) ? it.fails : it)(name, async () => {
       const dir = path.join(CASES, name);
       const files: Record<string, string> = {};
       for (const f of walk(dir)) {
@@ -73,7 +73,7 @@ describe("MIF's shared cases in a vault", () => {
         ...manager.all().flatMap((a) => a.diagnostics.filter((d) => CODES.has(d.code)).map((d) => `${d.code} | ${String(a.frontmatter!.id)} | ${place(d.path)} | ${d.severity}`)),
       ];
       const { problems } = loadYaml(readFileSync(path.join(dir, "expected.yaml"), "utf8")) as Expected;
-      const expected = problems.map((p) => `${p.code} | ${p.record ?? p.ontology ?? "-"} | ${shown(p.place)} | ${p.severity}`);
+      const expected = problems.map((p) => `${p.code} | ${p.record ?? p.ontology ?? "-"} | ${p.place} | ${p.severity}`);
       // In a vault, an empty bundle is no mistake, and with no ontology at all each concept says that its own is not loaded.
       if (name === "no-records") expect(found).toEqual([]);
       else if (name === "no-ontologies") expect(new Set(found.map((f) => f.split(" | ")[0]))).toEqual(new Set(["ontology-not-found"]));
