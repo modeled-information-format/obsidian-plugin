@@ -380,7 +380,8 @@ export class MifManager extends Events {
               .map((p) => (typeof p === "string" ? p : (p as { prefix?: unknown })?.prefix))
               .filter((p): p is string => typeof p === "string");
           }
-          info.configIssues = validateBundleConfig(config ?? {}).map((i) => `${configPath}${i.path === "/" ? "" : i.path}: ${i.message}`);
+          // What is wrong with `linked_bundles` is said once, in the plain words of linkedBundleEntries below, although the schema checks it too.
+          info.configIssues = validateBundleConfig(config ?? {}).filter((i) => !i.path.startsWith("/linked_bundles")).map((i) => `${configPath}${i.path === "/" ? "" : i.path}: ${i.message}`);
           const links = linkedBundleEntries(config);
           info.configIssues.push(...links.malformed.map((m) => `${configPath}${m}`));
           info.namespaces = config?.namespaces;

@@ -17,7 +17,7 @@
         },
         "version": {
           "type": "string",
-          "description": "Semantic version string",
+          "description": "Semantic version. Only the first three numbers are checked; any text may follow them",
           "pattern": "^\\d+\\.\\d+\\.\\d+.*$"
         },
         "description": {
@@ -29,9 +29,14 @@
           "description": "URL to external schema definition",
           "format": "uri"
         },
+        "base_uri": {
+          "type": "string",
+          "description": "Address under which the relationships and attributes of this ontology have theirs in RDF. It ends with a slash. Default: https://mif-spec.dev/ns/ontology/<id>/ (SPECIFICATION.md 10.8.9)",
+          "pattern": "^https?://[^\\s<>\"{}|\\\\^`?#]+/$"
+        },
         "extends": {
           "type": "array",
-          "description": "List of ontology IDs this ontology extends (inherits traits and relationships)",
+          "description": "List of ontology IDs this ontology extends. It inherits their namespaces, entity types, traits, relationships and discovery patterns, across the whole chain. An entity type or a trait defined again replaces the inherited one completely; a relationship defined again changes only the fields it states (SPECIFICATION.md 10.8.7)",
           "items": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*$"
@@ -96,6 +101,15 @@
           "items": {
             "$ref": "#/$defs/filePattern"
           }
+        },
+        "description": {
+          "type": "string",
+          "description": "What the strategies are for, for a person or an agent"
+        },
+        "strategies": {
+          "type": "array",
+          "description": "Named routes through the relationships, as hints for a tool that looks for knowledge (SPECIFICATION.md 10.8.4). `enabled` does not govern them",
+          "items": { "$ref": "#/$defs/strategy" }
         },
         "patterns": {
           "type": "array",
@@ -196,6 +210,10 @@
             "minLength": 1
           }
         },
+        "mappings": {
+          "$ref": "#/$defs/mappings",
+          "description": "Matches of this entity type to terms of outside vocabularies"
+        },
         "schema": {
           "type": "object",
           "description": "JSON Schema for entity fields",
@@ -225,7 +243,7 @@
         },
         "extends": {
           "type": "array",
-          "description": "List of trait names this trait extends (inherits fields from)",
+          "description": "List of trait names this trait extends. It inherits their `fields` and `requires`",
           "items": {
             "type": "string"
           }
@@ -255,14 +273,14 @@
         },
         "from": {
           "type": "array",
-          "description": "Entity types that can be the source",
+          "description": "Entity types that can be the source. An empty list allows any",
           "items": {
             "type": "string"
           }
         },
         "to": {
           "type": "array",
-          "description": "Entity types that can be the target",
+          "description": "Entity types that can be the target. An empty list allows any",
           "items": {
             "type": "string"
           }
@@ -271,6 +289,103 @@
           "type": "boolean",
           "description": "Whether the relationship is symmetric",
           "default": false
+        },
+        "inverse": {
+          "type": "string",
+          "description": "The name of the same relationship read from its target, in lowercase with hyphens and without a prefix. It is for display, and needs no definition of its own (SPECIFICATION.md 8.2)"
+        },
+        "weight": {
+          "type": "number",
+          "description": "How much following a relationship of this type is worth, against other types. Without it, the weight is 1 (SPECIFICATION.md 8.2)",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metadata": {
+          "type": "object",
+          "description": "The keys that `relationships[].metadata` of a concept can have for this relationship, each with its type. A relationship without this block takes any metadata, and one with an empty block takes none (SPECIFICATION.md 10.8.8)",
+          "additionalProperties": {
+            "$ref": "#/$defs/propertySchema",
+            "required": ["type"],
+            "not": { "required": ["mappings"] }
+          }
+        },
+        "phrases": {
+          "type": "object",
+          "description": "The ordinary words that people use for this relationship, in one language (SPECIFICATION.md 10.8.8). They change nothing about which concepts are valid",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "forward": {
+              "$ref": "#/$defs/phraseList",
+              "description": "Phrases that read from the concept with the relationship to its target"
+            },
+            "backward": {
+              "$ref": "#/$defs/phraseList",
+              "description": "Phrases that read from the target to the concept with the relationship. A symmetric relationship has none"
+            }
+          }
+        },
+        "mappings": {
+          "$ref": "#/$defs/mappings",
+          "description": "Matches of this relationship to terms of outside vocabularies"
+        }
+      }
+    },
+    "phraseList": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "strategy": {
+      "type": "object",
+      "description": "One route: from a concept of the type `start`, along the relationships that `follow` admits",
+      "required": ["name", "start", "follow"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Name of the route, unique in the ontology"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the route finds, for a person or an agent"
+        },
+        "start": {
+          "type": "string",
+          "description": "The entity type that the route starts from"
+        },
+        "follow": {
+          "type": "array",
+          "description": "The relationship types that may be followed, at any concept that the route reaches. The order has no meaning, and a type is in one entry only",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A relationship type, followed from either end"
+              },
+              {
+                "type": "object",
+                "required": ["type"],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "A relationship type"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": ["outgoing", "incoming", "either"],
+                    "default": "either",
+                    "description": "`outgoing`: from the concept with the relationship to its target. `incoming`: the other way"
+                  }
+                }
+              }
+            ]
+          }
         }
       }
     },
@@ -384,7 +499,33 @@
         "enum": {
           "type": "array",
           "description": "Allowed values"
+        },
+        "mappings": {
+          "$ref": "#/$defs/mappings",
+          "description": "Matches of this attribute to terms of outside vocabularies"
         }
+      }
+    },
+    "mappings": {
+      "type": "object",
+      "description": "Matches to terms of outside vocabularies, by the SKOS property that says how close each match is (SPECIFICATION.md 10.8.9)",
+      "additionalProperties": false,
+      "properties": {
+        "exactMatch": { "$ref": "#/$defs/outsideTerms", "description": "The outside term means the same" },
+        "closeMatch": { "$ref": "#/$defs/outsideTerms", "description": "The outside term means nearly the same" },
+        "broadMatch": { "$ref": "#/$defs/outsideTerms", "description": "The outside term has a wider meaning" },
+        "narrowMatch": { "$ref": "#/$defs/outsideTerms", "description": "The outside term has a narrower meaning" },
+        "relatedMatch": { "$ref": "#/$defs/outsideTerms", "description": "The outside term is related, and neither wider nor narrower" }
+      }
+    },
+    "outsideTerms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "description": "The full address of the outside term, not a short form such as dc:title",
+        "pattern": "^(https?://|urn:)[^\\s<>\"{}|\\\\^`]+$"
       }
     }
   }

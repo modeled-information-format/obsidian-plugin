@@ -55,5 +55,4 @@ vault:
   - strategies-unknown
   - symmetric-in-config
   - trait-mappings-differ
-  - type-fields-in-config
   - underscore-name
