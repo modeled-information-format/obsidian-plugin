@@ -2,7 +2,7 @@
 id: 655d8ae7-596f-508d-9419-4153042b4db3
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-31T06:45:34Z
+modified: 2026-12-31T09:05:00Z
 namespace: semantic/architecture
 title: How the plugin reads MIF
 tags:
@@ -99,6 +99,23 @@ replaces an earlier one as a whole. A field of a relationship, and the
 `type_hint` of a namespace, come from the nearest ontology that states them.
 Where two unrelated ontologies disagree, the plugin reports the conflict, and
 judges nothing by the field in question.
+
+Some statements in an ontology or in `.mif/config.yaml` cannot hold, and the
+plugin does not use them (§8.2, §10.8.4, §10.8.8). A core type keeps the
+`symmetric` and the `inverse` of the specification. A symmetric type is its
+own inverse. A phrase with only small words, such as "does", names no
+relationship. A relationship name with an underscore is one that no concept
+can write. A discovery strategy cannot start from, or follow, what the chain
+does not define. Each of these is a warning for the bundle, also in strict
+mode, because the records themselves are not wrong. For the `symmetric`,
+`inverse` and `weight` of a type, `.mif/config.yaml` comes before the
+ontology. So a relationship that the bundle makes symmetric may run against
+its `from` and `to`.
+
+A relationship can say in its ontology which `metadata` it takes. Then each
+key of a concept's relationship is held to that list, and each value to its
+definition. `validFrom` and `validUntil` are always allowed. A relationship
+that says nothing about metadata takes any key.
 
 Discovery follows the ontology in use: its own `enabled` and
 `confidence_threshold` hold for every pattern of the chain, and its pattern

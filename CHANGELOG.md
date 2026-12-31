@@ -2,7 +2,7 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-31T06:45:34Z
+modified: 2026-12-31T09:05:00Z
 namespace: episodic/changelog
 title: Changelog
 tags:
@@ -52,6 +52,13 @@ which list every pull request. Dates are the release's publication date, UTC.
 - A concept is checked against the ontology it names as the MIF specification
   requires (§4.3): the values of its attributes, trait fields included, undeclared
   attributes, and the entity types at both ends of its relationships.
+- Seven more checks of MIF's shared cases, from MIF 1.6 to 1.9. One is on a
+  concept: `undeclared-metadata`, for a metadata key that the relationship
+  does not take, and the value of a declared key is now checked
+  (`wrong-value`). Six are warnings for the bundle about a statement in an
+  ontology or in `.mif/config.yaml` that is not used: `unusable-name`,
+  `unusable-phrase`, `fixed-core-type`, `inverse-of-symmetric`,
+  `unknown-in-strategy` and `repeated-in-strategy`.
 - **Strict mode**, off by default: the plugin's commands, dialogs and panels,
   and MCP clients, cannot save a record that has errors, or an entity file that
   does not describe its entity.
@@ -89,6 +96,16 @@ which list every pull request. Dates are the release's publication date, UTC.
   the `extends` chain defines it. An ontology may state another `type_hint`
   than one it extends. Discovery needs `enabled: true` in the ontology in use,
   and its pattern replaces an inherited one with the same text.
+- The `symmetric`, `inverse` and `weight` of a relationship type come from the
+  nearest ontology that states them, and `.mif/config.yaml` comes before the
+  ontology (§8.2). A relationship that the bundle's configuration makes
+  symmetric may run against its `from` and `to`. A core type keeps what the
+  specification gives it. Trait fields that differ only in their `mappings`
+  are no `trait-conflict`.
+- The schemas in `schemas/` are those of MIF 1.9. An ontology may state
+  `phrases`, `inverse`, `weight` and `metadata` for a relationship, and
+  discovery strategies. A declaration in `.mif/config.yaml` may state a
+  `weight`.
 - The decision records are named `docs/adr/ADR-NNN-kebab-title.md`, and
   `docs/tutorial/` is `docs/tutorials/`, as the organization's style guide
   requires. No setting, command, or file the plugin writes changed.
