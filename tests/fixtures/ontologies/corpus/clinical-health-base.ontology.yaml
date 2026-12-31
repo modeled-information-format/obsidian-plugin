@@ -20,18 +20,15 @@
 # transitively and defines its own generic `research-procedure` ("A method,
 # protocol, or procedure applied in research, and its executions") and
 # `observation` ("A measured or observed datum produced by a procedure")
-# types -- exactly the ADR-0003-intended non-bio-specific targets. Extending
+# types -- exactly the ADR-003-intended non-bio-specific targets. Extending
 # [research] mirrors scientific.ontology.yaml's own one-hop `extends:
 # [research]` and does not chain through a sibling domain pack (scientific) to
 # get there. See health-physics-ontology-domains research session
 # (finding-intermediary-layering-spec.json) for the entity-shape grounding.
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: clinical-health-base
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Shared clinical supertypes — the MIF-compliant intermediate layer cardiology, health, and fitness extend"
   extends:
     - research
@@ -175,7 +172,7 @@ entity_types:
     prior_art: "mint -- the general ICD-11 stem-code shape, promoted to clinical-health-base because health's clinical-diagnosis/diagnosis-extension-qualifier and cardiology's 13 circulatory-chapter disease types independently converged on the same pattern"
     disposition: mint
 
-# No relationships declared here. The `occurs_within` relationship
+# No relationships declared here. The `occurs-within` relationship
 # (finding-intermediary-layering-spec.json: "cardiology's cardiac-
 # catheterization-study and fitness's exercise-prescription both occur WITHIN
 # a clinical-encounter") is declared in cardiology.ontology.yaml and
@@ -187,20 +184,20 @@ entity_types:
 # Discovery disabled: this is a base layer, not directly instantiated by
 # findings; only its leaf-pack specializations are (matching the precedent
 # research.ontology.yaml sets for a newly-minted base layer with more than one
-# consumer, per ADR-0003).
+# consumer, per ADR-003).
 discovery:
   enabled: false
   confidence_threshold: 0.8
   patterns:
     - content_pattern: "\\b(FHIR Patient|patient record|subject of record)\\b"
       suggest_entity: clinical-record-subject
-      suggest_namespace: _semantic/clinical-records
+      suggest_namespace: semantic/clinical-records
     - content_pattern: "\\b(FHIR Encounter|clinical encounter|inpatient admission|outpatient visit)\\b"
       suggest_entity: clinical-encounter
-      suggest_namespace: _episodic/clinical-events
+      suggest_namespace: episodic/clinical-events
     - content_pattern: "\\b(FHIR Observation|clinical observation|vital sign|lab result)\\b"
       suggest_entity: clinical-observation
-      suggest_namespace: _episodic/clinical-events
+      suggest_namespace: episodic/clinical-events
     - content_pattern: "\\b(ICD-11|diagnosis code|diagnostic classification)\\b"
       suggest_entity: diagnostic-classification-entry
-      suggest_namespace: _semantic/clinical-records
+      suggest_namespace: semantic/clinical-records

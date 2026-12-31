@@ -31,13 +31,10 @@
 #     exclusion applies here (contrast plasma-physics's plasma-heating-method).
 #     astrophysical-process-concept is EXCLUDED: its source is UAT, not PACS,
 #     and its uat_concept_id schema field does not match the PACS-code shape.
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: cosmology
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Cosmology domain ontology: astronomical object/data classification (IVOA), IAU nomenclature, and cosmological theory/observation"
   extends:
     - physical-science-base
@@ -284,16 +281,16 @@ discovery:
   patterns:
     - content_pattern: "\\b(dark energy|dark matter|cosmological constant|inflationary universe)\\b"
       suggest_entity: cosmology-theory-model
-      suggest_namespace: _semantic/cosmology-theory
+      suggest_namespace: semantic/cosmology-theory
     - content_pattern: "\\b(Hubble constant|Hubble-Lemaitre|expansion rate of the universe)\\b"
       suggest_entity: hubble-lemaitre-parameter
-      suggest_namespace: _semantic/cosmology-parameters
+      suggest_namespace: semantic/cosmology-parameters
     - content_pattern: "\\b(cosmic microwave background|CMB|background radiation)\\b"
       suggest_entity: cosmic-background-radiation
-      suggest_namespace: _episodic/cosmology-observations
+      suggest_namespace: episodic/cosmology-observations
     - content_pattern: "\\b(galaxy cluster|supercluster|large-scale structure|cosmic web)\\b"
       suggest_entity: large-scale-structure
-      suggest_namespace: _semantic/cosmology-structure
+      suggest_namespace: semantic/cosmology-structure
     - content_pattern: "\\b(quasar|active galactic nucleus|AGN|blazar|Seyfert galaxy)\\b"
       suggest_entity: astronomical-object-type
-      suggest_namespace: _semantic/cosmology-objects
+      suggest_namespace: semantic/cosmology-objects

@@ -5,11 +5,6 @@
 # full research lifecycle: PI leadership, grants, experiments, samples,
 # publications, and compliance (IRB/IACUC/IBC).
 #
-# Compatible with: mif-base v1.0.0, shared-traits v1.0.0
-#
-# Version: 0.1.0
-# Last Updated: 2026-01-26
-#
 # Sources:
 # - NIH Grants & Funding Policies
 #   https://grants.nih.gov/
@@ -26,7 +21,7 @@
 
 ontology:
   id: biology-research-lab
-  version: "0.1.0"
+  version: "0.3.0"
   description: "Biology research lab ontology with full lifecycle"
   schema_url: >-
     https://mif-spec.dev/schema/ontology/ontology.schema.json
@@ -1104,7 +1099,7 @@ relationships:
       - grant
     symmetric: false
 
-  funded_by:
+  funded-by:
     description: "Project funded by grant"
     from:
       - project
@@ -1113,7 +1108,7 @@ relationships:
       - grant
     symmetric: false
 
-  uses_protocol:
+  uses-protocol:
     description: "Experiment uses protocol"
     from:
       - experiment
@@ -1131,7 +1126,7 @@ relationships:
       - publication
     symmetric: false
 
-  covered_by:
+  covered-by:
     description: "Sample/experiment covered by compliance protocol"
     from:
       - sample
@@ -1142,7 +1137,7 @@ relationships:
       - ibc-protocol
     symmetric: false
 
-  collaborates_with:
+  collaborates-with:
     description: "PI collaborates with external party"
     from:
       - principal-investigator
@@ -1151,7 +1146,7 @@ relationships:
       - collaborator
     symmetric: true
 
-  cites_grant:
+  cites-grant:
     description: "Publication cites grant funding"
     from:
       - publication
@@ -1159,7 +1154,7 @@ relationships:
       - grant
     symmetric: false
 
-  uses_sample:
+  uses-sample:
     description: "Experiment uses sample"
     from:
       - experiment
@@ -1167,7 +1162,7 @@ relationships:
       - sample
     symmetric: false
 
-  uses_equipment:
+  uses-equipment:
     description: "Protocol uses equipment"
     from:
       - protocol
@@ -1188,58 +1183,58 @@ discovery:
     # Grant patterns
     - content_pattern: "\\b(R01|R21|R03|K99|F31|T32|U01)\\b"
       suggest_entity: grant
-      suggest_namespace: _semantic/grants
+      suggest_namespace: semantic/grants
     - content_pattern: "\\b(NIH|NSF|grant|funding|award)\\b"
       suggest_entity: grant
-      suggest_namespace: _semantic/grants
+      suggest_namespace: semantic/grants
     - content_pattern: "\\b(specific aim|proposal|study section)\\b"
       suggest_entity: grant-submission
-      suggest_namespace: _episodic/grant-events
+      suggest_namespace: episodic/grant-events
 
     # Personnel patterns
     - content_pattern: "\\b(postdoc|graduate student|lab manager)\\b"
       suggest_entity: lab-member
-      suggest_namespace: _semantic/personnel
+      suggest_namespace: semantic/personnel
     - content_pattern: "\\b(PI|principal investigator|ORCID)\\b"
       suggest_entity: principal-investigator
-      suggest_namespace: _semantic/personnel
+      suggest_namespace: semantic/personnel
 
     # Experiment patterns
     - content_pattern: "\\b(protocol|SOP|procedure)\\b"
       suggest_entity: protocol
-      suggest_namespace: _procedural/lab-protocols
+      suggest_namespace: procedural/lab-protocols
     - content_pattern: "\\b(experiment|assay|Western|PCR|qPCR)\\b"
       suggest_entity: experiment
-      suggest_namespace: _episodic/experiments
+      suggest_namespace: episodic/experiments
 
     # Sample patterns
     - content_pattern: "\\b(sample|specimen|cell line|tissue)\\b"
       suggest_entity: sample
-      suggest_namespace: _semantic/samples
+      suggest_namespace: semantic/samples
     - content_pattern: "\\b(reagent|antibody|primer|enzyme)\\b"
       suggest_entity: reagent
-      suggest_namespace: _semantic/reagents
+      suggest_namespace: semantic/reagents
 
     # Publication patterns
     - content_pattern: "\\b(manuscript|paper|publication|preprint)\\b"
       suggest_entity: publication
-      suggest_namespace: _semantic/publications
+      suggest_namespace: semantic/publications
     - content_pattern: "\\b(DOI|PMID|journal|submitted)\\b"
       suggest_entity: manuscript-submission
-      suggest_namespace: _episodic/pub-events
+      suggest_namespace: episodic/pub-events
 
     # Compliance patterns
     - content_pattern: "\\b(IRB|human subjects|consent)\\b"
       suggest_entity: irb-protocol
-      suggest_namespace: _semantic/compliance
+      suggest_namespace: semantic/compliance
     - content_pattern: "\\b(IACUC|animal protocol|animal use)\\b"
       suggest_entity: iacuc-protocol
-      suggest_namespace: _semantic/compliance
+      suggest_namespace: semantic/compliance
     - content_pattern: "\\b(IBC|biosafety|BSL)\\b"
       suggest_entity: ibc-protocol
-      suggest_namespace: _semantic/compliance
+      suggest_namespace: semantic/compliance
 
     # Data patterns
     - content_pattern: "\\b(dataset|GEO|SRA|repository)\\b"
       suggest_entity: dataset
-      suggest_namespace: _semantic/datasets
+      suggest_namespace: semantic/datasets

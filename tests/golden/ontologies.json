@@ -269,6 +269,53 @@
         "replaces": null
       }
     },
+    "enterprise-architecture": {
+      "semantic": {
+        "type_hint": null,
+        "description": null,
+        "replaces": null
+      },
+      "semantic/business-architecture": {
+        "type_hint": "semantic",
+        "description": "The business capability model and the value streams it serves",
+        "replaces": null
+      },
+      "semantic/business-architecture/capabilities": {
+        "type_hint": "semantic",
+        "description": "Business capabilities, by level",
+        "replaces": null
+      },
+      "semantic/business-architecture/value-streams": {
+        "type_hint": "semantic",
+        "description": "End-to-end value streams and their stages",
+        "replaces": null
+      },
+      "semantic/business-architecture/motivation": {
+        "type_hint": "semantic",
+        "description": "Stakeholders, goals, and courses of action the capability model is read against",
+        "replaces": null
+      },
+      "semantic/business-architecture/organization": {
+        "type_hint": "semantic",
+        "description": "Roles and organization units that own or perform capabilities",
+        "replaces": null
+      },
+      "semantic/business-architecture/information": {
+        "type_hint": "semantic",
+        "description": "Information concepts and the data objects that represent them",
+        "replaces": null
+      },
+      "semantic/business-architecture/processes": {
+        "type_hint": "procedural",
+        "description": "Business processes mapped to capabilities; never part of the model",
+        "replaces": null
+      },
+      "semantic/constraints": {
+        "type_hint": "semantic",
+        "description": "Constraints on designs, in EARS form, by constraint type",
+        "replaces": null
+      }
+    },
     "fitness": {
       "semantic": {
         "type_hint": null,
@@ -398,67 +445,67 @@
       }
     },
     "mif-base": {
-      "_semantic": {
+      "semantic": {
         "type_hint": "semantic",
         "description": "Facts, concepts, relationships - declarative knowledge",
         "replaces": null
       },
-      "_semantic/decisions": {
+      "semantic/decisions": {
         "type_hint": "semantic",
         "description": "Architectural choices with rationale",
         "replaces": null
       },
-      "_semantic/knowledge": {
+      "semantic/knowledge": {
         "type_hint": "semantic",
         "description": "APIs, context, learnings, security - factual knowledge",
         "replaces": null
       },
-      "_semantic/entities": {
+      "semantic/entities": {
         "type_hint": "semantic",
         "description": "Entity definitions - technologies, components, systems",
         "replaces": null
       },
-      "_semantic/preferences": {
+      "semantic/preferences": {
         "type_hint": "semantic",
         "description": "User preferences, settings, configuration choices",
         "replaces": null
       },
-      "_episodic": {
+      "episodic": {
         "type_hint": "episodic",
         "description": "Events, experiences, timelines - time-bound records",
         "replaces": null
       },
-      "_episodic/incidents": {
+      "episodic/incidents": {
         "type_hint": "episodic",
         "description": "Production issues, outages, postmortems",
         "replaces": null
       },
-      "_episodic/sessions": {
+      "episodic/sessions": {
         "type_hint": "episodic",
         "description": "Debug sessions, work sessions, meeting notes",
         "replaces": null
       },
-      "_episodic/blockers": {
+      "episodic/blockers": {
         "type_hint": "episodic",
         "description": "Impediments, issues preventing progress",
         "replaces": null
       },
-      "_procedural": {
+      "procedural": {
         "type_hint": "procedural",
         "description": "Step-by-step processes - how-to knowledge",
         "replaces": null
       },
-      "_procedural/runbooks": {
+      "procedural/runbooks": {
         "type_hint": "procedural",
         "description": "Operational procedures, SOPs, playbooks",
         "replaces": null
       },
-      "_procedural/patterns": {
+      "procedural/patterns": {
         "type_hint": "procedural",
         "description": "Code conventions, best practices, testing strategies",
         "replaces": null
       },
-      "_procedural/migrations": {
+      "procedural/migrations": {
         "type_hint": "procedural",
         "description": "Migration steps, upgrade procedures, data transformations",
         "replaces": null
@@ -497,7 +544,7 @@
       },
       "procedural/operations": {
         "type_hint": "procedural",
-        "description": "Runbooks, playbooks, task plans",
+        "description": "Runbooks, playbooks, process documents, task plans",
         "replaces": null
       },
       "procedural/learning": {
@@ -550,37 +597,37 @@
       }
     },
     "observability": {
-      "_semantic": {
+      "semantic": {
         "type_hint": "semantic",
         "description": "Facts, concepts, comparisons",
         "replaces": null
       },
-      "_semantic/services": {
+      "semantic/services": {
         "type_hint": "semantic",
         "description": "Observability services and the signals/registries they provide",
         "replaces": null
       },
-      "_semantic/analysis": {
+      "semantic/analysis": {
         "type_hint": "semantic",
         "description": "Capability comparisons and market positioning",
         "replaces": null
       },
-      "_episodic": {
+      "episodic": {
         "type_hint": "episodic",
         "description": "Time-stamped product and roadmap signals",
         "replaces": null
       },
-      "_episodic/roadmap": {
+      "episodic/roadmap": {
         "type_hint": "episodic",
         "description": "GA dates, launches, deprecations, predictions",
         "replaces": null
       },
-      "_procedural": {
+      "procedural": {
         "type_hint": "procedural",
         "description": "Migration approaches and patterns",
         "replaces": null
       },
-      "_procedural/migrations": {
+      "procedural/migrations": {
         "type_hint": "procedural",
         "description": "Datadog-to-AWS-native migration patterns and case studies",
         "replaces": null
@@ -631,22 +678,22 @@
       }
     },
     "platform-engineering": {
-      "_semantic": {
+      "semantic": {
         "type_hint": "semantic",
         "description": "Portals, their extensions, and the paths they pave",
         "replaces": null
       },
-      "_semantic/portals": {
+      "semantic/portals": {
         "type_hint": "semantic",
         "description": "Internal developer portals and the plugins that extend them",
         "replaces": null
       },
-      "_semantic/integrations": {
+      "semantic/integrations": {
         "type_hint": "semantic",
         "description": "Typed bindings from a portal to external systems",
         "replaces": null
       },
-      "_semantic/paths": {
+      "semantic/paths": {
         "type_hint": "semantic",
         "description": "Software templates and golden paths",
         "replaces": null
@@ -1240,6 +1287,7 @@
       "architectural-decision",
       "artifact",
       "component",
+      "concept",
       "control",
       "data-contract",
       "data-governance-policy",
@@ -1249,23 +1297,81 @@
       "delivery-metric",
       "design-pattern",
       "engineering-practice",
+      "file",
+      "organization",
+      "person",
       "pipeline-pattern",
       "policy",
       "process-discipline",
       "provenance",
-      "storage-architecture"
+      "storage-architecture",
+      "technology"
     ],
     "engineering-base": [
       "architectural-decision",
       "artifact",
       "component",
+      "concept",
       "control",
       "delivery-metric",
       "design-pattern",
       "engineering-practice",
+      "file",
+      "organization",
+      "person",
       "policy",
       "process-discipline",
-      "provenance"
+      "provenance",
+      "technology"
+    ],
+    "enterprise-architecture": [
+      "architectural-decision",
+      "artifact",
+      "assessment",
+      "authority",
+      "business-capability",
+      "business-process",
+      "compliance-regulation",
+      "compliance-report",
+      "component",
+      "concept",
+      "constraint",
+      "contract",
+      "control",
+      "control-mapping",
+      "course-of-action",
+      "court-decision",
+      "data-object",
+      "delivery-metric",
+      "design-pattern",
+      "engineering-practice",
+      "file",
+      "goal",
+      "information-concept",
+      "jurisdiction",
+      "legal-act",
+      "legal-capacity",
+      "legal-person",
+      "legal-procedure",
+      "legal-right",
+      "legal-role",
+      "license-permit",
+      "obligation",
+      "organization",
+      "organization-unit",
+      "person",
+      "policy",
+      "process-discipline",
+      "provenance",
+      "regulatory-sanction",
+      "resource",
+      "role",
+      "stakeholder",
+      "standard",
+      "technology",
+      "treaty",
+      "value-stage",
+      "value-stream"
     ],
     "fitness": [
       "apparatus",
@@ -1363,22 +1469,42 @@
     ],
     "mif-base": [],
     "mif-docs": [
+      "academic-paper",
       "architecture-document",
       "architecture-view",
+      "briefing-note",
+      "business-plan",
       "changelog",
+      "clinical-study-report",
+      "competitive-quadrant-report",
+      "compliance-audit-report",
+      "computing-paper",
       "decision-record",
       "design-document",
       "design-spec",
+      "engineering-report",
       "enhancement-proposal",
+      "executive-summary",
       "explanation",
       "feature-specification",
       "how-to-guide",
+      "humanities-essay",
+      "humanities-paper",
+      "legal-memorandum",
+      "market-research-report",
+      "pentest-report",
       "playbook",
+      "process-document",
       "product-requirements",
       "reference-document",
+      "regulatory-disclosure",
       "requirements-set",
       "runbook",
+      "special-publication",
+      "sustainability-report",
+      "systematic-review",
       "task-plan",
+      "trend-analysis-report",
       "tutorial"
     ],
     "mif-generic": [
@@ -1486,18 +1612,23 @@
       "architectural-decision",
       "artifact",
       "component",
+      "concept",
       "control",
       "delivery-metric",
       "design-pattern",
       "developer-portal",
       "engineering-practice",
+      "file",
       "golden-path",
+      "organization",
+      "person",
       "policy",
       "portal-integration",
       "portal-plugin",
       "process-discipline",
       "provenance",
-      "software-template"
+      "software-template",
+      "technology"
     ],
     "psycholinguistics": [
       "architectural-decision",
@@ -1673,17 +1804,22 @@
       "architectural-decision",
       "artifact",
       "component",
+      "concept",
       "control",
       "delivery-metric",
       "deployment-procedure",
       "design-pattern",
       "engineering-practice",
+      "file",
       "incident-report",
       "migration-guide",
+      "organization",
+      "person",
       "policy",
       "process-discipline",
       "provenance",
-      "runbook"
+      "runbook",
+      "technology"
     ],
     "software-security": [
       "architectural-decision",
@@ -1692,12 +1828,16 @@
       "attack-mitigation",
       "attack-tactic",
       "component",
+      "concept",
       "control",
       "delivery-metric",
       "design-pattern",
       "engineering-practice",
+      "file",
       "indicator-of-compromise",
       "malware",
+      "organization",
+      "person",
       "poam",
       "policy",
       "process-discipline",
@@ -1711,6 +1851,7 @@
       "security-threat",
       "security-tool",
       "supply-chain-risk",
+      "technology",
       "threat-actor",
       "threat-intelligence-report",
       "vulnerability",

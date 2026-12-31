@@ -13,16 +13,13 @@
 #   delivery-metric (engineering-base)                        -> telemetry-signal
 #   design-pattern  (engineering-base)                        -> migration-pattern
 #
-# Extends BOTH engineering-base (component, delivery-metric, design-pattern, …) and
-# mif-generic (technology, concept, organization) so every subtype_of / relationship
-# endpoint resolves through the extends chain at concordance time.
-#
-# Version: 0.1.0
-# Last Updated: 2026-06-26
+# Extends engineering-base (component, delivery-metric, design-pattern, …) and
+# mif-generic (technology, concept, organization), which engineering-base extends too,
+# so that the extends chain defines every subtype_of parent and relationship endpoint.
 
 ontology:
   id: observability
-  version: "0.4.0"
+  version: "0.5.0"
   description: "Observability-platform domain ontology — services, telemetry signals, capability comparisons, service-ownership registries, migration patterns, market positioning, and roadmap signals, organized as an IS-A tree rooted in generic types"
   schema_url: >-
     https://mif-spec.dev/schema/ontology/ontology.schema.json
@@ -32,7 +29,7 @@ ontology:
 
 # Namespace Hierarchy (Cognitive Triad)
 namespaces:
-  _semantic:
+  semantic:
     description: "Facts, concepts, comparisons"
     type_hint: semantic
     children:
@@ -42,14 +39,14 @@ namespaces:
       analysis:
         description: "Capability comparisons and market positioning"
         type_hint: semantic
-  _episodic:
+  episodic:
     description: "Time-stamped product and roadmap signals"
     type_hint: episodic
     children:
       roadmap:
         description: "GA dates, launches, deprecations, predictions"
         type_hint: episodic
-  _procedural:
+  procedural:
     description: "Migration approaches and patterns"
     type_hint: procedural
     children:
@@ -446,19 +443,19 @@ discovery:
   patterns:
     - content_pattern: "\\b(CloudWatch|X-Ray|ADOT|OpenTelemetry|Managed Prometheus|Managed Grafana|Application Signals)\\b"
       suggest_entity: observability-service
-      suggest_namespace: _semantic/services
+      suggest_namespace: semantic/services
     - content_pattern: "\\b(service catalog|service ownership|AppRegistry|myApplications|developer portal|IDP|service map)\\b"
       suggest_entity: service-ownership-registry
-      suggest_namespace: _semantic/services
+      suggest_namespace: semantic/services
     - content_pattern: "\\b(parity|capability gap|pillar-by-pillar|vs\\.?\\s+Datadog)\\b"
       suggest_entity: capability-comparison
-      suggest_namespace: _semantic/analysis
+      suggest_namespace: semantic/analysis
     - content_pattern: "\\b(migration|migrate)\\b.*\\b(case study|pattern|Datadog)\\b"
       suggest_entity: migration-pattern
-      suggest_namespace: _procedural/migrations
+      suggest_namespace: procedural/migrations
     - content_pattern: "\\b(Gartner|Magic Quadrant|market (leader|position)|challenger)\\b"
       suggest_entity: market-position
-      suggest_namespace: _semantic/analysis
+      suggest_namespace: semantic/analysis
     - content_pattern: "\\b(GA|generally available|re:Invent|end-of-support|maintenance mode|roadmap)\\b"
       suggest_entity: roadmap-signal
-      suggest_namespace: _episodic/roadmap
+      suggest_namespace: episodic/roadmap

@@ -5,11 +5,6 @@
 # full ecosystem coverage: farm operations, supply chain, carbon markets,
 # and certification bodies.
 #
-# Compatible with: mif-base v1.0.0, shared-traits v1.0.0
-#
-# Version: 0.3.0
-# Last Updated: 2026-07-04
-#
 # Sources:
 # - Rodale Institute Regenerative Organic Certified (ROC) Standards
 #   https://rodaleinstitute.org/regenerative-organic-certification/
@@ -26,7 +21,7 @@
 
 ontology:
   id: regenerative-agriculture
-  version: "0.3.0"
+  version: "0.5.0"
   description: "Regenerative agriculture ontology with ecosystem coverage"
   schema_url: >-
     https://mif-spec.dev/schema/ontology/ontology.schema.json
@@ -907,7 +902,7 @@ entity_types:
 # RELATIONSHIPS
 # ==============================================================================
 relationships:
-  located_on:
+  located-on:
     description: "Entity is located on a field or farm"
     from:
       - herd
@@ -917,7 +912,7 @@ relationships:
       - field
       - farm
     symmetric: false
-  part_of:
+  part-of:
     description: "Entity is part of a larger entity"
     from:
       - field
@@ -926,7 +921,7 @@ relationships:
       - farm
       - herd
     symmetric: false
-  certified_by:
+  certified-by:
     description: "Entity holds certification"
     from:
       - farm
@@ -935,7 +930,7 @@ relationships:
     to:
       - certification
     symmetric: false
-  supplies_to:
+  supplies-to:
     description: "Farm supplies products to buyer"
     from:
       - farm
@@ -988,46 +983,46 @@ discovery:
     # Soil and land patterns
     - content_pattern: "\\b(soil|organic matter|carbon|SOM|SOC)\\b"
       suggest_entity: soil-profile
-      suggest_namespace: _semantic/land
+      suggest_namespace: semantic/land
     - content_pattern: "\\b(field|parcel|paddock|pasture|acreage)\\b"
       suggest_entity: field
-      suggest_namespace: _semantic/land
+      suggest_namespace: semantic/land
     # Crop patterns
     - content_pattern: "\\b(cover crop|rotation|cash crop|planting)\\b"
       suggest_entity: crop-rotation
-      suggest_namespace: _procedural/soil-health
+      suggest_namespace: procedural/soil-health
     - content_pattern: "\\b(no-till|no till|minimum till|tillage)\\b"
       suggest_entity: crop-rotation
-      suggest_namespace: _procedural/soil-health
+      suggest_namespace: procedural/soil-health
     # Livestock patterns
     - content_pattern: "\\b(herd|cattle|sheep|goats|livestock)\\b"
       suggest_entity: herd
-      suggest_namespace: _semantic/livestock
+      suggest_namespace: semantic/livestock
     - content_pattern: "\\b(rotational grazing|mob grazing|AMP)\\b"
       suggest_entity: grazing-plan
-      suggest_namespace: _procedural/animal-welfare
+      suggest_namespace: procedural/animal-welfare
     # Certification patterns
     - content_pattern: "\\b(organic|ROC|regenerative organic|certified)\\b"
       suggest_entity: certification
-      suggest_namespace: _semantic/certifications
+      suggest_namespace: semantic/certifications
     - content_pattern: "\\b(audit|inspection|certifier|compliance)\\b"
       suggest_entity: inspection
-      suggest_namespace: _episodic/inspections
+      suggest_namespace: episodic/inspections
     # Carbon patterns
     - content_pattern: "\\b(carbon credit|carbon offset|sequestration|CO2e)\\b"
       suggest_entity: carbon-credit
-      suggest_namespace: _semantic/carbon
+      suggest_namespace: semantic/carbon
     - content_pattern: "\\b(baseline|soil carbon measurement|MRV)\\b"
       suggest_entity: carbon-baseline
-      suggest_namespace: _semantic/carbon
+      suggest_namespace: semantic/carbon
     # Supply chain patterns
     - content_pattern: "\\b(buyer|customer|market|contract|sale)\\b"
       suggest_entity: buyer
-      suggest_namespace: _semantic/supply-chain
+      suggest_namespace: semantic/supply-chain
     - content_pattern: "\\b(harvest|yield|bushel|pounds|ton)\\b"
       suggest_entity: harvest-record
-      suggest_namespace: _episodic/transactions
+      suggest_namespace: episodic/transactions
     # Weather patterns
     - content_pattern: "\\b(frost|freeze|drought|flood|hail|storm)\\b"
       suggest_entity: weather-event
-      suggest_namespace: _episodic/weather
+      suggest_namespace: episodic/weather

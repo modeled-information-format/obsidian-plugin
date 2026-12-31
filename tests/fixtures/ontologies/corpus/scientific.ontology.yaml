@@ -1,7 +1,7 @@
 ---
 ontology:
   id: scientific
-  version: 0.3.0
+  version: 0.6.0
   description: Scientific research domain ontology — studies, methods, data, provenance
   extends:
     - research
@@ -691,13 +691,6 @@ relationships:
     to:
       - dataset
     symmetric: false
-  funded-by:
-    description: A research-investigation is funded by a research-funding grant (schema:funding)
-    from:
-      - research-investigation
-    to:
-      - research-funding
-    symmetric: false
   has-input:
     description: A protocol-application has a sample-organism as input (RO:0002233 has input)
     from:
@@ -742,40 +735,26 @@ relationships:
     to:
       - protocol-application
     symmetric: false
-  uses_method:
+  uses-method:
     description: A study uses a method (RO:0000056 participates-in)
     from:
       - study
     to:
       - method
     symmetric: false
-  has_sample:
+  has-sample:
     description: A study has a sample (RO:0002233 has-input)
     from:
       - study
     to:
       - sample-organism
     symmetric: false
-  produces:
-    description: A method produces a measurement (RO:0002234 has-output)
-    from:
-      - method
-    to:
-      - measurement
-    symmetric: false
-  measured_on:
+  measured-on:
     description: A measurement is taken on a sample
     from:
       - measurement
     to:
       - sample-organism
-    symmetric: false
-  tests:
-    description: An investigation tests a hypothesis
-    from:
-      - research-investigation
-    to:
-      - hypothesis
     symmetric: false
   applies:
     description: An investigation applies a protocol-application
@@ -784,26 +763,12 @@ relationships:
     to:
       - protocol-application
     symmetric: false
-  uses_instrument:
+  uses-instrument:
     description: A protocol-application uses a research-instrument
     from:
       - protocol-application
     to:
       - research-instrument
-    symmetric: false
-  reports_in:
-    description: An investigation is reported in a publication (IAO:0000136 is-about)
-    from:
-      - research-investigation
-    to:
-      - research-publication
-    symmetric: false
-  funded_by:
-    description: An investigation is funded by a grant (schema:funder)
-    from:
-      - research-investigation
-    to:
-      - research-funding
     symmetric: false
   enrolls:
     description: An investigation enrolls a cohort
@@ -818,37 +783,37 @@ discovery:
   patterns:
     - content_pattern: \b(study|trial|investigation|cohort|randomi[sz]ed controlled)\b
       suggest_entity: study
-      suggest_namespace: _episodic/studies
+      suggest_namespace: episodic/studies
     - content_pattern: \b(assay|protocol|method|procedure|RNA-seq|ChIP-seq)\b
       suggest_entity: method
-      suggest_namespace: _semantic/science
+      suggest_namespace: semantic/science
     - content_pattern: \b(specimen|material sample|organism|cell line|tissue|taxon)\b
       suggest_entity: sample-organism
-      suggest_namespace: _semantic/science
+      suggest_namespace: semantic/science
     - content_pattern: \b(measurement|measured value|reading|datum)\b
       suggest_entity: measurement
-      suggest_namespace: _semantic/science
+      suggest_namespace: semantic/science
     - content_pattern: \b(hypothesis|we hypothesi[sz]e|null hypothesis)\b
       suggest_entity: hypothesis
-      suggest_namespace: _semantic/science
+      suggest_namespace: semantic/science
     - content_pattern: \b(protocol application|batch|run performed|executed protocol)\b
       suggest_entity: protocol-application
-      suggest_namespace: _procedural/protocols
+      suggest_namespace: procedural/protocols
     - content_pattern: \b(ClinicalTrials\.gov|OSF|PROSPERO|multi-omics)\b
       suggest_entity: research-investigation
-      suggest_namespace: _episodic/studies
+      suggest_namespace: episodic/studies
     - content_pattern: \b(sequencer|mass spectrometer|microscope|flow cytometer|instrument)\b
       suggest_entity: research-instrument
-      suggest_namespace: _semantic/instruments
+      suggest_namespace: semantic/instruments
     - content_pattern: \b(DOI|preprint|journal article|ScholarlyArticle)\b
       suggest_entity: research-publication
-      suggest_namespace: _semantic/publications
+      suggest_namespace: semantic/publications
     - content_pattern: \b(MonetaryGrant|grant number|funded by|award)\b
       suggest_entity: research-funding
-      suggest_namespace: _semantic/funding
+      suggest_namespace: semantic/funding
     - content_pattern: \b(dataset|data catalog|DCAT|distribution|data download)\b
       suggest_entity: dataset
-      suggest_namespace: _semantic/catalogs
+      suggest_namespace: semantic/catalogs
     - content_pattern: \b(prov:wasDerivedFrom|provenance|lineage|wasGeneratedBy)\b
       suggest_entity: data-provenance
-      suggest_namespace: _episodic/provenance
+      suggest_namespace: episodic/provenance

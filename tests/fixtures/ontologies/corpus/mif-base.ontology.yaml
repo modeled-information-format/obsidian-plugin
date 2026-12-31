@@ -4,13 +4,10 @@
 # This ontology defines the hierarchical namespace structure based on a
 # general knowledge taxonomy: semantic (declarative knowledge), episodic
 # (time-bound records), and procedural (how-to knowledge).
-#
-# Version: 1.0.0
-# Last Updated: 2026-06-18
 
 ontology:
   id: mif-base
-  version: "1.0.0"
+  version: "2.2.0"
   description: "MIF base ontology with the general knowledge triad namespace hierarchy"
   schema_url: >-
     https://mif-spec.dev/schema/ontology/ontology.schema.json
@@ -23,11 +20,12 @@ ontology:
 # - procedural: Step-by-step processes (how-to knowledge)
 #
 # Each top-level has sub-namespaces for organization.
-# Path format: _{top-level}/{sub-namespace}
-# Example: _semantic/decisions, _episodic/incidents, _procedural/runbooks
+# Path format: {top-level}/{sub-namespace}
+# The older form with an underscore, such as _semantic/decisions, is still read and means the same.
+# Example: semantic/decisions, episodic/incidents, procedural/runbooks
 
 namespaces:
-  _semantic:
+  semantic:
     description: "Facts, concepts, relationships - declarative knowledge"
     type_hint: semantic
     children:
@@ -44,7 +42,7 @@ namespaces:
         description: "User preferences, settings, configuration choices"
         type_hint: semantic
 
-  _episodic:
+  episodic:
     description: "Events, experiences, timelines - time-bound records"
     type_hint: episodic
     children:
@@ -58,7 +56,7 @@ namespaces:
         description: "Impediments, issues preventing progress"
         type_hint: episodic
 
-  _procedural:
+  procedural:
     description: "Step-by-step processes - how-to knowledge"
     type_hint: procedural
     children:
@@ -110,9 +108,13 @@ traits:
         description: "Who captured this record"
 
 # Base relationships
-# Standard relationships that apply across all knowledge types.
+# Standard relationships that apply across all knowledge types, drawn from the
+# MIF core relationship types (SPECIFICATION.md §8.2). Each name is the
+# kebab-case token a document writes in `relationships[].type` (§8.1.1). An empty `from`/`to` admits any entity type. An ontology that extends
+# this one does not redeclare these names; it narrows an endpoint by declaring a
+# subtype (`subtype_of`) or names a distinct relationship.
 relationships:
-  relates_to:
+  relates-to:
     description: "General association between records"
     from: []
     to: []
@@ -124,11 +126,17 @@ relationships:
     to: []
     symmetric: false
 
-  derived_from:
+  derived-from:
     description: "Record was derived from another"
     from: []
     to: []
     symmetric: false
+
+  conflicts-with:
+    description: "Record contradicts another"
+    from: []
+    to: []
+    symmetric: true
 
 # Discovery patterns for automatic namespace suggestion
 discovery:
@@ -138,66 +146,66 @@ discovery:
   # Content patterns - matched against user prompts
   content_patterns:
     - pattern: "\\blet'?s use\\b|\\bdecided to\\b|\\bwe will use\\b"
-      namespace: _semantic/decisions
+      namespace: semantic/decisions
     - pattern: "\\bgoing with\\b|\\bchose\\b|\\bpicked\\b"
-      namespace: _semantic/decisions
+      namespace: semantic/decisions
     - pattern: "\\bthe plan is\\b|\\bour approach\\b"
-      namespace: _semantic/decisions
+      namespace: semantic/decisions
     - pattern: "\\blearned that\\b|\\bturns out\\b|\\bTIL\\b"
-      namespace: _semantic/knowledge
+      namespace: semantic/knowledge
     - pattern: "\\brealized\\b|\\bthe fix was\\b|\\bthe solution\\b"
-      namespace: _semantic/knowledge
+      namespace: semantic/knowledge
     - pattern: "\\bdon'?t forget\\b|\\bremember this\\b"
-      namespace: _semantic/knowledge
+      namespace: semantic/knowledge
     - pattern: "\\bshould always\\b|\\balways use\\b"
-      namespace: _procedural/patterns
+      namespace: procedural/patterns
     - pattern: "\\bconvention\\b|\\bbest practice\\b"
-      namespace: _procedural/patterns
+      namespace: procedural/patterns
     - pattern: "\\bblocked by\\b|\\bstuck on\\b"
-      namespace: _episodic/blockers
+      namespace: episodic/blockers
     - pattern: "\\boutage\\b|\\bincident\\b|\\bpostmortem\\b"
-      namespace: _episodic/incidents
+      namespace: episodic/incidents
     - pattern: "\\brunbook\\b|\\bplaybook\\b|\\bSOP\\b"
-      namespace: _procedural/runbooks
+      namespace: procedural/runbooks
 
   # File patterns - matched against file paths being edited
   file_patterns:
     - pattern: "auth|login|session|jwt|oauth|token"
       namespaces:
-        - _semantic/knowledge
-        - _semantic/decisions
+        - semantic/knowledge
+        - semantic/decisions
       context: authentication
     - pattern: "api|endpoint|route|controller|handler"
       namespaces:
-        - _semantic/knowledge
-        - _semantic/decisions
+        - semantic/knowledge
+        - semantic/decisions
       context: API design
     - pattern: "db|database|model|schema|migration|sql"
       namespaces:
-        - _semantic/decisions
-        - _procedural/migrations
+        - semantic/decisions
+        - procedural/migrations
       context: database
     - pattern: "test|spec|mock|fixture"
       namespaces:
-        - _procedural/patterns
+        - procedural/patterns
       context: testing
     - pattern: "config|settings|env"
       namespaces:
-        - _semantic/decisions
-        - _semantic/knowledge
+        - semantic/decisions
+        - semantic/knowledge
       context: configuration
     - pattern: "deploy|docker|kubernetes|helm|ci|cd"
       namespaces:
-        - _procedural/runbooks
-        - _semantic/decisions
+        - procedural/runbooks
+        - semantic/decisions
       context: deployment
     - pattern: "security|encrypt|hash|sanitize"
       namespaces:
-        - _semantic/knowledge
-        - _semantic/decisions
+        - semantic/knowledge
+        - semantic/decisions
       context: security
     - pattern: "service|component|module"
       namespaces:
-        - _semantic/entities
-        - _semantic/decisions
+        - semantic/entities
+        - semantic/decisions
       context: components
