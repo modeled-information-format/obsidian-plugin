@@ -52,6 +52,13 @@ export interface DiscoveryPattern {
   context?: string;
 }
 
+/** A route through the graph that an ontology offers (§10.8.4): where it starts, and the types that it follows. */
+export interface DiscoveryStrategy {
+  name: string;
+  start: string;
+  follow: Array<{ type: string; direction: "outgoing" | "incoming" | "either" }>;
+}
+
 /** A relationship type an ontology declares (`relationships:` in its definition). */
 export interface RelationshipDecl {
   description?: string;
@@ -76,7 +83,7 @@ export interface OntologyDef {
   relationships?: Record<string, RelationshipDecl>;
   /** The same as written: what an ontology states matters in an `extends` chain, and a default is no statement (§10.8.7). */
   statedRelationships?: Record<string, Record<string, unknown>>;
-  discovery: { enabled: boolean; threshold: number; patterns: DiscoveryPattern[] };
+  discovery: { enabled: boolean; threshold: number; patterns: DiscoveryPattern[]; /** The routes as written (§10.8.4); absent on definitions built by hand. */ strategies?: DiscoveryStrategy[] };
   /** Where it was loaded from, for messages. */
   source: string;
   /** SHA-256 of the definition's text as loaded, hex; set by whoever read the file. */
@@ -143,7 +150,15 @@ function discovery(raw: unknown): OntologyDef["discovery"] {
     enabled: d.enabled === true,
     threshold: typeof d.confidence_threshold === "number" ? d.confidence_threshold : 0.8,
     patterns,
+    strategies: (Array.isArray(d.strategies) ? d.strategies.filter(isObj) : []).flatMap((s) => (typeof s.name === "string" && typeof s.start === "string" ? [{ name: s.name, start: s.start, follow: (Array.isArray(s.follow) ? s.follow : []).flatMap(followed) }] : [])),
   };
+}
+
+/** _ontology_check._followed: an entry of `follow` is a type, or a type with a direction; without one, it is followed either way. */
+function followed(entry: unknown): DiscoveryStrategy["follow"] {
+  if (typeof entry === "string") return [{ type: entry, direction: "either" }];
+  if (!isObj(entry) || typeof entry.type !== "string") return [];
+  return [{ type: entry.type, direction: entry.direction === "outgoing" || entry.direction === "incoming" ? entry.direction : "either" }];
 }
 
 /** _ontology_check._content_errors: what makes a definition unusable for a check although its form is right. */
@@ -154,6 +169,9 @@ function contentErrors(data: Record<string, unknown>): string[] {
   const schemas: Array<[string, unknown]> = types.map((t) => [`entity_types.${t.name}`, t.schema ?? {}]);
   for (const [name, t] of Object.entries(isObj(data.traits) ? data.traits : {})) {
     for (const [field, schema] of Object.entries(isObj(t) && isObj(t.fields) ? t.fields : {})) schemas.push([`traits.${name}.${field}`, schema]);
+  }
+  for (const [name, r] of Object.entries(isObj(data.relationships) ? data.relationships : {})) {
+    for (const [key, schema] of Object.entries(isObj(r) && isObj(r.metadata) ? r.metadata : {})) schemas.push([`relationships.${name}.metadata.${key}`, schema]);
   }
   for (const [place, schema] of schemas) {
     const problem = schemaProblem(schema);
@@ -348,6 +366,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
 }
 
+/** _ontology_check._checked: what a check reads of an attribute, which is not its matches to outside terms (§10.8.9). */
+const checked = (definition: unknown): unknown => (isObj(definition) ? Object.fromEntries(Object.entries(definition).filter(([key]) => key !== "mappings")) : definition);
+
 /** A field's definitions, by the trait that states each, with the traits whose definition it overrides. */
 type FieldDefinitions = Map<string, { schema: PropertySchema; overrides: Set<string> }>;
 
@@ -408,7 +429,7 @@ export function composeTraits(type: EntityTypeDef & { ontology: string }, traits
     if (!first) fields.set(field, { schema: {}, origin: [...definitions.keys()][0]! });
     else {
       fields.set(field, first);
-      if (left.some((d) => !sameValue(d.schema, first.schema))) conflicts.push({ field, definitions: left });
+      if (left.some((d) => !sameValue(checked(d.schema), checked(first.schema)))) conflicts.push({ field, definitions: left });
     }
   }
   for (const [field, schema] of Object.entries(own)) fields.set(field, { schema, origin: "entity" });

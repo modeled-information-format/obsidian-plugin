@@ -7,7 +7,7 @@
 import type { Diagnostic } from "./analyze";
 import { relationshipLine, type BundleConcept, type BundleIndex } from "./bundle";
 import { RESERVED_FILENAMES, type Frontmatter } from "./convert";
-import { ontologyIdOf, problemSeverity, type OntologyProblem, type OntologyRules } from "./ontology-rules";
+import { fixedProblems, ontologyIdOf, problemSeverity, type OntologyProblem, type OntologyRules } from "./ontology-rules";
 import { frontmatterRelationships, relativePathFrom, resolveTarget } from "./relationships";
 import { loadYaml } from "./yaml11";
 
@@ -256,19 +256,44 @@ export function checkBundleOntologies(input: BundleOntologyInput): BundleOntolog
 
   const find = finder(input, claims);
   const used = new Set<string>();
+  const named = new Set<string>();
   for (const c of index.concepts.values()) {
     const id = ontologyIdOf(c.frontmatter);
     if (id === undefined) continue;
+    named.add(id);
     for (const def of rules.chain(id)) used.add(def.id);
     const problems = relationshipDiagnostics(input, c, find);
     if (problems.length) report.concepts.set(c.path, problems);
   }
   for (const id of [...used].sort()) for (const p of rules.ontologyProblems(id)) add(p, id);
+  for (const p of declarationProblems(index.registry.declarations, rules, named)) add(p);
   return report;
+}
+
+/**
+ * okf_validate._declaration_problems: each type that .mif/config.yaml declares and that states what does not hold
+ * (§8.2), by itself or together with an ontology that a concept names. Such a problem is one of that file, so it names
+ * no ontology, and its place starts with the number of the declaration.
+ */
+function declarationProblems(declarations: BundleIndex["registry"]["declarations"], rules: OntologyRules, named: ReadonlySet<string>): OntologyProblem[] {
+  const out: OntologyProblem[] = [];
+  declarations.forEach(({ type, stated }, i) => {
+    const path = ["relationship_types", i];
+    for (const [field, reason] of fixedProblems(type, { ...stated })) out.push({ code: "fixed-core-type", path: [...path, field], message: reason });
+    // An ontology that is wrong alone has the problem itself.
+    const others = [...named].sort().filter((id) => rules.relationshipNames(id).has(type) && !rules.contradicts(id, type));
+    const by = ["", ...others].find((id) => rules.contradicts(id, type, stated));
+    if (by === undefined) return;
+    const also = by ? ` The ontology '${by}' states the other field.` : "";
+    out.push({ code: "inverse-of-symmetric", path: [...path, stated.inverse === undefined ? "symmetric" : "inverse"], message: `'${type}' is symmetric, so it is its own inverse (§8.2).${also}` });
+  });
+  return out;
 }
 
 /** A problem of the bundle in one line, for the places that list problems of its files. */
 export function bundleProblemText(p: BundleProblem): string {
   const place = p.path.join(".");
-  return `${p.ontology === undefined ? "" : `Ontology '${p.ontology}', `}${place}: ${p.message} (${p.code})`;
+  // A place that starts with `relationship_types` is in the configuration of the bundle.
+  const where = p.ontology !== undefined ? `Ontology '${p.ontology}', ` : p.path[0] === "relationship_types" ? ".mif/config.yaml, " : "";
+  return `${where}${place}: ${p.message} (${p.code})`;
 }
