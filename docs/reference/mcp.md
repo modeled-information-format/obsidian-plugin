@@ -92,7 +92,9 @@ Always offered.
 
 A `namespace` filter finds that namespace and what is below it.
 `semantic/policies` and the older spelling `_semantic/policies` are one
-namespace: a filter in either spelling finds concepts written in either. The
+namespace: a filter in either spelling finds concepts written in either, and
+`group_by: "namespace"` counts them as one group, named without the
+underscore. The
 examples of the filter are the namespaces as the notes of the vault hold
 them. The namespaces of an ontology are listed without the underscore before
 a base type, whichever way the ontology spells them.

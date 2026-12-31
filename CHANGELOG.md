@@ -72,9 +72,11 @@ which list every pull request. Dates are the release's publication date, UTC.
   quick fixes, the ontology panel, the messages of diagnostics and the
   ontology list for MCP clients, whichever way an ontology spells it. Both
   spellings are one namespace: a note that says `_semantic/...` goes on
-  working, with no warning, and the `namespace` filter of an MCP tool finds
-  concepts in either spelling. `namespace-type` now also checks a root
-  without the underscore. The visibility prefixes `_public`, `_shared`,
+  working, with no warning. The `namespace` filter of an MCP tool finds
+  concepts in either spelling, and `group_by: namespace` counts them as one
+  group. The ontology profile reports an undeclared namespace once, and an
+  item of the ledger in either spelling settles it. `namespace-type` now
+  also checks a root without the underscore. The visibility prefixes `_public`, `_shared`,
   `_local` and `_system` keep theirs.
 - Diagnostics on ontologies have the codes and severities of MIF's shared
   cases. `ontology-unknown` is now `ontology-not-found`, `ontology-version`

@@ -2135,10 +2135,31 @@ describe("a prompt run as a command", () => {
     const real = await text({ topic: "keys", entity_type: "how-to-guide", namespace: "_semantic" });
     expect(real).toContain("holds about: keys\\n");
     expect(real).toContain('entity type \\"how-to-guide\\" and namespace \\"_semantic\\"');
-    // The other spelling of a namespace the vault has is a filter too.
-    const plainFilter = await text({ topic: "keys", entity_type: "how-to-guide", namespace: "semantic" });
-    expect(plainFilter).toContain("holds about: keys\\n");
-    expect(plainFilter).toContain('entity type \\"how-to-guide\\" and namespace \\"semantic\\"');
+    await c.close();
+  });
+
+  it("keeps a namespace as a filter when the vault spells it the other way", async () => {
+    // Each vault holds one spelling only, so the filter is found only if both are one namespace.
+    for (const [held, asked] of [["_semantic/policies", "semantic"], ["_semantic/policies", "semantic/policies"], ["semantic/policies", "_semantic"], ["semantic/policies", "_semantic/policies"]] as const) {
+      const c = await connect(await vault({ notes: { "a.md": note(1, `namespace: ${held}\n`) }, store: false }));
+      const text = async (args: Record<string, string>) => JSON.stringify((await c.client.getPrompt({ name: "mif_vault_recall", arguments: args })).messages);
+      const kept = await text({ topic: "keys", namespace: asked });
+      expect(kept, `${held} asked as ${asked}`).toContain("holds about: keys\\n");
+      expect(kept, `${held} asked as ${asked}`).toContain(`namespace \\"${asked}\\"`);
+      // A namespace the vault does not have is part of the topic.
+      expect(await text({ topic: "keys", namespace: "episodic" })).toContain("holds about: keys episodic");
+      await c.close();
+    }
+  });
+
+  it("groups concepts by namespace with both spellings as one group", async () => {
+    const notes = { "a.md": note(1, "namespace: _semantic/policies\n"), "b.md": note(2, "namespace: semantic/policies\n"), "c.md": note(3, "namespace: semantic/policies\n"), "d.md": note(4, "namespace: semantic/policies\n"), "e.md": note(5, "namespace: _episodic/incidents\n") };
+    const c = await connect(await vault({ notes, store: false }));
+    const grouped = await c.call("mif_vault_list_concepts", { group_by: "namespace" });
+    expect(grouped.structuredContent).toMatchObject({ total_count: 5, groups: { "semantic/policies": 4, "episodic/incidents": 1 } });
+    expect(Object.keys((grouped.structuredContent as { groups: Record<string, number> }).groups).sort()).toEqual(["episodic/incidents", "semantic/policies"]);
+    // The filter and the groups agree.
+    expect((await c.call("mif_vault_list_concepts", { namespace: "_semantic/policies" })).structuredContent).toMatchObject({ total_count: 4 });
     await c.close();
   });
 });

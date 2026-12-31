@@ -382,4 +382,32 @@ entity_types:
       expect(p.gaps.filter((g) => g.key.startsWith("namespace:")).map((g) => g.key)).toEqual(["namespace:semantic/roads"]);
     }
   });
+  it("is one gap when concepts spell an undeclared namespace both ways, and an item of the ledger in either spelling settles it", () => {
+    const concepts = [
+      note("a.md", "capability", [], "namespace: semantic/roads\n"),
+      note("b.md", "capability", [], "namespace: _semantic/roads\n"),
+      note("c.md", "capability", [], "namespace: _semantic/roads\n"),
+    ];
+    const gaps = (ledger: Array<{ key: string; status: string }>) => {
+      const p = buildProfile({
+        ontologyId: "example",
+        corpus: corpusOf(spelled("semantic")),
+        index: buildIndex(concepts, buildRegistry(null), concepts.map((c) => c.path)),
+        root: "vault",
+        entities: [],
+        noteFolders: [],
+        extendable: new Set(),
+        files: new Map(),
+        ledger: { items: ledger },
+        history: [],
+        now: new Date("2026-02-03T04:05:06.789Z"),
+      });
+      return { gaps: p.gaps.filter((g) => g.key.startsWith("namespace:")), open: p.measures.gapsOpen };
+    };
+    expect(gaps([])).toEqual({ gaps: [{ key: "namespace:semantic/roads", what: "namespace semantic/roads", action: "propose", count: 3 }], open: 1 });
+    expect(gaps([{ key: "namespace:semantic/roads", status: "proposed" }]).gaps).toHaveLength(1);
+    for (const key of ["namespace:semantic/roads", "namespace:_semantic/roads"]) {
+      expect(gaps([{ key, status: "accepted" }])).toEqual({ gaps: [], open: 0 });
+    }
+  });
 });

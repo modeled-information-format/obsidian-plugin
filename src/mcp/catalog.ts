@@ -10,7 +10,7 @@
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import * as z from "zod/v4";
-import { inNamespace } from "../engine/namespace";
+import { inNamespace, plainNamespace } from "../engine/namespace";
 import type { AccessView, ConceptSummary, EdgeView, McpHost, StoreIndexView, Weighing } from "./host";
 import { asOf, cautious, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, resolveOrFail, responseFormat, suggest, TOOL_NAMES, unknownValue, weighingLine, weighingSchema, withLinks, type ToolResult } from "./tools";
 
@@ -179,7 +179,9 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
 
       if (args.group_by) {
         const by = args.group_by;
-        const key = (r: Row) => (by === "folder" ? folderOf(r.c.path) : by === "freshness" ? r.weighing?.freshness : by === "trust" ? r.weighing?.trust : by === "namespace" ? r.c.namespace : r.c[by]);
+        // Both spellings of a namespace are one group, as they are one namespace for the filter.
+        const namespaceOf = (r: Row) => (r.c.namespace === undefined ? undefined : plainNamespace(r.c.namespace));
+        const key = (r: Row) => (by === "folder" ? folderOf(r.c.path) : by === "freshness" ? r.weighing?.freshness : by === "trust" ? r.weighing?.trust : by === "namespace" ? namespaceOf(r) : r.c[by]);
         const groups = tally(rows.map(key));
         const data = { total_count: rows.length, count: 0, offset: 0, has_more: false, excluded_expired: excluded, groups, concepts: [] };
         const text = [`${rows.length} concept(s) match, by ${by.replace("_", " ")}:`, Object.entries(groups).map(([k, n]) => `  ${k}: ${n}`).join("\n"), expiredNote].filter(Boolean).join("\n");

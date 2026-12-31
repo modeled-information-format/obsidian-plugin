@@ -493,6 +493,13 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
   };
 }
 
+const NAMESPACE_GAP = "namespace:";
+
+/** The key of a gap as the profile writes it. A ledger item for a namespace may hold the older spelling, with an underscore before the base type. */
+function gapKey(key: string): string {
+  return key.startsWith(NAMESPACE_GAP) ? `${NAMESPACE_GAP}${plainNamespace(key.slice(NAMESPACE_GAP.length))}` : key;
+}
+
 /**
  * What the ontology does not yet cover. Each gap names what to do:
  * `propose` an addition to an ontology the bundle may extend, or `fix` the
@@ -521,7 +528,8 @@ function profileGaps(
     const ns = typeof c.frontmatter.namespace === "string" ? c.frontmatter.namespace : "";
     const oid = isObj(c.frontmatter.ontology) ? c.frontmatter.ontology.id : undefined;
     if (!ns || typeof oid !== "string" || !chainIds.has(oid) || schema.namespaces.has(plainNamespace(ns))) continue;
-    add(`namespace:${ns}`, `namespace ${ns}`, vaultPath(c.path), "propose");
+    // One gap for a namespace, whichever way its concepts spell it.
+    add(`${NAMESPACE_GAP}${plainNamespace(ns)}`, `namespace ${plainNamespace(ns)}`, vaultPath(c.path), "propose");
   }
   // Typed links the chain does not declare: a proposal to widen the relationship when the ontology that declares it
   // may be extended and can name both types, else a fix.
@@ -543,7 +551,7 @@ function profileGaps(
   }
   const settled = new Set<string>();
   const ledgerItems = isObj(input.ledger) && Array.isArray(input.ledger.items) ? input.ledger.items.filter(isObj) : [];
-  for (const i of ledgerItems) if (typeof i.key === "string" && typeof i.status === "string" && ["accepted", "applied", "reverted", "rejected"].includes(i.status)) settled.add(i.key);
+  for (const i of ledgerItems) if (typeof i.key === "string" && typeof i.status === "string" && ["accepted", "applied", "reverted", "rejected"].includes(i.status)) settled.add(gapKey(i.key));
   return [...out.values()]
     .filter((g) => g.action === "fix" || !settled.has(g.key))
     .map((g) => ({ key: g.key, what: g.what, action: g.action, count: g.where.length }));
