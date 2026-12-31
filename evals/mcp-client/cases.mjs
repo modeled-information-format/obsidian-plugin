@@ -244,12 +244,12 @@ export const cases = [
     area: "prompts",
     what: "two arguments in order: a namespace and a number",
     tools: false,
-    input: prompt("mif_vault_review_stale", "_semantic/policies 3"),
+    input: prompt("mif_vault_review_stale", "semantic/policies 3"),
     verify({ traffic, check, fact }) {
       const p = traffic.prompt("mif_vault_review_stale");
       check("the prompt was requested", !!p);
       fact("arguments as the client sent them", p?.args);
-      check("the namespace is used", p?.text.includes('namespace: "_semantic/policies"'), p?.text.slice(0, 400));
+      check("the namespace is used", p?.text.includes('namespace: "semantic/policies"'), p?.text.slice(0, 400));
       check("the number is used", p?.text.includes("limit: 3"), p?.text.slice(0, 400));
     },
   },

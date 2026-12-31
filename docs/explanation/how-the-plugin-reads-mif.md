@@ -2,8 +2,8 @@
 id: 655d8ae7-596f-508d-9419-4153042b4db3
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T14:12:37Z
-namespace: _semantic/architecture
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/architecture
 title: How the plugin reads MIF
 tags:
 - explanation

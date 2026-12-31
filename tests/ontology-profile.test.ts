@@ -342,3 +342,44 @@ describe("the profile", () => {
     expect(V.undeclaredList(profile)).toContain('data-path="vault/Notes/m1.md"');
   });
 });
+
+describe("a namespace in either spelling", () => {
+  const spelled = (root: string) => `
+ontology:
+  id: example
+  version: "1.0.0"
+namespaces:
+  ${root}:
+    children:
+      ports: {}
+entity_types:
+  - name: capability
+    base: semantic
+    description: A capability
+`;
+  it("is listed without the underscore, and is declared for a concept that writes the other spelling", () => {
+    for (const root of ["_semantic", "semantic"]) {
+      const concepts = [
+        note("a.md", "capability", [], "namespace: semantic/ports\n"),
+        note("b.md", "capability", [], "namespace: _semantic/ports\n"),
+        note("c.md", "capability", [], "namespace: semantic/roads\n"),
+      ];
+      const p = buildProfile({
+        ontologyId: "example",
+        corpus: corpusOf(spelled(root)),
+        index: buildIndex(concepts, buildRegistry(null), concepts.map((c) => c.path)),
+        root: "vault",
+        entities: [],
+        noteFolders: [],
+        extendable: new Set(),
+        files: new Map(),
+        ledger: { items: [] },
+        history: [],
+        now: new Date("2026-02-03T04:05:06.789Z"),
+      });
+      expect(p.ontologies.map((o) => o.namespaces)).toEqual([["semantic", "semantic/ports"]]);
+      expect(chainSchema("example", corpusOf(spelled(root))).namespaces).toEqual(new Set(["semantic", "semantic/ports"]));
+      expect(p.gaps.filter((g) => g.key.startsWith("namespace:")).map((g) => g.key)).toEqual(["namespace:semantic/roads"]);
+    }
+  });
+});

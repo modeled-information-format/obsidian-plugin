@@ -2,8 +2,8 @@
 id: 7293619c-c184-5265-af9f-043fd575672f
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T10:46:43Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Documentation
 tags:
 - reference

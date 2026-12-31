@@ -234,6 +234,12 @@ describe("a bundle's ontologies in the manager", () => {
     expect(v.host.ontologies().map((o) => o.id)).toEqual(["base-things", "gadgets", "house-rules", "mif-base", "parts", "shared-traits", "widgets"]);
   });
 
+  it("lists the namespaces of an ontology for a client without the underscore before a base type, each once", async () => {
+    const harbor = `${yaml("harbor", { types: [{ name: "quay" }] })}\nnamespaces:\n  _semantic:\n    children:\n      ports: {}\n  semantic:\n    children:\n      ports: {}\n      roads: {}\n  _shared: {}\n`;
+    const v = await setup({ dot: { ".mif/ontologies/harbor.ontology.yaml": harbor } });
+    expect(v.host.ontologies().find((o) => o.id === "harbor")!.namespaces).toEqual(["semantic", "semantic/ports", "semantic/roads", "_shared"]);
+  });
+
   it("with scope vault are the declared ones, the default, and what they extend; the rest of the cache is left out and counted", async () => {
     const v = await setup({ settings: { ontologyScope: "vault" } });
     expect(v.loaded()).toEqual(["base-things", "mif-base", "parts", "widgets"]);

@@ -2,8 +2,8 @@
 id: ca9a36df-7dfc-4f82-919e-f290aedddea9
 type: semantic
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-30T15:35:10Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: MCP server
 tags:
 - reference
@@ -89,6 +89,13 @@ Always offered.
 | `mif_vault_check_claims` | Reports the lines that state a figure or a date the concept they cite does not state, and the URLs a concept's `citations` and its text disagree on. Checks one concept, several, a namespace, a folder, a bundle, or the whole vault. Counts by kind and by concept unless `detail` is `full`. | `concept`, `namespace`, `folder`, `bundle`, `kinds`, `detail`, `limit`, `offset` |
 | `mif_vault_list_dependents` | Given a concept and the lines of it that were replaced or removed, lists the lines in other concepts that rest on them. Changes nothing. | `concept`, `old_lines`, `include_expired`, `limit`, `offset`, `as_of` |
 | `mif_vault_list_changes` | Lists what changed over a period, oldest first: each concept that was superseded, with the concept that replaced it and when that took effect, then each concept whose validity ended with nothing replacing it. Reads the graph only; needs no vector store. | `since`, `until`, `bundle`, `type`, `namespace`, `entity_type`, `folder`, `limit`, `offset` |
+
+A `namespace` filter finds that namespace and what is below it.
+`semantic/policies` and the older spelling `_semantic/policies` are one
+namespace: a filter in either spelling finds concepts written in either. The
+examples of the filter are the namespaces as the notes of the vault hold
+them. The namespaces of an ontology are listed without the underscore before
+a base type, whichever way the ontology spells them.
 
 ## Graph tools
 

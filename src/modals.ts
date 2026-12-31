@@ -187,7 +187,7 @@ export class NewConceptModal extends Modal {
       .setName("Namespace")
       .setDesc("Optional. Setting one also adds modified and temporal, giving a level 2 concept.")
       .addText((t) => {
-        t.setPlaceholder("_semantic/policies").onChange((v) => (this.input.namespace = v.trim()));
+        t.setPlaceholder("semantic/policies").onChange((v) => (this.input.namespace = v.trim()));
         t.inputEl.setAttr("list", "mif-ns-suggestions");
       });
     this.refreshHints = refresh;

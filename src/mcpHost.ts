@@ -5,7 +5,7 @@
 
 import type { App } from "obsidian";
 import type { Hit, IndexStatus, MifCli } from "./cliBridge";
-import { buildProfile, chainSchema, checkClaims, ontologyScopeText, openingText, orderRelationshipTypes, relationshipTypesOf, relationshipTypesText, type RelationshipTypeInfo, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
+import { buildProfile, chainSchema, checkClaims, plainNamespace, ontologyScopeText, openingText, orderRelationshipTypes, relationshipTypesOf, relationshipTypesText, type RelationshipTypeInfo, CORE_ENTITY_TYPES, decided, dependentLines, entitySlug, filterGaps, GAP_BATCH, profileOntologyId, trustOf, typedOptions, type Changes, type ConceptValidity, type Decisions, type GapKind, type GapRow } from "./engine";
 import type { FileReview } from "./fileReview";
 import { countOps, GapActions, mostOps, type Outcome } from "./gapActions";
 import type { MifManager } from "./manager";
@@ -618,7 +618,7 @@ export class VaultMcpHost implements McpHost {
           for (const [k, v] of Object.entries(tree as Record<string, unknown>)) {
             if (k === "children") walk(v, prefix);
             else if (v && typeof v === "object" && !Array.isArray(v)) {
-              namespaces.push(prefix ? `${prefix}/${k}` : k);
+              namespaces.push(plainNamespace(prefix ? `${prefix}/${k}` : k));
               walk((v as Record<string, unknown>).children, prefix ? `${prefix}/${k}` : k);
             }
           }
@@ -637,7 +637,7 @@ export class VaultMcpHost implements McpHost {
           ...(def.description ? { description: def.description } : {}),
           extends: [...def.extends],
           entity_types: def.entityTypes.map((t) => ({ name: t.name, base: t.base, subtype_of: [...(t.subtype_of ?? [])], ...(t.description ? { description: t.description } : {}) })),
-          namespaces,
+          namespaces: [...new Set(namespaces)],
           bundles: [bundle],
           source: def.source,
         });

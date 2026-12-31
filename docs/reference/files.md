@@ -2,8 +2,8 @@
 id: 891e20cd-9ff9-43b1-ae85-0422def9cbd5
 type: semantic
 created: 2026-12-11T22:24:40Z
-modified: 2026-12-11T23:50:00Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Files the plugin writes
 tags:
 - reference

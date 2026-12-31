@@ -2,8 +2,8 @@
 id: fe92e849-0025-4ec3-9c1a-4c868055b01d
 type: semantic
 created: 2026-12-11T23:43:54Z
-modified: 2026-12-12T00:10:00Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Retrieval evaluation
 tags:
 - reference

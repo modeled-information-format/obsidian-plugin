@@ -9,6 +9,7 @@ import type { BundleIndex } from "./bundle";
 import { LinkResolver, statedRelationship } from "./claims";
 import { resolveTarget } from "./relationships";
 import { loadYaml } from "./yaml11";
+import { plainNamespace } from "./namespace";
 import { isSymmetric, rulesOf } from "./ontology-rules";
 import { flattenNamespaces, resolveChain, visibleTypes, type Corpus, type EntityTypeDef, type OntologyDef, type RelationshipDecl } from "./ontology";
 
@@ -199,7 +200,7 @@ export function chainSchema(ontologyId: string, corpus: Corpus): ChainSchema {
         ontology: o.id,
       });
     }
-    for (const ns of flattenNamespaces(o.namespaceTree).keys()) namespaces.add(ns);
+    for (const ns of flattenNamespaces(o.namespaceTree).keys()) namespaces.add(plainNamespace(ns));
   }
   return { chain, types, rels, namespaces };
 }
@@ -406,7 +407,7 @@ export function buildProfile(input: ProfileInput): OntologyProfile {
       extends: [...o.extends],
       ...(input.files?.get(o.id) ? { file: input.files.get(o.id)! } : {}),
       extendable: extendable.has(o.id),
-      namespaces: [...flattenNamespaces(o.namespaceTree).keys()].sort(),
+      namespaces: [...new Set([...flattenNamespaces(o.namespaceTree).keys()].map(plainNamespace))].sort(),
       types: own.map((t) => t.name),
       relationships: Object.keys(o.relationships ?? {}),
     });
@@ -519,7 +520,7 @@ function profileGaps(
   for (const c of input.index.concepts.values()) {
     const ns = typeof c.frontmatter.namespace === "string" ? c.frontmatter.namespace : "";
     const oid = isObj(c.frontmatter.ontology) ? c.frontmatter.ontology.id : undefined;
-    if (!ns || typeof oid !== "string" || !chainIds.has(oid) || schema.namespaces.has(ns)) continue;
+    if (!ns || typeof oid !== "string" || !chainIds.has(oid) || schema.namespaces.has(plainNamespace(ns))) continue;
     add(`namespace:${ns}`, `namespace ${ns}`, vaultPath(c.path), "propose");
   }
   // Typed links the chain does not declare: a proposal to widen the relationship when the ontology that declares it

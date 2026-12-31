@@ -7,6 +7,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CLAIM_PROBLEM_TEXT } from "../engine/claims";
+import { inNamespace } from "../engine/namespace";
 import { isHistory as historyAt } from "../engine/validity";
 import type { ClaimProblemView, ConceptRef, DependentView, McpHost } from "./host";
 import { asOf, cautious, conceptArg, detail, fail, finish, fit, page, parseAsOf, READ_ONLY, refLine, refSchema, resolveOrFail, responseFormat, suggest, TOOL_NAMES, validitySource, withLinks, type ToolResult } from "./tools";
@@ -90,7 +91,7 @@ export function registerClaimTools(server: McpServer, host: McpHost): void {
         const named = paths ? new Set(paths) : undefined;
         paths = host
           .concepts()
-          .filter((c) => (!named || named.has(c.path)) && (args.bundle === undefined || c.bundle === args.bundle) && (args.folder === undefined || inFolder(c.path, args.folder)) && (args.namespace === undefined || c.namespace === args.namespace || !!c.namespace?.startsWith(`${args.namespace}/`)))
+          .filter((c) => (!named || named.has(c.path)) && (args.bundle === undefined || c.bundle === args.bundle) && (args.folder === undefined || inFolder(c.path, args.folder)) && (args.namespace === undefined || inNamespace(c.namespace, args.namespace)))
           .map((c) => c.path);
         if (!paths.length) return fail(`No concept matches the filters given, so nothing was checked. Namespaces in use: ${vocab.namespaces.slice(0, 20).join(", ") || "none"}. Top folders: ${vocab.folders.slice(0, 20).join(", ") || "none"}.`);
       }

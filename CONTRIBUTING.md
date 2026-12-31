@@ -2,8 +2,8 @@
 id: ef0273e2-fcfe-49a3-95f1-107b7ec6d5b9
 type: procedural
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-24T12:15:00Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Contributing
 tags:
 - how-to

@@ -10,6 +10,7 @@
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer } from "@modelcontextprotocol/server";
 import { TASKS_EXTENSION, type TaskStore } from "./tasks";
 import * as z from "zod/v4";
+import { inNamespace } from "../engine/namespace";
 import type { AccessView, ConceptSummary, EdgeView, McpHost, StoreIndexView, Weighing } from "./host";
 import { asOf, cautious, detail, fail, finish, fit, hidden, page, parseAsOf, READ_ONLY, refLine, resolveOrFail, responseFormat, suggest, TOOL_NAMES, unknownValue, weighingLine, weighingSchema, withLinks, type ToolResult } from "./tools";
 
@@ -155,7 +156,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
         if (needle && !c.title.toLowerCase().includes(needle)) continue;
         if (args.bundle !== undefined && c.bundle !== args.bundle) continue;
         if (args.type && c.type !== args.type) continue;
-        if (ns && c.namespace !== ns && !c.namespace?.startsWith(`${ns}/`)) continue;
+        if (ns && !inNamespace(c.namespace, ns)) continue;
         if (entityTypes && !(c.entity_type && entityTypes.has(norm(c.entity_type)))) continue;
         if (folder && c.path !== folder && !c.path.startsWith(`${folder}/`)) continue;
         let count: number | undefined;
@@ -655,7 +656,7 @@ export function registerCatalogTools(server: McpServer, host: McpHost, tasks?: T
               (c) =>
                 (!entityTypes || (c.entity_type !== undefined && entityTypes.has(norm(c.entity_type)))) &&
                 (!scope.type || c.type === scope.type) &&
-                (!ns || c.namespace === ns || !!c.namespace?.startsWith(`${ns}/`)) &&
+                (!ns || inNamespace(c.namespace, ns)) &&
                 (!folder || c.path === folder || c.path.startsWith(`${folder}/`)),
             )
             .map((c) => c.path),

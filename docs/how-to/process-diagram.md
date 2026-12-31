@@ -2,8 +2,8 @@
 id: 48127da4-d547-4cb6-b1b2-faa48a9f75d3
 type: procedural
 created: 2026-12-30T10:46:43Z
-modified: 2026-12-30T15:27:37Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Draw a process from its records
 tags:
 - how-to

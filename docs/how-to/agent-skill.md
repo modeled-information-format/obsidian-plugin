@@ -2,8 +2,8 @@
 id: 638c4943-f37d-4ba4-a366-8226037ab257
 type: procedural
 created: 2026-11-28T00:39:07Z
-modified: 2026-11-28T00:39:07Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Install the vault memory skill for Claude Code and run its test cases
 tags:
 - how-to

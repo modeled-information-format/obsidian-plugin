@@ -2,8 +2,8 @@
 id: 9d2e4a71-6c3b-4f85-a1d0-7e8b9c0d1f23
 type: semantic
 created: 2026-11-27T06:40:00Z
-modified: 2026-12-24T11:45:00Z
-namespace: _semantic/architecture
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/architecture
 title: A vault as an agent's memory
 tags:
 - explanation

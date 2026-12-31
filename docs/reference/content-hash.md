@@ -2,8 +2,8 @@
 id: 75b60db4-33ed-47ee-8f23-36a92f63c395
 type: semantic
 created: 2026-12-11T23:05:24Z
-modified: 2026-12-11T23:05:24Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Content hash and index digest
 tags:
 - reference

@@ -2,8 +2,8 @@
 id: 3b6f0c52-8a1d-4e7b-9c24-5d1e7f6a2b90
 type: procedural
 created: 2026-11-27T06:40:00Z
-modified: 2026-12-24T11:45:00Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Your first session with an agent and your vault
 tags:
 - tutorial

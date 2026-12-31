@@ -2,7 +2,7 @@
 id: b2e3d4c5-7f80-4b9c-8d1e-2f3a4b5c6d7e
 type: episodic
 created: 2026-03-14T09:00:00Z
-namespace: _episodic/incidents
+namespace: episodic/incidents
 title: Rate Spike Incident 2026-03
 summary: Gateway saturation on 2026-03-14 from one batch client.
 tags:

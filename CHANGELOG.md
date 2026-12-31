@@ -2,8 +2,8 @@
 id: 261c31c4-a9bf-4d16-94e2-812b3188ad67
 type: episodic
 created: 2026-12-24T11:45:00Z
-modified: 2026-12-30T16:21:41Z
-namespace: _episodic/changelog
+modified: 2026-12-31T06:45:34Z
+namespace: episodic/changelog
 title: Changelog
 tags:
 - changelog
@@ -66,6 +66,16 @@ which list every pull request. Dates are the release's publication date, UTC.
 
 ### Changed
 
+- A namespace is written without an underscore before its base type:
+  `semantic/decisions`, not `_semantic/decisions`. The plugin proposes and
+  shows this form in the **New concept** dialog, the namespace field, the
+  quick fixes, the ontology panel, the messages of diagnostics and the
+  ontology list for MCP clients, whichever way an ontology spells it. Both
+  spellings are one namespace: a note that says `_semantic/...` goes on
+  working, with no warning, and the `namespace` filter of an MCP tool finds
+  concepts in either spelling. `namespace-type` now also checks a root
+  without the underscore. The visibility prefixes `_public`, `_shared`,
+  `_local` and `_system` keep theirs.
 - Diagnostics on ontologies have the codes and severities of MIF's shared
   cases. `ontology-unknown` is now `ontology-not-found`, `ontology-version`
   is `version-mismatch`, `namespace-undeclared` is `undeclared-namespace`,

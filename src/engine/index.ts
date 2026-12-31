@@ -77,6 +77,7 @@ export {
   type RelationshipDecl,
 } from "./ontology";
 export { valueProblem } from "./attribute-schema";
+export { baseTypeOfRoot, inNamespace, plainNamespace } from "./namespace";
 export { attributeDefinition, ontologyIdOf, OntologyRules, problemSeverity, rulesOf, visibleNamespaces, type OntologyCode, type OntologyProblem } from "./ontology-rules";
 export {
   bundleProblemText, checkBundleOntologies, checkConceptRelationships, describedEntity, entityClaim, entityFileFault, entityTypeToken, isConceptFile, linkedBundle, linkedBundleEntries, linkedTarget,
