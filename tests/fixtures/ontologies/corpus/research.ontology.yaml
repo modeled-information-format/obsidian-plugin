@@ -16,14 +16,11 @@
 #
 # Cataloged present-but-NOT-core (core=false): never bound to a topic directly.
 #
-# See docs/decisions/0003-research-and-agriculture-base-layers.md.
-#
-# Version: 0.1.0
-# Last Updated: 2026-06-30
+# See docs/adr/ADR-003-research-and-agriculture-base-layers.md.
 
 ontology:
   id: research
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Shared research-methodology supertypes — the MIF-compliant intermediate layer the research domains extend"
   extends:
     - mif-base
@@ -276,10 +273,10 @@ discovery:
   patterns:
     - content_pattern: "\\b(study|trial|investigation|experiment)\\b"
       suggest_entity: inquiry
-      suggest_namespace: _episodic/inquiries
+      suggest_namespace: episodic/inquiries
     - content_pattern: "\\b(hypothesis|we hypothesi[sz]e|proposition)\\b"
       suggest_entity: proposition
-      suggest_namespace: _semantic/research
+      suggest_namespace: semantic/research
     - content_pattern: "\\b(dataset|data set|data catalog|distribution)\\b"
       suggest_entity: research-artifact
-      suggest_namespace: _semantic/research
+      suggest_namespace: semantic/research

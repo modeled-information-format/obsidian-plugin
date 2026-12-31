@@ -5,15 +5,14 @@
 # declares how those documents connect, so an agent can traverse from one MIF doc
 # to related knowledge (the decision a spec realizes, the runbook a playbook
 # coordinates, the requirements a design derives from) rather than re-reading prose.
-#
-# Compatible with: mif-base (cognitive triad: semantic | episodic | procedural)
 
 ontology:
   id: mif-docs
-  version: "1.0.0"
+  version: "1.3.0"
   description: "Document genres of the mif-docs suite and the relationships that connect them into a knowledge graph"
   extends:
     - mif-base
+    - shared-traits   # versioned, documented
 
 # Namespaces extend the cognitive triad with documentation areas.
 namespaces:
@@ -34,7 +33,7 @@ namespaces:
   procedural:
     children:
       operations:
-        description: "Runbooks, playbooks, task plans"
+        description: "Runbooks, playbooks, process documents, task plans"
         type_hint: procedural
       learning:
         description: "Tutorials and how-to guides"
@@ -64,6 +63,26 @@ entity_types:
   - { name: how-to-guide, description: "A Diataxis how-to guide", base: procedural, traits: [documented] }
   - { name: runbook, description: "An SRE operational runbook", base: procedural, traits: [versioned, documented] }
   - { name: playbook, description: "A strategic incident playbook", base: procedural, traits: [documented] }
+  - { name: process-document, description: "A business process document or standard operating procedure (SOP)", base: procedural, traits: [versioned, documented] }
+  - { name: academic-paper, description: "An academic research report in IMRaD form", base: semantic, traits: [documented] }
+  - { name: computing-paper, description: "An ACM or IEEE style computing paper", base: semantic, traits: [documented] }
+  - { name: systematic-review, description: "A PRISMA 2020 systematic review", base: semantic, traits: [documented] }
+  - { name: humanities-essay, description: "An argumentative essay in Chicago notes and bibliography style", base: semantic, traits: [documented] }
+  - { name: humanities-paper, description: "An argumentative essay in MLA style", base: semantic, traits: [documented] }
+  - { name: clinical-study-report, description: "A clinical study report on the ICH E3 skeleton", base: semantic, traits: [documented] }
+  - { name: legal-memorandum, description: "A predictive legal memorandum", base: semantic, traits: [documented] }
+  - { name: regulatory-disclosure, description: "An SEC-style annual disclosure report", base: semantic, traits: [documented] }
+  - { name: compliance-audit-report, description: "A compliance audit report, such as one shaped like SOC 2 Type II", base: semantic, traits: [documented] }
+  - { name: pentest-report, description: "A penetration test report", base: semantic, traits: [documented] }
+  - { name: special-publication, description: "A NIST Special Publication style standards or guidance document", base: semantic, traits: [documented] }
+  - { name: sustainability-report, description: "A GRI Standards sustainability or ESG report", base: semantic, traits: [documented] }
+  - { name: engineering-report, description: "An engineering evaluation with an options and criteria comparison", base: semantic, traits: [documented] }
+  - { name: business-plan, description: "A business plan for investors or lenders", base: semantic, traits: [documented] }
+  - { name: executive-summary, description: "A short summary for a decision", base: semantic, traits: [documented] }
+  - { name: market-research-report, description: "A market research report", base: semantic, traits: [documented] }
+  - { name: competitive-quadrant-report, description: "A two-axis comparison of the vendors in a market", base: semantic, traits: [documented] }
+  - { name: trend-analysis-report, description: "A report on the trajectory and scenarios of a trend", base: semantic, traits: [documented] }
+  - { name: briefing-note, description: "A one-page briefing or standup update for a stated period", base: episodic, traits: [documented] }
   - { name: changelog, description: "A Keep a Changelog release history", base: episodic, traits: [versioned] }
 
 # Relationships — the typed edges the genres declare in `relationships[]`. These
@@ -71,32 +90,18 @@ entity_types:
 relationships:
   realized-by:
     description: "A spec/decision is realized by a downstream artifact"
-    from: [product-requirements, decision-record, requirements-set, feature-specification]
+    from: [product-requirements, decision-record, requirements-set, feature-specification, design-spec]
     to: [feature-specification, design-spec, task-plan, architecture-document]
-    symmetric: false
-  derived-from:
-    description: "An artifact is derived from an upstream one"
-    from: [design-spec, task-plan, decision-record, feature-specification]
-    to: [requirements-set, design-spec, product-requirements]
     symmetric: false
   depends-on:
     description: "An artifact depends on another"
     from: [feature-specification, architecture-document]
     to: [architecture-document, architecture-view]
     symmetric: false
-  supersedes:
-    description: "A newer record supersedes an older one"
-    from: [decision-record, enhancement-proposal]
-    to: [decision-record, enhancement-proposal]
-    symmetric: false
-  relates-to:
-    description: "A general, non-directional association"
-    from: ["*"]
-    to: ["*"]
-    symmetric: true
 
 # Discovery — how an agent traverses the graph to find related knowledge.
 discovery:
+  enabled: true   # holds for the inherited patterns too; `enabled` itself is not inherited
   description: "Traversal rules for knowledge discovery across documentation."
   strategies:
     - name: decision-lineage

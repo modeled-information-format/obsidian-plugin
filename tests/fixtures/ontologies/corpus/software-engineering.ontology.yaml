@@ -4,13 +4,11 @@
 # The SDLC-operational domain pack. Architecture vocabulary shared across engineering
 # domains (component, design-pattern, architectural-decision, delivery-metric,
 # engineering-practice, process-discipline) now lives in the engineering-base layer
-# this pack EXTENDS; the generic `technology` lives in mif-generic. Security types
+# this pack EXTENDS; the generic `technology` lives in mif-generic, which
+# engineering-base extends. Security types
 # (security-threat, security-framework, security-incident) moved to the software-security
 # pack; regulation moved to regulatory-legal. What remains here is genuinely
 # software-engineering-specific: incidents and operational procedures.
-#
-# Version: 0.5.0
-# Last Updated: 2026-06-24
 #
 # 0.5.0 (ontology-spine-relayering): re-parented onto engineering-base; shed the shared
 # engineering supertypes (now inherited), the generic `technology` (mif-generic), the
@@ -20,7 +18,7 @@
 
 ontology:
   id: software-engineering
-  version: "0.7.0"
+  version: "0.10.0"
   description: "Software engineering domain ontology — incidents and SDLC operational procedures"
   extends:
     - engineering-base
@@ -255,10 +253,10 @@ traits:
             contact:
               type: string
 # Relationships — software-engineering edges. Endpoints that name an inherited supertype
-# (component, architectural-decision) or the generic `technology` resolve across the
-# registry (gate_m20) and via the extends chain at concordance time.
+# (component, architectural-decision) or the generic `technology` resolve through the
+# extends chain.
 relationships:
-  caused_by:
+  caused-by:
     description: "Incident causality"
     from:
       - incident-report
@@ -272,19 +270,6 @@ relationships:
       - architectural-decision
     to:
       - incident-report
-    symmetric: false
-  supersedes:
-    description: "Newer version supersedes older"
-    from:
-      - architectural-decision
-      - component
-      - runbook
-      - deployment-procedure
-    to:
-      - architectural-decision
-      - component
-      - runbook
-      - deployment-procedure
     symmetric: false
   documents:
     description: "Procedure documents how to work with entity"
@@ -310,19 +295,19 @@ discovery:
   patterns:
     - content_pattern: "\\b(outage|incident|postmortem|RCA)\\b"
       suggest_entity: incident-report
-      suggest_namespace: _episodic/incidents
+      suggest_namespace: episodic/incidents
     - content_pattern: "\\b(runbook|playbook|SOP|procedure)\\b"
       suggest_entity: runbook
-      suggest_namespace: _procedural/runbooks
+      suggest_namespace: procedural/runbooks
     - content_pattern: "\\b(deploy|release|rollout)\\s+(steps|procedure)\\b"
       suggest_entity: deployment-procedure
-      suggest_namespace: _procedural/deployments
+      suggest_namespace: procedural/deployments
     - content_pattern: "\\b(migration|migrate|upgrade)\\s+(guide|plan)\\b"
       suggest_entity: migration-guide
-      suggest_namespace: _procedural/migrations
+      suggest_namespace: procedural/migrations
     - file_pattern: "**/runbooks/**/*.md"
       suggest_entity: runbook
-      suggest_namespace: _procedural/runbooks
+      suggest_namespace: procedural/runbooks
     - file_pattern: "**/docs/procedures/**/*.md"
       suggest_entity: deployment-procedure
-      suggest_namespace: _procedural/deployments
+      suggest_namespace: procedural/deployments

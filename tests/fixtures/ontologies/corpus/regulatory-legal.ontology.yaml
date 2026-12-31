@@ -1,7 +1,7 @@
 ---
 ontology:
   id: regulatory-legal
-  version: 0.3.0
+  version: 0.5.0
   description: Regulatory and legal domain ontology — acts, obligations, authorities, jurisdictions, contracts,
     sanctions
   extends:
@@ -676,7 +676,7 @@ relationships:
     to:
     - legal-act
     symmetric: false
-  applies_in:
+  applies-in:
     description: A legal act applies in a jurisdiction (fibo-fnd-law-jur:hasJurisdiction)
     from:
     - legal-act
@@ -697,14 +697,14 @@ relationships:
     to:
     - legal-capacity
     symmetric: false
-  governed_by:
+  governed-by:
     description: A contract is governed by a jurisdiction (fibo-fnd-agr-ctr:hasGoverningJurisdiction)
     from:
     - contract
     to:
     - jurisdiction
     symmetric: false
-  has_jurisdiction_in:
+  has-jurisdiction-in:
     description: An authority has jurisdiction in a jurisdiction (fibo-fbc-fct-rga:hasJurisdiction)
     from:
     - authority
@@ -746,28 +746,28 @@ discovery:
   patterns:
   - content_pattern: \b(shall|must|is required to|obligated to|prohibited from)\b
     suggest_entity: obligation
-    suggest_namespace: _semantic/obligations
+    suggest_namespace: semantic/obligations
   - content_pattern: \b(European Union|EU|US Federal|federal law|jurisdiction of)\b
     suggest_entity: jurisdiction
-    suggest_namespace: _semantic/jurisdictions
+    suggest_namespace: semantic/jurisdictions
   - content_pattern: \b(SEC|FINRA|FDIC|EDPB|supervisory authority|regulator)\b
     suggest_entity: authority
-    suggest_namespace: _semantic/authorities
+    suggest_namespace: semantic/authorities
   - content_pattern: \b(maps to|crosswalk|control mapping|satisfies control|OLIR)\b
     suggest_entity: control-mapping
-    suggest_namespace: _semantic/control-mappings
+    suggest_namespace: semantic/control-mappings
   - content_pattern: \b(OJ [A-Z] \d+|eli\.europa\.eu|Akoma Ntoso)\b
     suggest_entity: legal-act
-    suggest_namespace: _semantic/legal-acts
+    suggest_namespace: semantic/legal-acts
   - content_pattern: \b(ECLI:[A-Z]{2}:[A-Z:]+:\d{4}:\d+|C-\d+/\d+|[A-Z][a-z]+ v\.? [A-Z][a-z]+)\b
     suggest_entity: court-decision
-    suggest_namespace: _episodic/court-decisions
+    suggest_namespace: episodic/court-decisions
   - content_pattern: \b(data processing agreement|DPA|MSA|NDA|license agreement)\b
     suggest_entity: contract
-    suggest_namespace: _semantic/contracts
+    suggest_namespace: semantic/contracts
   - content_pattern: \b(data controller|data processor|trustee|licensor|licensee|plaintiff|defendant)\b
     suggest_entity: legal-role
-    suggest_namespace: _semantic/roles
+    suggest_namespace: semantic/roles
   - content_pattern: \b(rulemaking|notice and comment|enforcement proceeding|judicial review)\b
     suggest_entity: legal-procedure
-    suggest_namespace: _procedural/procedures
+    suggest_namespace: procedural/procedures

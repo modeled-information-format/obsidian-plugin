@@ -46,8 +46,8 @@ const corpusOf = (texts: string[]): Corpus =>
   new Map(texts.map((t, i) => parseOntology(t, `t${i}`).def!).map((d) => [d.id, d]));
 
 describe("corpus", () => {
-  it("loads all 29 ontologies, each valid against ontology.schema.json", () => {
-    expect(corpus.size).toBe(29);
+  it("loads all 30 ontologies, each valid against ontology.schema.json", () => {
+    expect(corpus.size).toBe(30);
     expect(Object.fromEntries(corpusErrors)).toEqual({});
   });
 });
@@ -164,8 +164,12 @@ entity_types:
   });
 
   it("uses the traits of the chain only", () => {
-    const type = visibleTypes("mif-docs", corpus).get("decision-record")!;
-    expect(composeTraits(type, chainTraits(resolveChain("mif-docs", corpus))).unresolved.sort()).toEqual(["documented", "versioned"]);
+    // mif-docs extends shared-traits. Without that, the corpus still holds the traits, and the chain does not.
+    const docs = corpus.get("mif-docs")!;
+    const apart: Corpus = new Map([...corpus, ["mif-docs", { ...docs, extends: docs.extends.filter((id) => id !== "shared-traits") }]]);
+    const type = visibleTypes("mif-docs", apart).get("decision-record")!;
+    expect(composeTraits(type, chainTraits(resolveChain("mif-docs", corpus))).unresolved).toEqual([]);
+    expect(composeTraits(type, chainTraits(resolveChain("mif-docs", apart))).unresolved.sort()).toEqual(["documented", "versioned"]);
   });
 });
 

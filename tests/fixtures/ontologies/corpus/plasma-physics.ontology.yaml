@@ -39,13 +39,10 @@
 # source_class grounding is historically accurate and citable, but a future
 # depth pass should evaluate adding PhySH codes as a parallel source_class
 # cross-reference.
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: plasma-physics
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Plasma physics domain ontology: plasma phenomena, confinement devices, diagnostic techniques, and fundamental plasma quantities"
   extends:
     - physical-science-base
@@ -345,16 +342,16 @@ discovery:
   patterns:
     - content_pattern: "\\b(plasma instability|plasma wave|Langmuir wave|Alfven wave)\\b"
       suggest_entity: plasma-wave-instability
-      suggest_namespace: _semantic/plasma-phenomena
+      suggest_namespace: semantic/plasma-phenomena
     - content_pattern: "\\b(tokamak|stellarator|magnetic confinement|reversed-field pinch)\\b"
       suggest_entity: magnetic-confinement-configuration
-      suggest_namespace: _semantic/plasma-devices
+      suggest_namespace: semantic/plasma-devices
     - content_pattern: "\\b(inertial confinement fusion|ICF|laser-driven fusion)\\b"
       suggest_entity: laser-inertial-confinement-device
-      suggest_namespace: _semantic/plasma-devices
+      suggest_namespace: semantic/plasma-devices
     - content_pattern: "\\b(Debye length|plasma frequency|Larmor radius)\\b"
       suggest_entity: plasma-parameter
-      suggest_namespace: _semantic/plasma-parameters
+      suggest_namespace: semantic/plasma-parameters
     - content_pattern: "\\b(Langmuir probe|plasma diagnostic|Thomson scattering)\\b"
       suggest_entity: plasma-diagnostic-technique
-      suggest_namespace: _procedural/plasma-diagnostics
+      suggest_namespace: procedural/plasma-diagnostics

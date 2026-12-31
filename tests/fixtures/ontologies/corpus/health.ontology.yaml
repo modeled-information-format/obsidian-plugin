@@ -14,13 +14,10 @@
 # 2 ICD-11 classes + 4 ICF components + 7 FHIR resources mapped; ICF's
 # "Personal Factors" component explicitly excluded since the standard itself
 # declines to classify or code it).
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: health
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Health domain ontology: general clinical-record data (HL7 FHIR core resources) and functioning classification (WHO ICF)"
   extends:
     - clinical-health-base
@@ -265,19 +262,19 @@ discovery:
   patterns:
     - content_pattern: "\\b(ICD-11|diagnosis code|diagnostic classification)\\b"
       suggest_entity: clinical-diagnosis
-      suggest_namespace: _semantic/health-classification
+      suggest_namespace: semantic/health-classification
     - content_pattern: "\\b(body function|ICF b[1-8]|impairment of function)\\b"
       suggest_entity: body-function
-      suggest_namespace: _semantic/health-functioning
+      suggest_namespace: semantic/health-functioning
     - content_pattern: "\\b(activities of daily living|ICF d[1-9]|participation restriction)\\b"
       suggest_entity: activity-participation-domain
-      suggest_namespace: _semantic/health-functioning
+      suggest_namespace: semantic/health-functioning
     - content_pattern: "\\b(FHIR Patient|patient record|demographics)\\b"
       suggest_entity: patient
-      suggest_namespace: _episodic/health-clinical-record
+      suggest_namespace: episodic/health-clinical-record
     - content_pattern: "\\b(FHIR Observation|vital sign|lab result|clinical measurement)\\b"
       suggest_entity: fhir-observation
-      suggest_namespace: _episodic/health-clinical-record
+      suggest_namespace: episodic/health-clinical-record
     - content_pattern: "\\b(clinical encounter|inpatient admission|outpatient visit)\\b"
       suggest_entity: encounter
-      suggest_namespace: _episodic/health-clinical-record
+      suggest_namespace: episodic/health-clinical-record

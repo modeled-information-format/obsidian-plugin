@@ -1,7 +1,7 @@
 ---
 ontology:
   id: market-research
-  version: "0.4.0"
+  version: "0.5.0"
   description: Market-research domain ontology — segments, competitors, sizing, demand, intelligence
   extends:
   - mif-base
@@ -542,34 +542,34 @@ discovery:
   patterns:
   - content_pattern: \b(segment|vertical|buyer size|price band|market segment)\b
     suggest_entity: segment
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(competitor|incumbent|rival vendor|market player)\b
     suggest_entity: competitor
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(buyer persona|target audience|ICP|jobs[- ]to[- ]be[- ]done)\b
     suggest_entity: buyer-persona
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(TAM|SAM|SOM|total addressable market|market siz(e|ing))\b
     suggest_entity: sizing-estimate
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(five forces|bargaining power|threat of substitutes|new entrants)\b
     suggest_entity: competitive-force
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(market report|landscape analysis|competitive intelligence report)\b
     suggest_entity: market-intelligence-report
-    suggest_namespace: _semantic/reports
+    suggest_namespace: semantic/reports
   - content_pattern: \b(questionnaire|survey instrument|conjoint|MaxDiff|NPS survey)\b
     suggest_entity: survey-instrument
-    suggest_namespace: _procedural/research
+    suggest_namespace: procedural/research
   - content_pattern: \b(respondent|screener|n=\d+|qualified respondents)\b
     suggest_entity: respondent-segment
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(value proposition|jobs addressed|pains relieved|gains created)\b
     suggest_entity: value-proposition
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market
   - content_pattern: \b(win[- ]loss|win rate|deal review|loss reasons)\b
     suggest_entity: win-loss-analysis
-    suggest_namespace: _episodic/research
+    suggest_namespace: episodic/research
   - content_pattern: \b(syndicated|panel data|transaction data|data provider)\b
     suggest_entity: market-data-source
-    suggest_namespace: _semantic/market
+    suggest_namespace: semantic/market

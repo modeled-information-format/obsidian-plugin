@@ -64,9 +64,10 @@ describe("MIF example memories", () => {
   it("do not type-check entities without a declared ontology", () => {
     expect(codes("agriculture/ram-001-breeding-record.md")).toEqual(["entity-type-no-ontology"]);
   });
-  it("pass the biology-lab examples", () => {
-    expect(codes("biology-lab/grant-example.md")).toEqual([]);
-    expect(codes("biology-lab/protocol-example.md")).toEqual([]);
+  it("find nothing in the biology-lab examples but the older version that they name", () => {
+    // MIF's examples name version 0.1.0 of biology-research-lab, and the copy of the ontology is 0.3.0.
+    expect(codes("biology-lab/grant-example.md")).toEqual(["version-mismatch"]);
+    expect(codes("biology-lab/protocol-example.md")).toEqual(["version-mismatch"]);
   });
   it("produce discovery hits from the ontology chain", () => {
     const { frontmatter, body } = memory("agriculture/soil-profile-example.md");
@@ -138,9 +139,15 @@ describe("namespace checks", () => {
 describe("entity type checks", () => {
   const adr = { ontology: { id: "mif-docs" }, entity: { name: "ADR-1", entity_type: "decision-record" } };
   const unresolved = (c: SemanticContext) => run(adr, c).diagnostics.filter((d) => d.code === "trait-unresolved");
-  const withoutSharedTraits = new Map([...corpus].filter(([id]) => id === "mif-base" || id === "mif-docs"));
+  // mif-docs extends shared-traits. These tests are about a chain that does not hold the traits it uses.
+  const docs = corpus.get("mif-docs")!;
+  const apart = new Map([...corpus, ["mif-docs", { ...docs, extends: docs.extends.filter((id) => id !== "shared-traits") }]]);
+  const withoutSharedTraits = new Map([...apart].filter(([id]) => id === "mif-base" || id === "mif-docs"));
+  it("find every trait of an ontology that extends the one defining them", () => {
+    expect(unresolved(ctx())).toEqual([]);
+  });
   it("say which loaded ontology outside the chain defines a trait", () => {
-    const d = unresolved(ctx());
+    const d = unresolved(ctx({ corpus: apart }));
     expect(d.map((x) => x.severity)).toEqual(["warning", "warning"]);
     expect(d[0]!.message).toMatch(/^'decision-record' uses trait 'versioned', which no ontology of the chain of 'mif-docs' defines\. Defined by .*'shared-traits'.*: the chain has to extend an ontology to use its traits \(§10\.8\.7\)\.$/);
   });

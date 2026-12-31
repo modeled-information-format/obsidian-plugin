@@ -16,16 +16,14 @@
 # Upstream: this layer is structured to MIF conformance so it can be submitted to MIF
 # on its own track as a domain extension — WITHOUT dragging engineering vocabulary
 # into the universal generic core.
-#
-# Version: 0.1.0
-# Last Updated: 2026-06-24
 
 ontology:
   id: engineering-base
-  version: "0.2.0"
+  version: "0.5.0"
   description: "Shared engineering supertypes — the MIF-compliant intermediate layer the engineering domains extend"
   extends:
     - mif-base
+    - mif-generic     # technology
     - shared-traits
 
 # Custom namespaces under the cognitive triad inherited from mif-base.
@@ -358,9 +356,9 @@ traits:
       - citations
 
 # Relationships among the shared supertypes. Domain packs may add their own edges
-# referencing these types (gate_m20 resolves endpoints across the whole registry).
+# referencing these types: each endpoint resolves through the `extends` chain.
 relationships:
-  depends_on:
+  depends-on-component:
     description: "Component dependency relationship"
     from:
       - component
@@ -377,8 +375,8 @@ relationships:
       - architectural-decision
     symmetric: false
   # Cross-cutting universal edges. Domain types participate by referencing these in
-  # their OWN packs (e.g. data-engineering `governed_by` -> control/policy), resolved
-  # across the registry (gate_m20) and the extends chain at concordance time.
+  # their OWN packs (e.g. data-engineering `governed-by` -> control/policy), resolved
+  # through the extends chain.
   governs:
     description: "A control or policy governs a component or artifact"
     from:
@@ -395,13 +393,6 @@ relationships:
     to:
       - artifact
     symmetric: false
-  derived_from:
-    description: "Artifact lineage — an artifact is derived from another"
-    from:
-      - artifact
-    to:
-      - artifact
-    symmetric: false
 
 # Discovery — reuses the layer's OWN types so an engineering topic (whose extends chain
 # reaches here) can auto-classify untyped findings to these supertypes.
@@ -411,7 +402,7 @@ discovery:
   patterns:
     - content_pattern: "\\b(Factory|Singleton|Observer|Repository|Strategy|Decorator)\\s+Pattern\\b"
       suggest_entity: design-pattern
-      suggest_namespace: _semantic/patterns
+      suggest_namespace: semantic/patterns
     - content_pattern: "\\b(CQRS|Event\\s+Sourcing|Saga)\\b"
       suggest_entity: design-pattern
-      suggest_namespace: _semantic/patterns
+      suggest_namespace: semantic/patterns

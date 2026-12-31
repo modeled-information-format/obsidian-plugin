@@ -29,13 +29,10 @@
 # the Identification of Carcinogenic Hazards to Humans -- Volume 102 (2013,
 # evaluated 2011: radiofrequency EMF, Group 2B "possibly carcinogenic to
 # humans") and Volume 80 (2002: extremely low-frequency (ELF) EMF, Group 2B).
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: non-ionizing-radiation
-  version: "0.1.0"
+  version: "0.3.0"
   description: "Non-ionizing radiation domain ontology: power-frequency and RF/microwave EMF exposure sources and quantities, regulatory exposure limits, IARC carcinogenicity classifications, and exposure/health-outcome findings"
   extends:
     - physical-science-base
@@ -209,7 +206,7 @@ relationships:
       - rf-field-exposure
       - specific-absorption-rate
     symmetric: false
-  bounded_by:
+  bounded-by:
     description: "A measured exposure quantity is compared against a named regulatory exposure limit"
     from:
       - power-frequency-field-strength
@@ -225,25 +222,25 @@ discovery:
   patterns:
     - content_pattern: "\\b(power line|transmission line|transformer|substation|appliance)\\b.*\\b(EMF|electromagnetic field|magnetic field)\\b"
       suggest_entity: electrical-device
-      suggest_namespace: _semantic/emf-sources
+      suggest_namespace: semantic/emf-sources
     - content_pattern: "\\b(cell tower|base station|WiFi router|Bluetooth|mobile phone|handset|radar)\\b"
       suggest_entity: wireless-transmitter
-      suggest_namespace: _semantic/emf-sources
+      suggest_namespace: semantic/emf-sources
     - content_pattern: "\\b(power-frequency field|50 ?Hz|60 ?Hz|ELF field|extremely low frequency)\\b"
       suggest_entity: power-frequency-field-strength
-      suggest_namespace: _semantic/emf-quantities
+      suggest_namespace: semantic/emf-quantities
     - content_pattern: "\\b(RF exposure|radiofrequency field|power density|electric field strength)\\b"
       suggest_entity: rf-field-exposure
-      suggest_namespace: _semantic/emf-quantities
+      suggest_namespace: semantic/emf-quantities
     - content_pattern: "\\b(specific absorption rate|\\bSAR\\b)\\b"
       suggest_entity: specific-absorption-rate
-      suggest_namespace: _semantic/emf-quantities
+      suggest_namespace: semantic/emf-quantities
     - content_pattern: "\\b(ICNIRP|IEEE C95\\.1|FCC.*MPE|maximum permissible exposure|reference level)\\b"
       suggest_entity: emf-exposure-limit
-      suggest_namespace: _semantic/emf-limits
+      suggest_namespace: semantic/emf-limits
     - content_pattern: "\\b(IARC|Group 2B|possibly carcinogenic)\\b"
       suggest_entity: iarc-carcinogen-classification
-      suggest_namespace: _semantic/emf-limits
+      suggest_namespace: semantic/emf-limits
     - content_pattern: "\\b(EMF exposure and|association between.*(EMF|electromagnetic field).*health)\\b"
       suggest_entity: emf-exposure-health-finding
-      suggest_namespace: _episodic/emf-health-findings
+      suggest_namespace: episodic/emf-health-findings

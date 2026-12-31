@@ -32,14 +32,24 @@
     ],
     "data-engineering": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
       "data-engineering"
     ],
     "engineering-base": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base"
+    ],
+    "enterprise-architecture": [
+      "mif-base",
+      "shared-traits",
+      "mif-generic",
+      "engineering-base",
+      "regulatory-legal",
+      "enterprise-architecture"
     ],
     "fitness": [
       "mif-base",
@@ -72,6 +82,7 @@
     ],
     "mif-docs": [
       "mif-base",
+      "shared-traits",
       "mif-docs"
     ],
     "mif-generic": [
@@ -88,9 +99,9 @@
     ],
     "observability": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
-      "mif-generic",
       "observability"
     ],
     "physical-science-base": [
@@ -108,15 +119,16 @@
     ],
     "platform-engineering": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
       "platform-engineering"
     ],
     "psycholinguistics": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
-      "mif-generic",
       "psycholinguistics"
     ],
     "regenerative-agriculture-research": [
@@ -124,8 +136,8 @@
       "shared-traits",
       "research",
       "agriculture",
-      "engineering-base",
       "mif-generic",
+      "engineering-base",
       "regenerative-agriculture-research"
     ],
     "regenerative-agriculture": [
@@ -156,12 +168,14 @@
     ],
     "software-engineering": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
       "software-engineering"
     ],
     "software-security": [
       "mif-base",
+      "mif-generic",
       "shared-traits",
       "engineering-base",
       "software-security"

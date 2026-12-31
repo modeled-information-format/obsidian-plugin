@@ -23,13 +23,10 @@
 # geomagnetically induced currents in power grids; NOAA SWPC's G/S/R space
 # weather severity scales; and the NOAA SWPC OVATION aurora forecast model plus
 # the Aurorasaurus citizen-science aurora-sighting reporting platform.
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: heliophysics
-  version: "0.1.0"
+  version: "0.3.0"
   description: "Heliophysics domain ontology: space-weather phenomena (geomagnetic storms, solar flares, coronal mass ejections), their named indices and grid impacts, auroral observations, NOAA severity-scale alerts, and monitoring platforms"
   extends:
     - physical-science-base
@@ -232,7 +229,7 @@ relationships:
       - geomagnetic-storm
       - geomagnetically-induced-current
     symmetric: false
-  measured_by:
+  measured-by:
     description: "A heliophysics quantity or observation is measured by a space-weather observatory"
     from:
       - geomagnetic-index
@@ -248,31 +245,31 @@ discovery:
   patterns:
     - content_pattern: "\\b(geomagnetic storm|magnetic storm|substorm)\\b"
       suggest_entity: geomagnetic-storm
-      suggest_namespace: _semantic/heliophysics-phenomena
+      suggest_namespace: semantic/heliophysics-phenomena
     - content_pattern: "\\b(solar flare|X-class flare|M-class flare|active region)\\b"
       suggest_entity: solar-flare-activity
-      suggest_namespace: _semantic/heliophysics-phenomena
+      suggest_namespace: semantic/heliophysics-phenomena
     - content_pattern: "\\b(coronal mass ejection|CME|halo CME)\\b"
       suggest_entity: coronal-mass-ejection
-      suggest_namespace: _semantic/heliophysics-phenomena
+      suggest_namespace: semantic/heliophysics-phenomena
     - content_pattern: "\\b(solar wind|interplanetary magnetic field|IMF)\\b"
       suggest_entity: solar-terrestrial-coupling
-      suggest_namespace: _semantic/heliophysics-phenomena
+      suggest_namespace: semantic/heliophysics-phenomena
     - content_pattern: "\\b(Kp index|Dst index|planetary K index|Ap index)\\b"
       suggest_entity: geomagnetic-index
-      suggest_namespace: _semantic/heliophysics-quantities
+      suggest_namespace: semantic/heliophysics-quantities
     - content_pattern: "\\b(GOES X-ray flux|flare classification|X-ray flare class)\\b"
       suggest_entity: solar-flare-flux
-      suggest_namespace: _semantic/heliophysics-quantities
+      suggest_namespace: semantic/heliophysics-quantities
     - content_pattern: "\\b(geomagnetically induced current|\\bGIC\\b)\\b"
       suggest_entity: geomagnetically-induced-current
-      suggest_namespace: _semantic/heliophysics-quantities
+      suggest_namespace: semantic/heliophysics-quantities
     - content_pattern: "\\b(aurora|auroral display|northern lights|southern lights)\\b"
       suggest_entity: aurora-observation
-      suggest_namespace: _semantic/heliophysics-observations
+      suggest_namespace: semantic/heliophysics-observations
     - content_pattern: "\\b(NOAA space weather scale|G[1-5] geomagnetic storm|S[1-5] radiation storm|R[1-5] radio blackout)\\b"
       suggest_entity: space-weather-alert-level
-      suggest_namespace: _semantic/heliophysics-alerts
+      suggest_namespace: semantic/heliophysics-alerts
     - content_pattern: "\\b(GOES satellite|DSCOVR|ACE spacecraft|INTERMAGNET|magnetometer network)\\b"
       suggest_entity: space-weather-observatory
-      suggest_namespace: _semantic/heliophysics-devices
+      suggest_namespace: semantic/heliophysics-devices

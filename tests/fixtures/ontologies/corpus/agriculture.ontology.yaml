@@ -16,14 +16,11 @@
 #
 # Cataloged present-but-NOT-core (core=false): never bound to a topic directly.
 #
-# See docs/decisions/0003-research-and-agriculture-base-layers.md.
-#
-# Version: 0.1.0
-# Last Updated: 2026-06-30
+# See docs/adr/ADR-003-research-and-agriculture-base-layers.md.
 
 ontology:
   id: agriculture
-  version: "0.1.0"
+  version: "0.2.0"
   description: "Shared farm supertypes — the MIF-compliant intermediate layer the agriculture domains extend"
   extends:
     - mif-base
@@ -225,10 +222,10 @@ discovery:
   patterns:
     - content_pattern: "\\b(farm|ranch|holding|operation)\\b"
       suggest_entity: agricultural-holding
-      suggest_namespace: _semantic/farm
+      suggest_namespace: semantic/farm
     - content_pattern: "\\b(field|parcel|paddock|plot)\\b"
       suggest_entity: land-parcel
-      suggest_namespace: _semantic/farm
+      suggest_namespace: semantic/farm
     - content_pattern: "\\b(crop|cultivar|planting)\\b"
       suggest_entity: cultivar
-      suggest_namespace: _semantic/farm
+      suggest_namespace: semantic/farm

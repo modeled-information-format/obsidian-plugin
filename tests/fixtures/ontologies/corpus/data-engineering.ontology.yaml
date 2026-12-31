@@ -9,9 +9,6 @@
 # delivery-metric, engineering-practice, process-discipline) are inherited from the
 # engineering-base layer this pack EXTENDS / the generic core — no longer copied here.
 #
-# Version: 0.2.0
-# Last Updated: 2026-06-24
-#
 # 0.2.0 (ontology-spine-relayering): re-parented onto engineering-base; shed the copied
 # shared supertypes (now inherited), the generic `technology` (mif-generic),
 # `compliance-regulation` (-> regulatory-legal), the security types (-> software-security),
@@ -20,7 +17,7 @@
 
 ontology:
   id: data-engineering
-  version: "0.4.0"
+  version: "0.7.0"
   description: "Data engineering domain ontology"
   extends:
     - engineering-base
@@ -317,7 +314,7 @@ relationships:
     to:
       - data-quality-rule
     symmetric: false
-  governs:
+  governs-data:
     description: "A policy or platform governs a data product or architecture"
     from:
       - data-governance-policy
@@ -326,7 +323,7 @@ relationships:
       - data-product
       - storage-architecture
     symmetric: false
-  implements:
+  implements-data-design:
     description: "A platform or architecture implements a pattern or decision"
     from:
       - data-platform
@@ -340,7 +337,7 @@ relationships:
   # control or policy (the data-governance / security cross-cut the corpus surfaced —
   # tag-driven ABAC, policy-as-code on data assets). Endpoints in the ancestor layer
   # resolve via the extends chain.
-  governed_by:
+  governed-by:
     description: "A data product or storage architecture is governed by a control or policy"
     from:
       - data-product
@@ -357,10 +354,10 @@ discovery:
   patterns:
     - content_pattern: "\\b(Snowflake|Postgres|PostgreSQL|BigQuery|Redshift)\\b"
       suggest_entity: data-platform
-      suggest_namespace: _semantic/entities
+      suggest_namespace: semantic/entities
     - content_pattern: "\\b(dbt|Airflow|Kafka|Iceberg|Delta\\s+Lake|Unity\\s+Catalog|Polaris)\\b"
       suggest_entity: data-platform
-      suggest_namespace: _semantic/entities
+      suggest_namespace: semantic/entities
     - content_pattern: "\\b(write-audit-publish|WAP|reverse-ETL|ELT|ETL)\\b"
       suggest_entity: pipeline-pattern
-      suggest_namespace: _procedural/patterns
+      suggest_namespace: procedural/patterns

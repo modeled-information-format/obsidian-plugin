@@ -9,16 +9,11 @@
 # with domain-specific entity types grounded in actively-maintained, standards-
 # body and community security vocabularies.
 #
-# Compatible with: mif-base v1.0.0, shared-traits v1.0.0
-#
-# Version: 0.1.0
-#
 # Provenance: authored from the `domain-ontology-pack-expansion` research session
 # (entity-inventory.json, 16 security `mint` rows; relationship-inventory.json, 12
-# security edges; ontology-build-spec.md §2.1, §3.1, §9.1). This pack mints only
-# the 16 `mint` types; the 3 `extend` types (security-threat, security-framework,
-# security-incident) are added to the software-engineering pack and are referenced
-# here only as cross-pack relationship endpoints. Each type's schema.properties is
+# security edges; ontology-build-spec.md §2.1, §3.1, §9.1). This pack declares the
+# 16 `mint` types, and since 0.2.0 also the 3 `extend` types (security-threat,
+# security-framework, security-incident). Each type's schema.properties is
 # the inventory `schema_fields` set (snake-cased), the concrete fields an
 # implementer writes into the YAML. The control grounding is the gate-corrected
 # figure: ~1,196 controls across 20 families (the round-2 "~1007" figure is
@@ -38,7 +33,7 @@
 
 ontology:
   id: software-security
-  version: "0.4.0"
+  version: "0.6.0"
   description: "Software-security domain ontology — the software-facing slice of security: threats, vulnerabilities, controls, actors, indicators, supply-chain, incidents, frameworks"
   extends:
     - engineering-base
@@ -962,10 +957,10 @@ entity_types:
 # ===========================================================================
 # All relationship endpoints now resolve WITHIN this pack: the security-threat /
 # security-framework / security-incident supertypes were moved here in 0.2.0
-# (fork-b), so the formerly cross-pack edges (defines, mitigates_threat, realizes)
+# (fork-b), so the formerly cross-pack edges (defines, mitigates-threat, realizes)
 # are local.
 relationships:
-  attributed_to:
+  attributed-to:
     description: "A campaign is attributed to a threat actor (stix:attributed-to)"
     from:
       - attack-campaign
@@ -1014,7 +1009,7 @@ relationships:
     to:
       - malware
     symmetric: false
-  mitigates_threat:
+  mitigates-threat:
     # Inventory relationship `mitigates` (attack-mitigation -> security-threat); renamed
     # to avoid a name collision with the control->vulnerability `mitigates` edge below,
     # since `relationships` is a name-keyed map. Source: stix:mitigates (course-of-action
@@ -1062,31 +1057,31 @@ discovery:
   patterns:
     - content_pattern: "\\b(CVE-\\d{4}-\\d{4,})\\b"
       suggest_entity: vulnerability
-      suggest_namespace: _semantic/vulnerabilities
+      suggest_namespace: semantic/vulnerabilities
     - content_pattern: "\\bCWE-\\d+\\b"
       suggest_entity: weakness
-      suggest_namespace: _semantic/weaknesses
+      suggest_namespace: semantic/weaknesses
     - content_pattern: "\\b(AC|AU|SC|SI|IA)-\\d+\\b"
       suggest_entity: security-control
-      suggest_namespace: _semantic/controls
+      suggest_namespace: semantic/controls
     - content_pattern: "\\b(APT\\d+|Lazarus Group|FIN\\d+|Sandworm|Volt Typhoon)\\b"
       suggest_entity: threat-actor
-      suggest_namespace: _semantic/actors
+      suggest_namespace: semantic/actors
     - content_pattern: "\\b(Operation|Campaign)\\s+[A-Z][a-zA-Z]+\\b"
       suggest_entity: attack-campaign
-      suggest_namespace: _episodic/campaigns
+      suggest_namespace: episodic/campaigns
     - content_pattern: "\\b(IOC|YARA|Sigma rule|STIX pattern|TLP:)\\b"
       suggest_entity: indicator-of-compromise
-      suggest_namespace: _semantic/indicators
+      suggest_namespace: semantic/indicators
     - content_pattern: "\\b(supply chain|SBOM|C-SCRM)\\b"
       suggest_entity: supply-chain-risk
-      suggest_namespace: _semantic/supply-chain
+      suggest_namespace: semantic/supply-chain
     - content_pattern: "\\b(pen test|red team|audit finding|compliance review)\\b"
       suggest_entity: security-assessment
-      suggest_namespace: _episodic/assessments
+      suggest_namespace: episodic/assessments
     - content_pattern: "\\b(acceptable use policy|data classification policy)\\b"
       suggest_entity: security-policy
-      suggest_namespace: _procedural/policies
+      suggest_namespace: procedural/policies
     - content_pattern: "\\b(Mimikatz|WannaCry|Cobalt Strike|S\\d{4})\\b"
       suggest_entity: malware
-      suggest_namespace: _semantic/threats
+      suggest_namespace: semantic/threats

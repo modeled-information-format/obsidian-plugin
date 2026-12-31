@@ -18,20 +18,17 @@
 # Cataloged present-but-NOT-core (core=false): bound to a topic only when that topic
 # concerns an internal developer platform/portal. A topic resolves these types by
 # binding this pack (whose `extends` chain reaches engineering-base -> mif-base).
-#
-# Version: 0.1.0
-# Last Updated: 2026-06-30
 
 ontology:
   id: platform-engineering
-  version: "0.1.0"
+  version: "0.3.0"
   description: "Platform engineering domain ontology — internal developer portals, plugins, software templates, golden paths, and typed integrations"
   extends:
     - engineering-base
 
 # Custom namespaces under the cognitive triad inherited from mif-base.
 namespaces:
-  _semantic:
+  semantic:
     description: "Portals, their extensions, and the paths they pave"
     type_hint: semantic
     children:
@@ -47,7 +44,7 @@ namespaces:
 
 # Entity Types — the platform-engineering domain vocabulary. Several specialize
 # engineering-base supertypes via `subtype_of` so they satisfy supertype-typed
-# relationship endpoints across the registry.
+# relationship endpoints through the `extends` chain.
 entity_types:
   - name: developer-portal
     description: "An internal developer portal / platform (IDP): the unified catalog + plugin surface engineers use to discover, create, and operate software"
@@ -261,7 +258,7 @@ traits:
       - citations
 
 # Relationships among the domain types (and to engineering-base/generic supertypes,
-# resolved across the registry and the extends chain at concordance time).
+# resolved through the extends chain).
 relationships:
   integrates:
     description: "A developer portal exposes a typed integration to an external system"
@@ -270,7 +267,7 @@ relationships:
     to:
       - portal-integration
     symmetric: false
-  extends_portal:
+  extends-portal:
     description: "A plugin extends a developer portal"
     from:
       - portal-plugin
@@ -292,7 +289,7 @@ relationships:
     to:
       - component
     symmetric: false
-  bound_to:
+  bound-to:
     description: "A portal integration binds the portal to an external technology"
     from:
       - portal-integration
@@ -309,16 +306,16 @@ discovery:
   patterns:
     - content_pattern: "\\b(internal developer (portal|platform)|developer portal|Backstage|\\bIDP\\b)\\b"
       suggest_entity: developer-portal
-      suggest_namespace: _semantic/portals
+      suggest_namespace: semantic/portals
     - content_pattern: "\\b(Backstage plugin|portal plugin|frontend plugin|backend plugin|backend module)\\b"
       suggest_entity: portal-plugin
-      suggest_namespace: _semantic/portals
+      suggest_namespace: semantic/portals
     - content_pattern: "\\b(software template|scaffolder template|golden-path template|cookiecutter|project skeleton|catalog-info\\.yaml template)\\b"
       suggest_entity: software-template
-      suggest_namespace: _semantic/paths
+      suggest_namespace: semantic/paths
     - content_pattern: "\\b(golden path|paved road|paved path)\\b"
       suggest_entity: golden-path
-      suggest_namespace: _semantic/paths
+      suggest_namespace: semantic/paths
     - content_pattern: "\\b(Okta|OIDC|SAML|SSO|GitHub|PagerDuty|Snyk|Orca|Chronosphere|Grafana|AWS)\\b[^.]{0,40}\\b(integration|provider|plugin|auth|catalog discovery|entity provider)\\b"
       suggest_entity: portal-integration
-      suggest_namespace: _semantic/integrations
+      suggest_namespace: semantic/integrations

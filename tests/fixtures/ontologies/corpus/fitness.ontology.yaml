@@ -17,13 +17,10 @@
 # mHealth is in legacy maintenance (last release 2017), explicitly superseded
 # by IEEE 1752.1 per its own README -- the 4 OMH reuse types below inherit
 # this dependency risk.
-#
-# Version: 0.1.0
-# Last Updated: 2026-07-04
 
 ontology:
   id: fitness
-  version: "0.1.0"
+  version: "0.3.0"
   description: "Fitness domain ontology: exercise physiology, physical-activity taxonomy, and wearable-device fitness data"
   extends:
     - clinical-health-base
@@ -171,7 +168,7 @@ entity_types:
         variable: { type: string, description: "The measured variable's name (i.e. 'MET value'); no prior equivalent field existed on met-value" }
     source_vocab: "Compendium of Physical Activities"
     source_class: "MET (metabolic equivalent of task) value field"
-    prior_art: "extend research.ontology.yaml `observation` (\"A measured or observed datum produced by a procedure\") -- a MET value is a specialized energy-expenditure measurement datum; entity-inventory.json originally cited scientific.ontology.yaml `measurement`, which is unreachable once fitness extends clinical-health-base instead of scientific directly -- research's observation is the reachable, ADR-0003-intended generic equivalent"
+    prior_art: "extend research.ontology.yaml `observation` (\"A measured or observed datum produced by a procedure\") -- a MET value is a specialized energy-expenditure measurement datum; entity-inventory.json originally cited scientific.ontology.yaml `measurement`, which is unreachable once fitness extends clinical-health-base instead of scientific directly -- research's observation is the reachable, ADR-003-intended generic equivalent"
     disposition: extend
     subtype_of: [observation]
 
@@ -246,7 +243,7 @@ entity_types:
     subtype_of: [clinical-observation]
 
 relationships:
-  occurs_within:
+  occurs-within:
     description: "A clinical activity occurs within a clinical encounter (finding-intermediary-layering-spec.json)"
     from:
       - exercise-prescription
@@ -260,16 +257,16 @@ discovery:
   patterns:
     - content_pattern: "\\b(cardiorespiratory endurance|VO2 max|aerobic fitness)\\b"
       suggest_entity: cardiorespiratory-fitness
-      suggest_namespace: _semantic/fitness-components
+      suggest_namespace: semantic/fitness-components
     - content_pattern: "\\b(FITT|FITT-VP|exercise prescription|frequency intensity time type)\\b"
       suggest_entity: exercise-prescription
-      suggest_namespace: _procedural/fitness-prescription
+      suggest_namespace: procedural/fitness-prescription
     - content_pattern: "\\b(MET value|metabolic equivalent|Compendium of Physical Activities)\\b"
       suggest_entity: physical-activity
-      suggest_namespace: _episodic/fitness-activity-log
+      suggest_namespace: episodic/fitness-activity-log
     - content_pattern: "\\b(step count|steps walked|pedometer)\\b"
       suggest_entity: omh-step-count
-      suggest_namespace: _episodic/fitness-activity-log
+      suggest_namespace: episodic/fitness-activity-log
     - content_pattern: "\\b(heart rate monitor|resting heart rate|exercise heart rate)\\b"
       suggest_entity: omh-heart-rate
-      suggest_namespace: _episodic/fitness-activity-log
+      suggest_namespace: episodic/fitness-activity-log

@@ -4,11 +4,6 @@
 # Reusable traits for domain-specific ontologies.
 # These extend mif-base traits with industry-agnostic patterns.
 #
-# Compatible with: mif-base v1.0.0 (knowledge triad hierarchy)
-#
-# Version: 1.0.0
-# Last Updated: 2026-06-18
-#
 # Sources:
 # - ISO 9001:2015 Quality Management Systems
 # - ISO 14001:2015 Environmental Management Systems
@@ -17,7 +12,7 @@
 
 ontology:
   id: shared-traits
-  version: "1.0.0"
+  version: "1.0.1"
   description: "Cross-domain reusable traits for industry ontologies"
   extends:
     - mif-base
