@@ -2,8 +2,8 @@
 id: a036283c-a4fe-5eaf-84db-89e4e6ebd600
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
-namespace: _semantic/architecture
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/architecture
 title: The attested pipeline model
 tags:
 - explanation

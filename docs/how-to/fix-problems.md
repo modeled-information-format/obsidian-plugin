@@ -2,8 +2,8 @@
 id: eba26493-70d0-5176-926f-23dd9113fc34
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T14:12:37Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Fix what the diagnostics report
 tags:
 - how-to

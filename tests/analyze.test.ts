@@ -42,6 +42,12 @@ describe("conformance level", () => {
     expect(analyze(text, opts).level).toBe(3);
   });
 
+  it("proposes a namespace without an underscore before the base type", () => {
+    const gap = analyze(L1, opts).diagnostics.find((d) => d.code === "level-gap")!;
+    const type = parseMarkdown(L1).frontmatter.type as string;
+    expect(gap.fixes.map((f) => [f.label, f.updates])).toContainEqual([`Set namespace to ${type}`, { namespace: type }]);
+  });
+
   it("reports level 0 for schema errors and maps them to frontmatter lines", () => {
     const bad = updateFrontmatter(L1, { tags: "not-a-list" });
     const a = analyze(bad, opts);

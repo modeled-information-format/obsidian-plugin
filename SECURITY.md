@@ -2,8 +2,8 @@
 id: ebcf822a-e84d-5071-9044-535129a1b97e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T12:15:00Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Security Policy
 tags:
 - reference

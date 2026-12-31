@@ -499,6 +499,9 @@ describe("the endpoint", () => {
     expect((typed.structuredContent!.concepts as Array<{ path: string }>).map((c) => c.path)).toEqual([RUNBOOK_PATH]);
     const titled = await call("mif_vault_list_concepts", { title_contains: "RATE", namespace: "_semantic", include_expired: true });
     expect((titled.structuredContent!.concepts as Array<{ title: string }>).map((c) => c.title)).toEqual(["API Rate Limit Policy", "Old Rate Limit"]);
+    // A namespace filter finds a concept in either spelling of the base type.
+    const plain = await call("mif_vault_list_concepts", { title_contains: "RATE", namespace: "semantic", include_expired: true });
+    expect(plain.structuredContent!.concepts).toEqual(titled.structuredContent!.concepts);
     const stale = await call("mif_vault_list_concepts", { freshness: ["expired"], detail: "full" });
     expect(stale.structuredContent!.concepts).toMatchObject([{ path: "semantic/old-limit.md", id: OLD, weighing: { freshness: "expired", trust: "uncertain" } }]);
     // The vault-wide question no relationship listing can answer: who has two or more of a kind.
@@ -619,6 +622,8 @@ describe("the endpoint", () => {
     const typed = await call("mif_vault_get_status", { report: "gaps", scope: { type: "procedural", namespace: "_procedural", match: "either" } });
     expect(pairsOf(typed).every((p) => p.includes("Rotate API Keys"))).toBe(true);
     expect(pairsOf(typed).length).toBeGreaterThan(0);
+    const plainScope = await call("mif_vault_get_status", { report: "gaps", scope: { type: "procedural", namespace: "procedural", match: "either" } });
+    expect(pairsOf(plainScope)).toEqual(pairsOf(typed));
     // An entity type the ontology knows but no concept in scope has: nothing, not an error.
     const guides = await call("mif_vault_get_status", { report: "gaps", scope: { entity_type: "guide" } });
     expect(guides.structuredContent!.gaps).toMatchObject({ unlinked_count: 0 });
@@ -688,8 +693,9 @@ describe("the endpoint", () => {
     expect(text).toContain("incoming as well as outgoing");
     const done = await client.complete({ ref: { type: "ref/prompt", name: "mif_vault_recall" }, argument: { name: "namespace", value: "_sem" } });
     expect(done.completion.values).toEqual(["_semantic/policies"]);
+    // The values are those the notes hold: one note here has the older spelling, and the others the one without the underscore.
     const all = await client.complete({ ref: { type: "ref/prompt", name: "mif_vault_recall" }, argument: { name: "namespace", value: "" } });
-    expect(all.completion.values).toEqual(["_semantic/policies", "_episodic/incidents", "_procedural/runbooks"]);
+    expect(all.completion.values).toEqual(["_semantic/policies", "episodic/incidents", "procedural/runbooks", "semantic/policies"]);
   });
 
   it("puts the vault's own values into the tool schemas, and names them when an argument is wrong", async () => {
@@ -703,7 +709,7 @@ describe("the endpoint", () => {
     expect(props("mif_vault_search_concepts").bundle!.examples).toEqual([""]);
     const listing = props("mif_vault_list_concepts");
     expect(listing.type!.examples).toEqual(["semantic", "episodic", "procedural"]);
-    expect(listing.namespace!.examples).toEqual(["_semantic/policies", "_episodic/incidents", "_procedural/runbooks"]);
+    expect(listing.namespace!.examples).toEqual(["_semantic/policies", "episodic/incidents", "procedural/runbooks", "semantic/policies"]);
     expect(listing.trust!.items!.examples).toEqual(["uncertain", "(none)"]);
     expect(listing.relationship!.properties!.type!.examples).toEqual(["relates-to", "derived-from"]);
     expect(props("mif_vault_list_entities").type!.examples).toEqual(["policy"]);
@@ -2131,6 +2137,31 @@ describe("a prompt run as a command", () => {
     expect(real).toContain('entity type \\"how-to-guide\\" and namespace \\"_semantic\\"');
     await c.close();
   });
+
+  it("keeps a namespace as a filter when the vault spells it the other way", async () => {
+    // Each vault holds one spelling only, so the filter is found only if both are one namespace.
+    for (const [held, asked] of [["_semantic/policies", "semantic"], ["_semantic/policies", "semantic/policies"], ["semantic/policies", "_semantic"], ["semantic/policies", "_semantic/policies"]] as const) {
+      const c = await connect(await vault({ notes: { "a.md": note(1, `namespace: ${held}\n`) }, store: false }));
+      const text = async (args: Record<string, string>) => JSON.stringify((await c.client.getPrompt({ name: "mif_vault_recall", arguments: args })).messages);
+      const kept = await text({ topic: "keys", namespace: asked });
+      expect(kept, `${held} asked as ${asked}`).toContain("holds about: keys\\n");
+      expect(kept, `${held} asked as ${asked}`).toContain(`namespace \\"${asked}\\"`);
+      // A namespace the vault does not have is part of the topic.
+      expect(await text({ topic: "keys", namespace: "episodic" })).toContain("holds about: keys episodic");
+      await c.close();
+    }
+  });
+
+  it("groups concepts by namespace with both spellings as one group", async () => {
+    const notes = { "a.md": note(1, "namespace: _semantic/policies\n"), "b.md": note(2, "namespace: semantic/policies\n"), "c.md": note(3, "namespace: semantic/policies\n"), "d.md": note(4, "namespace: semantic/policies\n"), "e.md": note(5, "namespace: _episodic/incidents\n") };
+    const c = await connect(await vault({ notes, store: false }));
+    const grouped = await c.call("mif_vault_list_concepts", { group_by: "namespace" });
+    expect(grouped.structuredContent).toMatchObject({ total_count: 5, groups: { "semantic/policies": 4, "episodic/incidents": 1 } });
+    expect(Object.keys((grouped.structuredContent as { groups: Record<string, number> }).groups).sort()).toEqual(["episodic/incidents", "semantic/policies"]);
+    // The filter and the groups agree.
+    expect((await c.call("mif_vault_list_concepts", { namespace: "_semantic/policies" })).structuredContent).toMatchObject({ total_count: 4 });
+    await c.close();
+  });
 });
 
 describe("curation prompts", () => {
@@ -2374,6 +2405,7 @@ ${body}
     const cited = await c.call("mif_vault_check_claims", { kinds: ["citation-not-linked", "citation-not-listed"], detail: "full" });
     expect((cited.structuredContent!.problems as Array<{ kind: string; text: string }>).map((p) => [p.kind, p.text])).toEqual([["citation-not-linked", "https://example.test/unused"]]);
     expect((await c.call("mif_vault_check_claims", { namespace: "_semantic/report" })).structuredContent).toMatchObject({ checked_concepts: 2, total_count: 1 });
+    expect((await c.call("mif_vault_check_claims", { namespace: "semantic/report" })).structuredContent).toMatchObject({ checked_concepts: 2, total_count: 1 });
     expect((await c.call("mif_vault_check_claims", { folder: "sources" })).structuredContent).toMatchObject({ checked_concepts: 1, checked_lines: 0, total_count: 0 });
     const none = await c.call("mif_vault_check_claims", { namespace: "_semantic/nowhere" });
     expect(none.isError).toBe(true);

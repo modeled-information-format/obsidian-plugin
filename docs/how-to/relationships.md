@@ -2,8 +2,8 @@
 id: 190c9f2f-286d-5cce-9da3-13ea38b4f27e
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-11-30T02:47:36Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Work with relationships
 tags:
 - how-to

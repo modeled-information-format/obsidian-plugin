@@ -2,8 +2,8 @@
 id: ea1df436-4f66-4229-acbe-321b20c7d603
 type: procedural
 created: 2026-11-27T06:30:00Z
-modified: 2026-12-30T15:35:10Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Give an AI agent your vault as memory over MCP
 tags:
 - how-to

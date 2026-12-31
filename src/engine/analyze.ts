@@ -388,7 +388,7 @@ export function analyze(text: string, options: AnalyzeOptions = {}): Analysis {
     const want = missing[next];
     if (want.includes("modified")) fixes.push({ label: "Set modified to now", updates: { modified: isoSeconds(now()) } });
     if (want.includes("namespace") && typeof frontmatter.type === "string") {
-      fixes.push({ label: `Set namespace to _${frontmatter.type}`, updates: { namespace: `_${frontmatter.type}` } });
+      fixes.push({ label: `Set namespace to ${frontmatter.type}`, updates: { namespace: frontmatter.type } });
     }
     const temporal = (frontmatter.temporal ?? {}) as Record<string, unknown>;
     if (want.includes("temporal") && created) {

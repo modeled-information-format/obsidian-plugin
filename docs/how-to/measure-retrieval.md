@@ -2,8 +2,8 @@
 id: 0c988d67-f12d-4a6c-b27a-64123225e049
 type: procedural
 created: 2026-12-11T23:43:54Z
-modified: 2026-12-12T00:10:00Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Measure a retrieval change
 tags:
 - how-to

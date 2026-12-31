@@ -2,8 +2,8 @@
 id: e83f6fe9-76b3-58e6-a111-48a712280afe
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T10:46:43Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Commands
 tags:
 - reference

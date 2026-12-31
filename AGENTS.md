@@ -2,8 +2,8 @@
 id: 2211dd05-d9d0-5038-816c-d8134303bdc3
 type: procedural
 created: 2026-10-09T09:55:09Z
-modified: 2026-12-30T16:39:26Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: AGENTS.md
 tags:
 - how-to

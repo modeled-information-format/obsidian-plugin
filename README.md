@@ -2,8 +2,8 @@
 id: 75a481d5-5f49-5c27-be88-56b4025e8af8
 type: semantic
 created: 2026-10-07T23:48:49Z
-modified: 2026-12-30T10:46:43Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: MIF for Obsidian
 tags:
 - reference

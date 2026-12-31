@@ -2,8 +2,8 @@
 id: ee631d51-96bf-5747-9235-6fb5ea59fd19
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T13:52:24Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Diagnostic codes
 tags:
 - reference
@@ -95,7 +95,7 @@ undeclared is not reported, because the missing definition may declare it.
 |---|---|---|---|
 | `ontology-not-found` | error | The ontology is not loaded. For the bundle: an ontology in use extends one that is not loaded | Download it from mif-spec.dev |
 | `version-mismatch` | error | The version named differs from the loaded definition's. `version: latest` and no version never raise it | — |
-| `undeclared-namespace` | warning | No ontology of the chain declares the namespace. `semantic/x` and `_semantic/x` are the same; a path below a declared one is not declared by it | Use a declared namespace |
+| `undeclared-namespace` | warning | No ontology of the chain declares the namespace. `semantic/x` and the older spelling `_semantic/x` are the same; a path below a declared one is not declared by it | Use a declared namespace |
 | `unknown-type` | error | No ontology of the chain defines the entity type | — |
 | `wrong-base-type` | error | The entity type belongs to another base type | Set `type` |
 | `wrong-value` | error | The value of an attribute does not fit the JSON Schema that the entity type, or one of its traits, gives it | — |
@@ -129,7 +129,7 @@ has errors.
 |---|---|---|---|
 | `ontology-chain` | warning | The ontology extends itself, or one of its chain extends an ontology that is not loaded | Download the missing one |
 | `namespace-reserved` | info | An underscore namespace root that is not a known reserved one | — |
-| `namespace-type` | warning | `_semantic` / `_episodic` / `_procedural` root does not match `type` | Set the matching root |
+| `namespace-type` | warning | The root `semantic`, `episodic` or `procedural` does not match `type`. The older spellings `_semantic`, `_episodic` and `_procedural` are read the same way | Set the matching root, without an underscore |
 | `namespace-shared` | info | A `_shared/<agreement>` with no agreement file | — |
 | `namespace-type-hint` | warning | The nearest ontology that states a `type_hint` for the namespace marks it for another concept type | — |
 | `entity-type-no-ontology` | info | An entity type on a concept with no declared ontology | — |

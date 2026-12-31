@@ -12,6 +12,7 @@ import {
   CORE_ENTITY_TYPES,
   entitySlug,
   entityUrn,
+  plainNamespace,
   visibleNamespaces,
   visibleTypes,
   type EntityRecord,
@@ -96,7 +97,7 @@ export class OntologyView extends ItemView {
     el.createEl("p", { text: ns ?? "None.", cls: ns ? "" : "mif-muted" });
     if (report?.ontologyId && info.corpus.has(report.ontologyId) && ns) {
       const declared = visibleNamespaces(report.ontologyId, info.corpus);
-      const node = declared.get(ns) ?? declared.get(ns.startsWith("_") ? ns.slice(1) : `_${ns}`);
+      const node = declared.get(plainNamespace(ns));
       if (node?.description) el.createEl("p", { cls: "mif-muted", text: node.description });
     }
 

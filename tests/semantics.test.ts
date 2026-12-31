@@ -75,9 +75,21 @@ describe("MIF example memories", () => {
 });
 
 describe("namespace checks", () => {
-  it("flag a base-type prefix that contradicts type, with a fix", () => {
-    const d = run({ namespace: "_episodic/incidents" }).diagnostics.find((x) => x.code === "namespace-type")!;
-    expect(d.fixes[0]!.updates).toEqual({ namespace: "_semantic/incidents" });
+  it("flag a base-type root that contradicts type, in either spelling, with a fix that writes no underscore", () => {
+    for (const namespace of ["episodic/incidents", "_episodic/incidents"]) {
+      const d = run({ namespace }).diagnostics.find((x) => x.code === "namespace-type")!;
+      expect(d.message).toBe(`Namespace '${namespace}' is for episodic concepts, but this one is semantic.`);
+      expect(d.fixes.map((f) => [f.label, f.updates])).toEqual([["Set namespace root to semantic", { namespace: "semantic/incidents" }]]);
+    }
+  });
+  it("accept a base-type root that fits type, in either spelling", () => {
+    for (const namespace of ["semantic/decisions", "_semantic/decisions", "semantic", "_semantic"]) {
+      expect(run({ namespace }).diagnostics.map((d) => d.code)).toEqual([]);
+    }
+  });
+  it("treat a root that only looks like a base type as any other name", () => {
+    expect(run({ namespace: "semantics/x" }).diagnostics.map((d) => d.code)).toEqual([]);
+    expect(run({ type: "episodic", namespace: "constructor/x" }).diagnostics.map((d) => d.code)).toEqual([]);
   });
   it("flag unknown reserved prefixes unless the bundle declares them", () => {
     expect(run({ namespace: "_team/x" }).diagnostics.map((d) => d.code)).toContain("namespace-reserved");
@@ -92,8 +104,34 @@ describe("namespace checks", () => {
   it("flag a namespace the declared ontology does not cover, and a type_hint mismatch", () => {
     const a = run({ namespace: "nowhere/at-all", ontology: { id: "mif-base" } }).diagnostics.map((d) => d.code);
     expect(a).toContain("undeclared-namespace");
-    const b = run({ type: "episodic", namespace: "_semantic/decisions", ontology: { id: "mif-base" } }).diagnostics.map((d) => d.code);
-    expect(b).toEqual(expect.arrayContaining(["namespace-type", "namespace-type-hint"]));
+    for (const namespace of ["semantic/decisions", "_semantic/decisions"]) {
+      const b = run({ type: "episodic", namespace, ontology: { id: "mif-base" } }).diagnostics;
+      expect(b.map((d) => d.code)).toEqual(expect.arrayContaining(["namespace-type", "namespace-type-hint"]));
+      expect(b.find((d) => d.code === "namespace-type-hint")!.message).toBe("mif-base marks 'semantic/decisions' as semantic, but this concept is episodic.");
+    }
+  });
+  it("accept a declared namespace in either spelling", () => {
+    for (const namespace of ["semantic/decisions", "_semantic/decisions"]) {
+      expect(run({ namespace, ontology: { id: "mif-base" } }).diagnostics.map((d) => d.code)).not.toContain("undeclared-namespace");
+    }
+  });
+  it("propose namespaces without an underscore before the base type", () => {
+    const d = run({ namespace: "nowhere/at-all", ontology: { id: "mif-base" } }).diagnostics.find((x) => x.code === "undeclared-namespace")!;
+    expect(d.fixes.length).toBeGreaterThan(0);
+    for (const f of d.fixes) {
+      expect(f.label).toMatch(/^Use semantic\//);
+      expect((f.updates as { namespace: string }).namespace).toMatch(/^semantic\//);
+    }
+  });
+  it("suggest the namespaces of discovery without an underscore, whichever way the ontology spells them", () => {
+    const spelled = (root: string) => parseOntology(`ontology: { id: harbor, version: 1.0.0 }\nnamespaces: { ${root}: { children: { ports: {} } } }\ndiscovery: { enabled: true, patterns: [{ content_pattern: "quay", suggest_namespace: [${root}/ports] }] }\n`, "harbor.ontology.yaml").def!;
+    for (const root of ["_semantic", "semantic"]) {
+      const r = run({ ontology: { id: "harbor" } }, ctx({ corpus: new Map([["harbor", spelled(root)]]), defaultOntology: undefined }), "The quay is long.");
+      expect(r.discovery.map((h) => h.namespaces)).toEqual([["semantic/ports"]]);
+      const d = r.diagnostics.find((x) => x.code === "discovery-namespace")!;
+      expect(d.message).toBe("Content suggests namespace semantic/ports.");
+      expect(d.fixes.map((f) => f.updates)).toEqual([{ namespace: "semantic/ports" }]);
+    }
   });
 });
 
@@ -161,5 +199,9 @@ describe("suggestions shown in the Ontology panel", () => {
     const r = usefulSuggestions(hits, "semantic/land", "soil-profile");
     expect(r.collapsed).toBe(true);
     expect(r.hits).toEqual([{ ontology: "o", namespaces: ["_semantic/farm"], entity: "land-parcel", match: "Field", confidence: 1 }]);
+  });
+  it("drops a suggestion that the concept holds in the other spelling", () => {
+    expect(usefulSuggestions(hits, "_semantic/land", "soil-profile").hits.map((h) => h.namespaces)).toEqual([["_semantic/farm"]]);
+    expect(usefulSuggestions(hits, "semantic/farm", "land-parcel").hits.map((h) => h.namespaces)).toEqual([["semantic/land"]]);
   });
 });

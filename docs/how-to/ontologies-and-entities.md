@@ -2,8 +2,8 @@
 id: 2a3e788e-9e4f-5a93-bae8-c945c14e2c33
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T16:21:41Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Use ontologies, namespaces, and entities
 tags:
 - how-to
@@ -89,6 +89,13 @@ files describe, are in the bundle report (**MIF: Open bundle report**).
 
 To use the traits of another ontology, name that ontology in `extends`. A
 trait of an ontology that is only loaded does not count.
+
+Write a namespace without an underscore before its base type:
+`semantic/decisions`. The plugin proposes this form, whichever way the
+ontology spells it. The older spelling `_semantic/decisions` is the same
+namespace: a note that has it is checked the same way and gets no warning.
+The visibility prefixes `_public`, `_shared`, `_local` and `_system` keep
+their underscore.
 
 **Default ontology** (settings) supplies namespace hints for concepts that
 declare none.

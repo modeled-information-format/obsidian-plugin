@@ -2,8 +2,8 @@
 id: b0372a3e-d945-577c-a240-8dbd99acee4e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-11T23:50:00Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Plugin API
 tags:
 - reference

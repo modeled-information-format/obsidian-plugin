@@ -2,8 +2,8 @@
 id: dec34fb4-0bc5-42bf-be4e-208045dc26d2
 type: semantic
 created: 2026-10-07T18:38:46Z
-modified: 2026-12-24T11:45:00Z
-namespace: _semantic/decisions
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/decisions
 title: "ADR-001: MIF engine implementation for the Obsidian plugin"
 summary: The plugin implements MIF parsing, projection, round-trip, and validation in TypeScript, held to the reference converter by tests and cross-checked against mif-rs, rather than embedding mif-rs as WebAssembly.
 tags:

@@ -2,8 +2,8 @@
 id: 9e4df4ce-4d74-542c-89b4-dc7f97ffe1bf
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Instantiate this template with Copier
 tags:
 - how-to

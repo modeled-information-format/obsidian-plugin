@@ -5,6 +5,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import { inNamespace } from "../engine/namespace";
 import { changesBetween, type Change } from "../engine/validity";
 import type { ConceptRef, ConceptSummary, McpHost } from "./host";
 import { detail, fail, finish, fit, page, READ_ONLY, refLine, refOf, refSchema, responseFormat, suggest, TOOL_NAMES, unknownValue, validityFields, validityFieldsSchema, validityOfWeighing, withLinks, type ToolResult } from "./tools";
@@ -95,7 +96,7 @@ export function registerChangeTools(server: McpServer, host: McpHost): void {
         if (!c) return false;
         if (args.bundle !== undefined && c.bundle !== args.bundle) return false;
         if (args.type && c.type !== args.type) return false;
-        if (ns && c.namespace !== ns && !c.namespace?.startsWith(`${ns}/`)) return false;
+        if (ns && !inNamespace(c.namespace, ns)) return false;
         if (args.entity_type && c.entity_type?.toLowerCase() !== args.entity_type.toLowerCase()) return false;
         if (folder && c.path !== folder && !c.path.startsWith(`${folder}/`)) return false;
         return true;

@@ -6,6 +6,7 @@
 
 import { valueProblem, type AttributeDefinition } from "./attribute-schema";
 import type { Frontmatter } from "./convert";
+import { plainNamespace } from "./namespace";
 import { chainTraits, composeTraits, sameValue, type ComposedType, type Corpus, type EntityTypeDef, type NamespaceInfo, type OntologyDef } from "./ontology";
 import { CORE_TYPES } from "./relationships";
 
@@ -41,7 +42,6 @@ export function problemSeverity(code: OntologyCode, strict: boolean): "error" | 
   return ALWAYS_WARNING.has(code) || (WARNING_BY_DEFAULT.has(code) && !strict) ? "warning" : "error";
 }
 
-const BASE_ROOTS = new Set(["semantic", "episodic", "procedural"]);
 const ENTITY_KEYS = new Set(["name", "entity_type", "entity_id"]);
 const CORE = new Set(CORE_TYPES.map((t) => t.token));
 const SYMMETRIC_CORE = new Set(["relates-to", "conflicts-with"]);
@@ -52,9 +52,6 @@ const RELATIONSHIP_NAME = /^([a-z0-9][a-z0-9-]*:)?[a-z0-9][a-z0-9-]*$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-
-/** The path with the underscore form of a base-type root: `semantic/x` and `_semantic/x` are one namespace (§10.2). */
-export const withUnderscore = (path: string): string => (BASE_ROOTS.has(path.split("/")[0]!) ? `_${path}` : path);
 
 /** The id of the ontology a concept names. */
 export function ontologyIdOf(fm: Frontmatter | undefined): string | undefined {
@@ -72,15 +69,15 @@ interface Statement {
   conflict: boolean;
 }
 
-/** The namespaces an ontology itself declares, by path with the underscore, as written in `entry`. */
-function ownNamespaces(def: OntologyDef): Map<string, { written: string; entry: Record<string, unknown> }> {
-  const out = new Map<string, { written: string; entry: Record<string, unknown> }>();
+/** The namespaces an ontology itself declares, by path without the underscore before a base type (`plainNamespace`). */
+function ownNamespaces(def: OntologyDef): Map<string, { entry: Record<string, unknown> }> {
+  const out = new Map<string, { entry: Record<string, unknown> }>();
   const walk = (tree: Record<string, unknown>, above: string) => {
     for (const [name, raw] of Object.entries(tree)) {
       const entry = isObj(raw) ? raw : {};
       const path = above + name;
-      const key = withUnderscore(path);
-      out.set(key, { written: path, entry: { ...out.get(key)?.entry, ...entry } });
+      const key = plainNamespace(path);
+      out.set(key, { entry: { ...out.get(key)?.entry, ...entry } });
       if (isObj(entry.children)) walk(entry.children, `${path}/`);
     }
   };
@@ -168,21 +165,21 @@ export class OntologyRules {
   }
 
   /**
-   * The namespaces of the chain, by path with the underscore. Its
-   * `description` and `type_hint` each come from the nearest ontology that
-   * states it; a `type_hint` in conflict is left out. `written` is the path
-   * as the ontology read last spells it.
+   * The namespaces of the chain, by path without the underscore before a
+   * base type, whichever way an ontology spells it. Its `description` and
+   * `type_hint` each come from the nearest ontology that states it; a
+   * `type_hint` in conflict is left out.
    */
-  namespaces(id: string): Map<string, NamespaceInfo & { written: string }> {
+  namespaces(id: string): Map<string, NamespaceInfo> {
     return this.once(`namespaces ${id}`, () => {
-      const out = new Map<string, NamespaceInfo & { written: string }>();
+      const out = new Map<string, NamespaceInfo>();
       for (const def of this.chain(id)) {
-        for (const [path, { written }] of this.own(def)) {
+        for (const path of this.own(def).keys()) {
           const text = (field: string) => {
             const value = this.namespaceField(id, path, field).value;
             return typeof value === "string" ? value : null;
           };
-          out.set(path, { written, type_hint: text("type_hint"), description: text("description"), replaces: text("replaces") });
+          out.set(path, { type_hint: text("type_hint"), description: text("description"), replaces: text("replaces") });
         }
       }
       return out;
@@ -299,7 +296,7 @@ export class OntologyRules {
     const ns = fm.namespace;
     if (ns !== undefined && ns !== null) {
       if (typeof ns !== "string") out.push({ code: "undeclared-namespace", path: ["namespace"], message: "The namespace is not text. Put it in quotes." });
-      else if (!this.namespaces(id).has(withUnderscore(ns))) {
+      else if (!this.namespaces(id).has(plainNamespace(ns))) {
         out.push({ code: "undeclared-namespace", path: ["namespace"], message: `Namespace '${ns}' is not declared by ${id} or the ontologies it extends.` });
       }
     }
@@ -411,7 +408,7 @@ export function rulesOf(corpus: Corpus): OntologyRules {
   return held;
 }
 
-/** Every namespace an ontology may use, as spelled by its ontologies, with what holds for each. */
+/** Every namespace an ontology may use, with what holds for each. A path has no underscore before its base type, whichever way the ontologies spell it. */
 export function visibleNamespaces(id: string, corpus: Corpus): Map<string, NamespaceInfo> {
-  return new Map([...rulesOf(corpus).namespaces(id).values()].map(({ written, ...info }) => [written, info]));
+  return rulesOf(corpus).namespaces(id);
 }

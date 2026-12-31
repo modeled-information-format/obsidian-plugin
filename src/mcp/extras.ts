@@ -5,6 +5,7 @@
 
 import { completable, ProtocolError, ProtocolErrorCode, ResourceNotFoundError, ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import { inNamespace } from "../engine/namespace";
 import type { McpHost } from "./host";
 import { countEdges, countsLine, GRAPH_TOOL_NAMES, TOOL_NAMES, typedInFull, weighingLine } from "./tools";
 import { WRITE_TOOL_NAMES } from "./write";
@@ -204,7 +205,7 @@ export function registerExtras(server: McpServer, host: McpHost): void {
         topic = `${topic} ${entity_type}`;
         entity_type = undefined;
       }
-      if (namespace && !vocab.namespaces.some((n) => same(n, namespace!) || n.toLowerCase().startsWith(`${namespace!.toLowerCase()}/`))) {
+      if (namespace && !vocab.namespaces.some((n) => inNamespace(n.toLowerCase(), namespace!.toLowerCase()))) {
         topic = `${topic} ${namespace}`;
         namespace = undefined;
       }

@@ -2,8 +2,8 @@
 id: 4d5ee6fc-c46f-59d5-8abd-a81495163371
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-30T15:22:31Z
-namespace: _semantic/reference
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/reference
 title: Quality gates and workflows
 tags:
 - reference

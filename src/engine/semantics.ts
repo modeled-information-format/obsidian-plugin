@@ -7,11 +7,11 @@ import type { Diagnostic, Fix } from "./analyze";
 import type { Frontmatter } from "./convert";
 import { ENTITY_URN, referencedEntities, type EntityRecord } from "./entities";
 import { discover, type Corpus, type DiscoveryHit, type OntologyDef } from "./ontology";
-import { problemSeverity, rulesOf, withUnderscore, type OntologyProblem } from "./ontology-rules";
+import { baseTypeOfRoot, plainNamespace } from "./namespace";
+import { problemSeverity, rulesOf, type OntologyProblem } from "./ontology-rules";
 
 /** Prefixes the spec reserves (§10.2). */
 export const VISIBILITY_PREFIXES = ["_public", "_shared", "_local", "_system"] as const;
-export const BASE_PREFIXES: Record<string, string> = { _semantic: "semantic", _episodic: "episodic", _procedural: "procedural" };
 
 /** An ontology reference's `version` that means "the version of the definition loaded for this id" (MIF 1.5.0, §4.3). */
 export const LATEST_ONTOLOGY_VERSION = "latest";
@@ -60,7 +60,7 @@ const warn = (code: string, message: string, path: Array<string | number>, fixes
 
 /** The `type_hint` that holds for a namespace: that of its path, or else of the nearest path above it that has one. */
 function namespaceHint(ns: string, declared: ReadonlyMap<string, { type_hint?: string | null }>): { path: string; hint: string } | undefined {
-  const parts = withUnderscore(ns).split("/");
+  const parts = plainNamespace(ns).split("/");
   for (let i = parts.length; i > 0; i--) {
     const path = parts.slice(0, i).join("/");
     const hint = declared.get(path)?.type_hint;
@@ -98,7 +98,7 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
       return [{ label: `Set type to ${base}`, updates: { type: base } }];
     }
     if (p.code === "undeclared-namespace") {
-      const near = [...rules.namespaces(declaredId!).keys()].filter((n) => n.split("/").length === 2 && (!type || n.replace(/^_/, "").startsWith(type))).slice(0, 4);
+      const near = [...rules.namespaces(declaredId!).keys()].filter((n) => n.split("/").length === 2 && (!type || n.startsWith(type))).slice(0, 4);
       return near.map((n) => ({ label: `Use ${n}`, updates: { namespace: n } }));
     }
     return [];
@@ -108,12 +108,13 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
   // --- namespace (§10) -------------------------------------------------------------------
   if (ns) {
     const root = ns.split("/")[0]!;
-    if (root.startsWith("_") && !(root in BASE_PREFIXES) && !(VISIBILITY_PREFIXES as readonly string[]).includes(root) && !ctx.reservedPrefixes.includes(root)) {
+    const base = baseTypeOfRoot(root);
+    if (root.startsWith("_") && !base && !(VISIBILITY_PREFIXES as readonly string[]).includes(root) && !ctx.reservedPrefixes.includes(root)) {
       out.push(info("namespace-reserved", `'${root}' uses the reserved underscore prefix but is not a known reserved namespace (§10.2).`, ["namespace"]));
     }
-    if (root in BASE_PREFIXES && type && BASE_PREFIXES[root] !== type) {
-      out.push(warn("namespace-type", `Namespace '${ns}' is for ${BASE_PREFIXES[root]} concepts, but this one is ${type}.`, ["namespace"], [
-        { label: `Set namespace root to _${type}`, updates: { namespace: [`_${type}`, ...ns.split("/").slice(1)].join("/") } },
+    if (base && type && base !== type) {
+      out.push(warn("namespace-type", `Namespace '${ns}' is for ${base} concepts, but this one is ${type}.`, ["namespace"], [
+        { label: `Set namespace root to ${type}`, updates: { namespace: [type, ...ns.split("/").slice(1)].join("/") } },
       ]));
     }
     if (root === "_shared") {
@@ -168,7 +169,8 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
   }
 
   // --- discovery (suggestions only) -------------------------------------------------------
-  const discovery = chain ? discover(chain, body, path) : [];
+  // A suggestion is shown as the plugin writes a namespace, whichever way the ontology spells it.
+  const discovery = chain ? discover(chain, body, path).map((h) => ({ ...h, namespaces: [...new Set(h.namespaces.map(plainNamespace))] })) : [];
   const suggestNs = new Set(discovery.flatMap((h) => h.namespaces));
   if (suggestNs.size && !ns) {
     out.push(info("discovery-namespace", `Content suggests namespace ${[...suggestNs].slice(0, 3).join(", ")}.`, ["namespace"],
@@ -193,7 +195,7 @@ export function semanticDiagnostics(fm: Frontmatter, body: string, path: string,
  */
 export function usefulSuggestions(hits: DiscoveryHit[], namespace: string | undefined, entityType: string | undefined): { hits: DiscoveryHit[]; collapsed: boolean } {
   const useful = hits
-    .map((h) => ({ ...h, namespaces: h.namespaces.filter((n) => n !== namespace), entity: h.entity === entityType ? undefined : h.entity }))
+    .map((h) => ({ ...h, namespaces: h.namespaces.filter((n) => namespace === undefined || plainNamespace(n) !== plainNamespace(namespace)), entity: h.entity === entityType ? undefined : h.entity }))
     .filter((h) => h.namespaces.length > 0 || h.entity !== undefined);
   return { hits: useful, collapsed: !!namespace && !!entityType };
 }

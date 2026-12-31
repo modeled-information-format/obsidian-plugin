@@ -2,8 +2,8 @@
 id: 21147fa4-0aed-516d-8eab-481685e2ef96
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Cite sources and compress long concepts
 tags:
 - how-to

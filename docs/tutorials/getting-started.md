@@ -2,8 +2,8 @@
 id: 90491a3b-3bce-5632-bcd4-4f5ccb5636ae
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-24T12:15:00Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Getting started with MIF in Obsidian
 tags:
 - tutorial
@@ -66,7 +66,7 @@ needs for the next level:
 
 > Level 2 needs: namespace, modified, temporal.
 
-Each diagnostic has buttons. Click **Set namespace to _semantic**, **Set
+Each diagnostic has buttons. Click **Set namespace to semantic**, **Set
 modified to now**, and **Add temporal.recordedAt from created**. The status
 bar changes to `MIF L2`.
 

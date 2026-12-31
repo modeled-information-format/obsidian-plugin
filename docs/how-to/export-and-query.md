@@ -2,8 +2,8 @@
 id: 9ded833c-7ca0-52b9-a70c-6f3b7c362d8d
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-06T21:09:08Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Export JSON-LD and query MIF data
 tags:
 - how-to

@@ -2,8 +2,8 @@
 id: 07bf42f7-e982-517d-af14-9eff39553940
 type: procedural
 created: 2026-10-08T15:18:08Z
-modified: 2026-10-08T15:18:08Z
-namespace: _procedural/learning
+modified: 2026-12-31T06:45:34Z
+namespace: procedural/learning
 title: Migrate MIF 0.1 notes
 tags:
 - how-to

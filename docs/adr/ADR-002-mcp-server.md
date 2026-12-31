@@ -2,8 +2,8 @@
 id: f6eda7b2-191a-4a22-9f67-4210addbcda6
 type: semantic
 created: 2026-11-27T06:45:00Z
-modified: 2026-12-24T11:45:00Z
-namespace: _semantic/decisions
+modified: 2026-12-31T06:45:34Z
+namespace: semantic/decisions
 title: "ADR-002: An MCP server in the plugin"
 summary: The plugin serves a vault to MCP clients on the same computer as a weighed, pull-only memory - read tools always, write tools behind a switch, agent writing attributed and reviewed - built on the MCP TypeScript SDK v2 for protocol revision 2026-07-28 and evaluated through a real client.
 tags:
