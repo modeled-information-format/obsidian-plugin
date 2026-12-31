@@ -2,7 +2,7 @@
 id: ee631d51-96bf-5747-9235-6fb5ea59fd19
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-31T06:45:34Z
+modified: 2026-12-31T08:41:26Z
 namespace: semantic/reference
 title: Diagnostic codes
 tags:
@@ -98,14 +98,15 @@ undeclared is not reported, because the missing definition may declare it.
 | `undeclared-namespace` | warning | No ontology of the chain declares the namespace. `semantic/x` and the older spelling `_semantic/x` are the same; a path below a declared one is not declared by it | Use a declared namespace |
 | `unknown-type` | error | No ontology of the chain defines the entity type | — |
 | `wrong-base-type` | error | The entity type belongs to another base type | Set `type` |
-| `wrong-value` | error | The value of an attribute does not fit the JSON Schema that the entity type, or one of its traits, gives it | — |
-| `unchecked-value` | warning | The definition of an attribute could not be used, for example because its `$ref` leads nowhere, so its value was not checked | — |
+| `wrong-value` | error | The value of an attribute does not fit the JSON Schema that the entity type, or one of its traits, gives it. Or the value of a metadata key of a relationship does not fit what the relationship declares | — |
+| `unchecked-value` | warning | The definition of an attribute, or of a metadata key, could not be used, for example because its `$ref` leads nowhere, so its value was not checked | — |
 | `missing-attribute` | error | An attribute the entity type requires in `entity`, or a field a trait requires on the concept, is not there | — |
 | `undeclared-attribute` | warning | Neither the entity type nor a trait of it defines the attribute. `name`, `entity_type`, and `entity_id` are always allowed | — |
 | `undeclared-relationship` | error | The type is no core type, and neither the chain nor `.mif/config.yaml` declares it. It replaces `undeclared-type` where both would hold | — |
 | `forbidden-source` | error | The relationship's `from` does not allow this concept's entity type | — |
 | `forbidden-target` | error | The relationship's `to` does not allow the entity type of its target | — |
 | `missing-target` | warning | The target is not in the bundle or a bundle it links to. It replaces `broken-target` on a concept that names an ontology | — |
+| `undeclared-metadata` | warning | The relationship declares in the ontology which `metadata` it takes, and the key is not in it. `validFrom` and `validUntil` are always allowed, and a relationship without such a block takes any key | — |
 
 The bundle report lists these for the bundle as a whole, because they belong
 to an ontology or to several files:
@@ -116,12 +117,22 @@ to an ontology or to several files:
 | `relationship-conflict` | error | Unrelated ontologies of a chain state a field of a relationship differently (§10.8.7). The field counts as not stated | — |
 | `namespace-conflict` | error | Unrelated ontologies of a chain give a namespace a different `type_hint` (§10.8.7). The hint counts as not stated | — |
 | `repeated-entity` | warning | Several files describe the same entity, so no relationship to it is judged | — |
+| `unusable-name` | warning | An ontology gives a relationship a name that is not in lowercase with hyphens, such as one with an underscore, so no concept can use it | — |
+| `unusable-phrase` | warning | A phrase of a relationship has only small words, such as "does", or a symmetric relationship has `backward` (§10.8.8). The phrase is not used | — |
+| `fixed-core-type` | warning | An ontology or `.mif/config.yaml` states another `symmetric` or `inverse` for a core type than the specification (§8.2). The statement is not used | — |
+| `inverse-of-symmetric` | warning | A symmetric relationship type, which is its own inverse, has another `inverse` in an ontology or in `.mif/config.yaml` (§8.2). The statement is not used | — |
+| `unknown-in-strategy` | warning | A discovery strategy starts from an entity type, or follows a relationship type, that is no core type and that no ontology of the chain defines (§10.8.4) | — |
+| `repeated-in-strategy` | warning | Two discovery strategies of one ontology have the same name, or one of them has a relationship type in two entries. The last one holds | — |
 | `no-records` | error | The bundle has no concept to check. A result of the check that a vault never shows | — |
 | `no-ontologies` | error | There is no ontology to check against. Not shown either: each concept that names one has `ontology-not-found` | — |
 
-With [strict mode](settings.md#strict-mode) on, `undeclared-attribute` and
-`undeclared-namespace` are errors, and the plugin does not save a record that
-has errors.
+A problem of `.mif/config.yaml` names no ontology. Its place starts with
+the number of the declaration, such as `relationship_types.0.inverse`.
+
+With [strict mode](settings.md#strict-mode) on, `undeclared-attribute`,
+`undeclared-metadata` and `undeclared-namespace` are errors, and the plugin
+does not save a record that has errors. The six warnings about a statement
+that is not used stay warnings.
 
 ## Ontology, namespace, entities (advisory)
 

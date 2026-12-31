@@ -184,6 +184,7 @@ describe("an ontology's own problems", () => {
     }, [""]);
     expect(manager.ontologyIssues("")).toEqual([{ severity: "error", text: "Ontology 'c', relationships.moors-at.to: Ontologies that it extends state 'to' of 'moors-at' differently. State it in 'c' (§10.8.7). (relationship-conflict)" }]);
     expect(bundleProblemText({ code: "repeated-entity", path: ["urn:mif:entity:berth:x"], message: "Twice.", severity: "warning" } satisfies BundleProblem)).toBe("urn:mif:entity:berth:x: Twice. (repeated-entity)");
+    expect(bundleProblemText({ code: "fixed-core-type", path: ["relationship_types", 0, "inverse"], message: "Fixed.", severity: "warning" } satisfies BundleProblem)).toBe(".mif/config.yaml, relationship_types.0.inverse: Fixed. (fixed-core-type)");
   });
 
   it("leave out what a missing parent may declare, and say so on the concept", async () => {

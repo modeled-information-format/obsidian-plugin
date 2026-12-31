@@ -63,9 +63,22 @@ export interface Registry {
   inverses: Map<string, RelType>;
   /** Whether .mif/config.yaml has `relationship_types`: custom types must be declared then, and need not be before. */
   typesDeclared: boolean;
-  /** Every type the configuration declares, and its inverse, as a concept writes them (§8.1.1); null when the configuration cannot be used. */
-  declared: Set<string> | null;
+  /**
+   * Every type the configuration declares, and its inverse, as a concept writes them (§8.1.1), with the fields that the
+   * declaration of the type states; null when the configuration cannot be used. If a type is there twice, each field
+   * comes from the last declaration that states it.
+   */
+  declared: Map<string, DeclaredFields> | null;
+  /** The declarations in the order of `relationship_types`, each with its type and the fields that it states. */
+  declarations: Array<{ type: string; stated: DeclaredFields }>;
   errors: string[];
+}
+
+/** The `symmetric`, `inverse` and `weight` that a declaration in .mif/config.yaml states (§8.2). Its `inverse` is a type, as a concept writes it. */
+export interface DeclaredFields {
+  symmetric?: boolean;
+  inverse?: string;
+  weight?: number;
 }
 
 interface ConfigEntry {
@@ -73,8 +86,20 @@ interface ConfigEntry {
   namespace?: string;
   inverse?: string;
   symmetric?: boolean;
+  weight?: number;
   description?: string;
   properties?: PropertyDeclaration[];
+}
+
+/** okf_validate._declaration: the type of one entry, and what it states. An entry without a namespace has no prefix. */
+function declaration(entry: ConfigEntry): { type: string; stated: DeclaredFields } {
+  const prefix = entry.namespace ? `${entry.namespace}:` : "";
+  const stated: DeclaredFields = {};
+  if (typeof entry.symmetric === "boolean") stated.symmetric = entry.symmetric;
+  if (typeof entry.weight === "number") stated.weight = entry.weight;
+  // The schema does not check the form of an inverse, so an underscore or a space counts as a hyphen.
+  if (typeof entry.inverse === "string" && entry.inverse) stated.inverse = prefix + kebab(entry.inverse.replace(/_/g, "-")).replace(/-+/g, "-");
+  return { type: prefix + kebab(entry.name), stated };
 }
 
 /** Core types plus a bundle's declared types (okf_validate registry rules). */
@@ -104,11 +129,11 @@ export function buildRegistry(config?: { relationship_types?: ConfigEntry[] } | 
   }
   const inverses = new Map<string, RelType>();
   for (const t of types.values()) if (t.inverse && t.inverse !== t.token) inverses.set(t.inverse, t);
-  const declared = new Set<string>();
-  for (const entry of config?.relationship_types ?? []) {
-    for (const name of [entry?.name, entry?.inverse]) if (typeof name === "string" && name) declared.add(entry.namespace ? `${entry.namespace}:${kebab(name)}` : kebab(name));
-  }
-  return { types, inverses, typesDeclared: !!config && Object.hasOwn(config, "relationship_types"), declared, errors };
+  const declarations = (config?.relationship_types ?? []).filter((entry) => entry && typeof entry.name === "string" && entry.name).map(declaration);
+  const declared = new Map<string, DeclaredFields>();
+  for (const { stated } of declarations) if (stated.inverse !== undefined) declared.set(stated.inverse, {});
+  for (const { type, stated } of declarations) declared.set(type, { ...declared.get(type), ...stated });
+  return { types, inverses, typesDeclared: !!config && Object.hasOwn(config, "relationship_types"), declared, declarations, errors };
 }
 
 /** Label for an edge seen from its target: the inverse name when known. */

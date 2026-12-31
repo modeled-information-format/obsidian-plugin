@@ -15,21 +15,29 @@ const CODES = new Set(Object.keys(loadYaml(readFileSync(join(ROOT, "codes.yaml")
 
 interface Expected {
   problems: Array<{ code: string; record?: string; ontology?: string; place: string; severity: string; strict?: string }>;
+  phrases?: Record<string, Record<string, Record<string, string[]>>>;
+  types?: Record<string, Record<string, unknown>>;
+  strategies?: Record<string, unknown>;
 }
 const walk = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)])) : []);
 const read = (p: string) => readFileSync(p, "utf8");
 const placeOf = (path: Array<string | number>) => path.reduce<string>((at, k) => (typeof k === "number" ? `${at}[${k}]` : at ? `${at}.${k}` : k), "");
 
-function problemsOf(name: string, strict: boolean): string[] {
-  const dir = join(CASES, name);
-  const records = join(dir, "records");
-  const corpus: Corpus = new Map(walk(join(dir, "ontologies")).filter((f) => f.endsWith(".yaml")).map((f) => {
+function corpusOf(dir: string): Corpus {
+  return new Map(walk(join(dir, "ontologies")).filter((f) => f.endsWith(".yaml")).map((f) => {
     const { def, errors } = parseOntology(read(f), relative(dir, f));
     expect(errors).toEqual([]);
     return [def!.id, def!] as const;
   }));
-  const configPath = join(records, ".mif/config.yaml");
-  const config = existsSync(configPath) ? loadYaml(read(configPath)) : null;
+}
+
+const configOf = (records: string) => (existsSync(join(records, ".mif/config.yaml")) ? loadYaml(read(join(records, ".mif/config.yaml"))) : null);
+
+function problemsOf(name: string, strict: boolean): string[] {
+  const dir = join(CASES, name);
+  const records = join(dir, "records");
+  const corpus = corpusOf(dir);
+  const config = configOf(records);
   const files = walk(records).map((f) => relative(records, f)).filter((f) => !f.startsWith("."));
   const index = buildIndex(files.filter((f) => f.endsWith(".md")).map((f) => toBundleConcept(f, read(join(records, f)))!), buildRegistry(config as never), files);
   const linked = linkedBundleEntries(config).entries.map((e) => {
@@ -65,5 +73,28 @@ describe("MIF's shared cases", () => {
         expect(problemsOf(name, strict)).toEqual(expected);
       });
     }
+    const { phrases, types, strategies } = loadYaml(read(join(CASES, name, "expected.yaml"))) as Expected;
+    const rules = () => rulesOf(corpusOf(join(CASES, name)));
+    const each = <T>(by: Record<string, T>, of: (id: string, value: T) => unknown) => Object.fromEntries(Object.entries(by).map(([id, value]) => [id, of(id, value)]));
+    // Their order has no meaning, and upper and lower case are the same, as are one space and several.
+    const written = (by: Record<string, string[]>) => each(by, (_, texts) => texts.map((t) => t.toLowerCase().split(/\s+/).join(" ")).sort());
+    if (phrases) {
+      it(`${name}: the phrases that a tool uses`, () => {
+        const found = each(phrases, (id, by) => each(by, (relationship) => written(rules().phrases(id, relationship).used)));
+        expect(found).toEqual(each(phrases, (_, by) => each(by, (__, ways) => written(ways))));
+      });
+    }
+    if (types) {
+      it(`${name}: the fields that hold for a type`, () => {
+        const declared = buildRegistry(configOf(join(CASES, name, "records")) as never).declared!;
+        expect(each(types, (id, by) => each(by as Record<string, unknown>, (type) => rules().settled(id, type, declared.get(type))))).toEqual(types);
+      });
+    }
+    if (strategies) it(`${name}: the strategies that a tool uses`, () => expect(each(strategies, (id) => rules().strategies(id))).toEqual(strategies));
   }
+  it("refuses each ontology that breaks the schema", () => {
+    const files = readdirSync(join(ROOT, "invalid")).filter((f) => f.endsWith(".yaml"));
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((f) => !parseOntology(read(join(ROOT, "invalid", f)), f).errors.length)).toEqual([]);
+  });
 });

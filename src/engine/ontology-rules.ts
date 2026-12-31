@@ -8,13 +8,14 @@ import { valueProblem, type AttributeDefinition } from "./attribute-schema";
 import type { Frontmatter } from "./convert";
 import { plainNamespace } from "./namespace";
 import { chainTraits, composeTraits, sameValue, type ComposedType, type Corpus, type EntityTypeDef, type NamespaceInfo, type OntologyDef } from "./ontology";
-import { CORE_TYPES } from "./relationships";
+import { CORE_TYPES, type DeclaredFields } from "./relationships";
 
 /** The codes of the shared cases; `unchecked-value` is the plugin's own, for a value that nobody could judge. */
 export type OntologyCode =
   | "wrong-value" | "missing-attribute" | "undeclared-attribute" | "unknown-type" | "wrong-base-type" | "undeclared-namespace"
   | "version-mismatch" | "undeclared-relationship" | "forbidden-source" | "forbidden-target" | "missing-target" | "ontology-not-found"
-  | "trait-conflict" | "relationship-conflict" | "namespace-conflict" | "repeated-entity" | "no-records" | "no-ontologies" | "unchecked-value";
+  | "trait-conflict" | "relationship-conflict" | "namespace-conflict" | "repeated-entity" | "no-records" | "no-ontologies" | "unchecked-value"
+  | "undeclared-metadata" | "unusable-phrase" | "unusable-name" | "fixed-core-type" | "inverse-of-symmetric" | "unknown-in-strategy" | "repeated-in-strategy";
 
 export interface OntologyProblem {
   code: OntologyCode;
@@ -30,24 +31,61 @@ export interface CheckedRelationship {
   index: number;
   type: string;
   target: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** The `symmetric`, `inverse` and `weight` that hold for a relationship type (§8.2). A type without an inverse has `null`. */
+export interface SettledType {
+  symmetric: boolean;
+  inverse: string | null;
+  weight: number;
+}
+
+/** A route of a chain (§10.8.4): where it starts, and the direction of each type that it follows. */
+export interface UsedStrategy {
+  start: string;
+  follow: Record<string, "outgoing" | "incoming" | "either">;
 }
 
 /** With an ontology of the chain missing, nobody can tell whether one of these is a problem. */
-const UNKNOWN: ReadonlySet<OntologyCode> = new Set<OntologyCode>(["unknown-type", "undeclared-attribute", "undeclared-namespace", "undeclared-relationship"]);
-const ALWAYS_WARNING: ReadonlySet<OntologyCode> = new Set<OntologyCode>(["missing-target", "repeated-entity", "unchecked-value"]);
-const WARNING_BY_DEFAULT: ReadonlySet<OntologyCode> = new Set<OntologyCode>(["undeclared-attribute", "undeclared-namespace"]);
+const UNKNOWN: ReadonlySet<OntologyCode> = new Set<OntologyCode>(["unknown-type", "undeclared-attribute", "undeclared-metadata", "undeclared-namespace", "undeclared-relationship"]);
+const ALWAYS_WARNING: ReadonlySet<OntologyCode> = new Set<OntologyCode>([
+  "missing-target", "repeated-entity", "unchecked-value", "unusable-phrase", "unusable-name", "fixed-core-type", "inverse-of-symmetric", "unknown-in-strategy", "repeated-in-strategy",
+]);
+const WARNING_BY_DEFAULT: ReadonlySet<OntologyCode> = new Set<OntologyCode>(["undeclared-attribute", "undeclared-metadata", "undeclared-namespace"]);
 
-/** §4.3: what is undeclared is a warning, and an error in strict mode. A missing target always stays a warning (§5.3.1). */
+/**
+ * §4.3: what is undeclared is a warning, and an error in strict mode. A missing target always stays a warning (§5.3.1),
+ * and so does a statement about a relationship or a strategy that no tool uses (§8.2, §10.8.4, §10.8.8).
+ */
 export function problemSeverity(code: OntologyCode, strict: boolean): "error" | "warning" {
   return ALWAYS_WARNING.has(code) || (WARNING_BY_DEFAULT.has(code) && !strict) ? "warning" : "error";
 }
 
 const ENTITY_KEYS = new Set(["name", "entity_type", "entity_id"]);
 const CORE = new Set(CORE_TYPES.map((t) => t.token));
-const SYMMETRIC_CORE = new Set(["relates-to", "conflicts-with"]);
-/** Whether a relationship may run against its ends (§10.8.8). `stated`: the `symmetric` of its definition. */
-export const isSymmetric = (type: string, stated: unknown): boolean => SYMMETRIC_CORE.has(type) || stated === true;
+/** The inverse of each core type (§8.2). A symmetric one is its own. */
+const CORE_INVERSES: ReadonlyMap<string, string> = new Map(CORE_TYPES.map((t) => [t.token, t.inverse ?? t.token]));
+/** Whether a relationship may run against its ends (§10.8.8). `stated`: the `symmetric` of its definition, which counts for no core type. */
+export const isSymmetric = (type: string, stated: unknown): boolean => (CORE_INVERSES.has(type) ? CORE_INVERSES.get(type) === type : stated === true);
 const RELATIONSHIP_NAME = /^([a-z0-9][a-z0-9-]*:)?[a-z0-9][a-z0-9-]*$/;
+/** The words that alone say no relationship (§10.8.8). */
+const SMALL_WORDS = new Set("a an the am are be been being is was were did do does doing done had has have having".split(" "));
+
+/**
+ * `[field, message]` for each field in which a declaration of a core type differs from the table in §8.2.
+ * An `inverse` in the entry is a type, as a concept writes it.
+ */
+export function fixedProblems(type: string, entry: Record<string, unknown>): Array<[string, string]> {
+  const inverse = CORE_INVERSES.get(type);
+  if (inverse === undefined) return [];
+  const fixed: Array<[string, unknown]> = [["symmetric", inverse === type], ["inverse", inverse]];
+  return fixed.filter(([field, value]) => has(entry, field) && entry[field] !== value).map(([field, value]) => [field, `'${type}' is a core type, so this is always ${JSON.stringify(value)} (§8.2).`]);
+}
+
+/** A phrase as a tool compares it: upper and lower case are the same, as are one space and several. */
+const samePhrases = (value: unknown): unknown =>
+  isObj(value) ? Object.fromEntries(Object.entries(value).map(([way, texts]) => [way, [...new Set(strings(texts).map((text) => text.toLowerCase().split(/\s+/).filter(Boolean).join(" ")))].sort()])) : value;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
@@ -200,8 +238,99 @@ export class OntologyRules {
     const left = stating.filter((d) => !stating.some((by) => by !== d && this.inChain(d.id, by.id)));
     // The order of the entity types has no meaning.
     const values = left.map((d) => (field === "from" || field === "to" ? [...new Set(strings(entry(d)[field]))].sort() : entry(d)[field]));
-    if (values.some((v) => !sameValue(v, values[0]))) return { conflict: true };
+    // Phrases that differ only in how they are written are the same.
+    const compared = field === "phrases" ? values.map(samePhrases) : values;
+    if (compared.some((v) => !sameValue(v, compared[0]))) return { conflict: true };
     return { conflict: false, value: values[0] };
+  }
+
+  /** The `symmetric`, `inverse` and `weight` that hold for a relationship type (§8.2). `declared` holds the fields that .mif/config.yaml states. */
+  settled(id: string, type: string, declared?: DeclaredFields): SettledType {
+    const first = <T>(field: keyof DeclaredFields, fallback: T): T => {
+      if (declared && has(declared, field)) return declared[field] as T;
+      const value = this.relationshipField(id, type, field).value;
+      return value === undefined || value === null ? fallback : (value as T);
+    };
+    const weight = first("weight", 1);
+    const fixed = CORE_INVERSES.get(type);
+    if (fixed !== undefined) return { symmetric: fixed === type, inverse: fixed, weight };
+    const symmetric = first("symmetric", false);
+    return { symmetric, inverse: symmetric ? type : first<string | null>("inverse", null), weight };
+  }
+
+  /** Whether a type is symmetric, and another inverse is stated for it. Two that differ cannot both be the type itself. */
+  contradicts(id: string, type: string, declared?: DeclaredFields): boolean {
+    if (CORE_INVERSES.has(type) || !this.settled(id, type, declared).symmetric) return false;
+    if (declared && has(declared, "inverse")) return declared.inverse !== type;
+    const { value, conflict } = this.relationshipField(id, type, "inverse");
+    return conflict || (value !== undefined && value !== null && value !== type);
+  }
+
+  /** Whether unrelated ontologies state a field differently that counts for the relationship (§8.2, §10.8.7). */
+  private inConflict(id: string, type: string, field: string): boolean {
+    if (field === "description" || field === "mappings") return false; // they change nothing for a concept
+    const fixed = CORE_INVERSES.has(type) ? field === "symmetric" || field === "inverse" : field === "inverse" && this.settled(id, type).symmetric;
+    return !fixed && this.relationshipField(id, type, field).conflict;
+  }
+
+  /**
+   * The phrases of a relationship that a tool uses, by direction, and the reason why it does not use another one,
+   * by its place in `phrases` (§10.8.8).
+   */
+  phrases(id: string, relationship: string): { used: Record<string, string[]>; unused: Array<{ path: Array<string | number>; reason: string }> } {
+    return this.once(JSON.stringify(["phrases", id, relationship]), () => {
+      const symmetric = this.settled(id, relationship).symmetric;
+      const used: Record<string, string[]> = {};
+      const unused: Array<{ path: Array<string | number>; reason: string }> = [];
+      const stated = this.relationshipField(id, relationship, "phrases").value;
+      for (const [way, texts] of Object.entries(isObj(stated) ? stated : {})) {
+        if (way === "backward" && symmetric) {
+          unused.push({ path: [way], reason: "A symmetric relationship has only 'forward'." });
+          continue;
+        }
+        strings(texts).forEach((text, i) => {
+          if ((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every((word) => SMALL_WORDS.has(word))) unused.push({ path: [way, i], reason: `The phrase '${text}' has no word that says a relationship.` });
+          else (used[way] ??= []).push(text);
+        });
+      }
+      return { used, unused };
+    });
+  }
+
+  /** The routes of the chain, by name (§10.8.4). One read later replaces one read earlier, and so does a later entry for the same type. */
+  strategies(id: string): Record<string, UsedStrategy> {
+    const out: Record<string, UsedStrategy> = {};
+    for (const def of this.chain(id)) {
+      for (const one of def.discovery.strategies ?? []) out[one.name] = { start: one.start, follow: Object.fromEntries(one.follow.map((f) => [f.type, f.direction])) };
+    }
+    return out;
+  }
+
+  /** The problems of the routes that the ontology itself states. With a parent that is not there, nobody can tell what is unknown. */
+  private strategyProblems(id: string): OntologyProblem[] {
+    const out: OntologyProblem[] = [];
+    const types = this.types(id);
+    const relationships = this.relationshipNames(id);
+    const whole = this.isWhole(id);
+    const inverses = new Map([...CORE_INVERSES.keys(), ...relationships].map((type) => [this.settled(id, type).inverse, type]));
+    const names = new Set<string>();
+    (this.corpus.get(id)?.discovery.strategies ?? []).forEach((one, i) => {
+      const path = ["discovery", "strategies", i];
+      if (names.has(one.name)) out.push({ code: "repeated-in-strategy", path: [...path, "name"], message: `There are two strategies with the name '${one.name}'. The last one holds.` });
+      names.add(one.name);
+      if (!types.has(one.start) && whole) out.push({ code: "unknown-in-strategy", path: [...path, "start"], message: `No ontology of the chain defines the entity type '${one.start}'.` });
+      const seen = new Set<string>();
+      one.follow.forEach(({ type }, j) => {
+        if (seen.has(type)) out.push({ code: "repeated-in-strategy", path: [...path, "follow", j], message: `'${type}' is in two entries. The last one holds.` });
+        else if (!CORE_INVERSES.has(type) && !relationships.has(type) && whole) {
+          const of = inverses.get(type);
+          const advice = of === undefined ? "" : ` It is the inverse of '${of}': follow that one with 'direction: incoming'.`;
+          out.push({ code: "unknown-in-strategy", path: [...path, "follow", j], message: `'${type}' is no core type, and no ontology of the chain defines it.${advice}` });
+        }
+        seen.add(type);
+      });
+    });
+    return out;
   }
 
   /** The attributes of an entity type of the chain, those of its traits included, or undefined when no ontology of the chain defines it. */
@@ -267,14 +396,29 @@ export class OntologyRules {
         out.push({ code: "trait-conflict", path: ["entity_types", name, c.field], message: `The traits ${c.definitions.map((d) => `'${d.origin}'`).join(" and ")} define '${c.field}' differently. State it in the schema of '${name}' (§10.8.6).` });
       }
     }
+    const def = this.corpus.get(id);
+    const all = def ? stated(def) : {};
     for (const name of this.relationshipNames(id)) {
       const fields = new Set(this.chain(id).flatMap((d) => (has(stated(d), name) ? Object.keys(stated(d)[name]!) : [])));
-      fields.delete("description"); // it is for people
       for (const field of [...fields].sort()) {
-        if (!this.relationshipField(id, name, field).conflict || parents.some((p) => this.relationshipField(p, name, field).conflict)) continue;
+        if (!this.inConflict(id, name, field) || parents.some((p) => this.inConflict(p, name, field))) continue;
         out.push({ code: "relationship-conflict", path: ["relationships", name, field], message: `Ontologies that it extends state '${field}' of '${name}' differently. State it in '${id}' (§10.8.7).` });
       }
+      const own = has(all, name) ? all[name]! : {};
+      if (has(all, name) && !RELATIONSHIP_NAME.test(name)) {
+        out.push({ code: "unusable-name", path: ["relationships", name], message: "No concept can use this name, because the type of a relationship is in lowercase with hyphens." });
+      }
+      for (const [field, reason] of fixedProblems(name, own)) out.push({ code: "fixed-core-type", path: ["relationships", name, field], message: reason });
+      if (this.contradicts(id, name) && (has(own, "symmetric") || has(own, "inverse") || !parents.some((p) => this.contradicts(p, name)))) {
+        out.push({ code: "inverse-of-symmetric", path: ["relationships", name, "inverse"], message: `'${name}' is symmetric, so it is its own inverse (§8.2).` });
+      }
+      for (const { path, reason } of this.phrases(id, name).unused) {
+        // A phrase that a parent already does not use is the parent's, unless this ontology states the phrases itself.
+        if (!has(own, "phrases") && parents.some((p) => this.phrases(p, name).unused.some((u) => sameValue(u.path, path)))) continue;
+        out.push({ code: "unusable-phrase", path: ["relationships", name, "phrases", ...path], message: reason });
+      }
     }
+    out.push(...this.strategyProblems(id));
     for (const path of [...this.namespaces(id).keys()].sort()) {
       if (!this.namespaceField(id, path, "type_hint").conflict || parents.some((p) => this.namespaceField(p, path, "type_hint").conflict)) continue;
       out.push({ code: "namespace-conflict", path: ["namespaces", path, "type_hint"], message: `Ontologies that it extends give '${path}' a different type_hint. State it in '${id}' (§10.8.7).` });
@@ -339,10 +483,10 @@ export class OntologyRules {
 
   /**
    * What is wrong with the relationships of a concept that names an ontology.
-   * `declared` holds the types that .mif/config.yaml declares, or is null if
-   * that file cannot be used.
+   * `declared` holds the types that .mif/config.yaml declares, each with the
+   * fields that it states, or is null if that file cannot be used.
    */
-  relationshipProblems(fm: Frontmatter, relationships: readonly CheckedRelationship[], declared: ReadonlySet<string> | null, find: FindTarget): OntologyProblem[] {
+  relationshipProblems(fm: Frontmatter, relationships: readonly CheckedRelationship[], declared: ReadonlyMap<string, DeclaredFields> | null, find: FindTarget): OntologyProblem[] {
     const id = ontologyIdOf(fm);
     if (id === undefined) return [];
     const out: OntologyProblem[] = [];
@@ -351,13 +495,34 @@ export class OntologyRules {
       const found = find(r.target);
       if (!found) out.push({ code: "missing-target", path, message: `Nothing in this bundle, or in a bundle it links to, is ${r.target}.` });
       if (!this.has(id)) continue;
-      if (!this.relationshipNames(id).has(r.type)) {
+      // A name that is not in lowercase with hyphens declares nothing that a concept can use.
+      if (!this.relationshipNames(id).has(r.type) || !RELATIONSHIP_NAME.test(r.type)) {
         if (!CORE.has(r.type) && declared !== null && !declared.has(r.type)) out.push({ code: "undeclared-relationship", path, message: this.undeclaredText(id, r.type) });
-        continue;
-      }
-      out.push(...this.endProblems(id, fm, found, r).map((p) => ({ ...p, path })));
+      } else out.push(...this.endProblems(id, fm, found, r, declared?.get(r.type)).map((p) => ({ ...p, path })));
+      out.push(...this.metadataProblems(id, r));
     }
     return this.known(id, out);
+  }
+
+  /** The problems of the metadata of a relationship, if the chain says what it takes (§8.5, §10.8.8). */
+  private metadataProblems(id: string, r: CheckedRelationship): OntologyProblem[] {
+    const block = this.relationshipField(id, r.type, "metadata").value;
+    if (!isObj(block) || !isObj(r.metadata)) return [];
+    const out: OntologyProblem[] = [];
+    for (const [key, value] of Object.entries(r.metadata)) {
+      if (key === "validFrom" || key === "validUntil") continue; // always allowed, and the schema of MIF has their form
+      const path = ["relationships", r.index, "metadata", key];
+      if (!has(block, key)) {
+        out.push({ code: "undeclared-metadata", path, message: `The relationship '${r.type}' does not take '${key}'.` });
+        continue;
+      }
+      const problem = valueProblem({ root: block[key] }, value);
+      if (!problem) continue;
+      out.push(problem.checked
+        ? { code: "wrong-value", path, message: `'${r.type}' does not allow this value of '${key}': ${problem.message}` }
+        : { code: "unchecked-value", path, message: `The value of '${key}' was not checked, because its definition could not be used: ${problem.message}` });
+    }
+    return out;
   }
 
   private undeclaredText(id: string, type: string): string {
@@ -366,7 +531,7 @@ export class OntologyRules {
     return `Neither ${id}, the ontologies it extends, nor .mif/config.yaml declares the relationship type '${type}'.`;
   }
 
-  private endProblems(id: string, fm: Frontmatter, found: Frontmatter | undefined, r: CheckedRelationship): Array<{ code: OntologyCode; message: string }> {
+  private endProblems(id: string, fm: Frontmatter, found: Frontmatter | undefined, r: CheckedRelationship, declared?: DeclaredFields): Array<{ code: OntologyCode; message: string }> {
     /** Whether the field allows the concept or entity. One without an entity type is not judged. */
     const fits = (end: Frontmatter | undefined, field: "from" | "to"): boolean => {
       const allowed = strings(this.relationshipField(id, r.type, field).value);
@@ -377,8 +542,7 @@ export class OntologyRules {
       if (!this.canJudge(id, own, name)) return true;
       return allowed.some((a) => this.kinds(id, name).has(a) || this.kinds(own, name).has(a));
     };
-    const symmetric = isSymmetric(r.type, this.relationshipField(id, r.type, "symmetric").value);
-    if (symmetric && fits(fm, "to") && fits(found, "from")) return [];
+    if (this.settled(id, r.type, declared).symmetric && fits(fm, "to") && fits(found, "from")) return [];
     const list = (field: "from" | "to") => strings(this.relationshipField(id, r.type, field).value).join(", ");
     const out: Array<{ code: OntologyCode; message: string }> = [];
     if (!fits(fm, "from")) out.push({ code: "forbidden-source", message: `'${r.type}' cannot start from '${entityTypeOf(fm)}', only from: ${list("from")}.` });

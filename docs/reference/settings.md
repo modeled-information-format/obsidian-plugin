@@ -2,7 +2,7 @@
 id: a566da52-b775-5391-9701-f4efd7b5231e
 type: semantic
 created: 2026-10-08T15:18:08Z
-modified: 2026-12-31T06:45:34Z
+modified: 2026-12-31T08:41:26Z
 namespace: semantic/reference
 title: Settings
 tags:
@@ -260,8 +260,8 @@ note as it is.
   shows what was hidden is saved too.
 - **New list entries:** **Add citation** and the other **Add** buttons of the
   properties open a dialog, so that you fill in an entry before it is saved.
-- **Stricter checks:** `undeclared-attribute` and `undeclared-namespace` are
-  errors and not warnings.
+- **Stricter checks:** `undeclared-attribute`, `undeclared-metadata` and
+  `undeclared-namespace` are errors and not warnings.
 - **Ontologies:** if a change names an ontology that is not on this device, and
   **Download ontologies from mif-spec.dev** is on, the plugin downloads it
   first. Otherwise it refuses the change.
